@@ -1,0 +1,69 @@
+@if (metrics.isLoading()) {
+  <p class="ac-muted"><i class="pi pi-spin pi-spinner"></i> Counting files and disk usage…</p>
+}
+@for (group of groups(); track group.title) {
+  <h2 class="group-title">{{ group.title }}</h2>
+  <div class="tiles">
+    @for (tile of group.tiles; track tile.label) {
+      <div class="tile ac-panel" [pTooltip]="tile.hint">
+        <i [class]="tile.icon" aria-hidden="true"></i>
+        <strong>{{ tile.value }}</strong>
+        <span class="ac-muted">{{ tile.label }}</span>
+        <small class="ac-muted hint">{{ tile.hint }}</small>
+      </div>
+    }
+  </div>
+}
+
+@if (disk().length > 0) {
+  <section class="ac-panel block">
+    <div class="block-head">
+      <h2>Storage</h2>
+      <span class="ac-muted"
+        >{{ bytes(total(disk())) }} used by AthenaCognis · {{ bytes(diskFree()) }} free of
+        {{ bytes(diskTotal()) }}</span
+      >
+      <p-button
+        icon="pi pi-refresh"
+        [text]="true"
+        size="small"
+        ariaLabel="Refresh"
+        (onClick)="refresh.set(!refresh())"
+      />
+    </div>
+    <p-metergroup [value]="disk()" [max]="total(disk())">
+      <ng-template #label let-items>
+        <div class="legend">
+          @for (item of items; track item.label) {
+            <span
+              ><i class="dot" [style.background]="item.color"></i>{{ item.label }} ·
+              {{ bytes(item.value) }}</span
+            >
+          }
+        </div>
+      </ng-template>
+    </p-metergroup>
+  </section>
+}
+
+<div class="charts">
+  @for (chart of charts(); track chart.title) {
+    @if (chart.data.length > 0) {
+      <section class="ac-panel block">
+        <h2>{{ chart.title }}</h2>
+        <p-metergroup [value]="chart.data" [max]="total(chart.data)">
+          <ng-template #label let-items>
+            <div class="legend">
+              @for (item of items; track item.label) {
+                <span
+                  ><i class="dot" [style.background]="item.color"></i>{{ item.label }} ·
+                  {{ amount(item.value, chart.unit) }}</span
+                >
+              }
+            </div>
+          </ng-template>
+        </p-metergroup>
+      </section>
+    }
+  }
+</div>

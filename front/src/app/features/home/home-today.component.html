@@ -1,0 +1,246 @@
+<div class="focus">
+  <a class="stat ac-panel" routerLink="/time" pTooltip="Time logged today">
+    <div class="ring" [style.--percent]="todayPercent()">
+      <span>{{ todayHours().toFixed(1) }}h</span>
+    </div>
+    <div class="stat-text">
+      <strong>Today</strong><small class="ac-muted">of {{ target() }}h target</small>
+    </div>
+  </a>
+  <a class="stat ac-panel" routerLink="/time" [queryParams]="{ tab: 'stats' }">
+    <div class="ring" [style.--percent]="weekPercent()">
+      <span>{{ weekHours().toFixed(1) }}h</span>
+    </div>
+    <div class="stat-text">
+      <strong>Last 7 days</strong><small class="ac-muted">of {{ weekTarget().toFixed(0) }}h</small>
+    </div>
+  </a>
+  @if (mail.value()) {
+    <a class="stat ac-panel" routerLink="/mail">
+      <i class="pi pi-envelope" aria-hidden="true"></i>
+      <div class="stat-text">
+        <strong>{{ inboxUnread() }} unread</strong
+        ><small class="ac-muted">{{ priorityUnread() }} in priority</small>
+      </div>
+    </a>
+  }
+  <a class="stat ac-panel" routerLink="/work" [class.alert]="overdue() > 0">
+    <i class="pi pi-check-square" aria-hidden="true"></i>
+    <div class="stat-text">
+      <strong>{{ due().length }} {{ due().length === 1 ? 'task' : 'tasks' }} due</strong>
+      <small class="ac-muted">
+        @if (overdue() > 0) {
+          <span class="late">{{ overdue() }} overdue</span>
+        } @else {
+          within 2 weeks
+        }
+      </small>
+    </div>
+  </a>
+  @if (strip().length > 0) {
+    <a class="stat ac-panel" routerLink="/activity" [class.alert]="missing() > 0">
+      <i class="pi pi-bolt" aria-hidden="true"></i>
+      <div class="stat-text">
+        <strong>{{
+          missing() === 0
+            ? 'Up to date'
+            : missing() + ' missing ' + (missing() === 1 ? 'day' : 'days')
+        }}</strong>
+        <small class="ac-muted">Activity, last 2 weeks</small>
+      </div>
+    </a>
+  }
+</div>
+
+<div class="board">
+  <div class="main">
+    <section class="ac-panel block">
+      <header class="block-head">
+        <h2><i class="pi pi-calendar-clock" aria-hidden="true"></i>Schedule</h2>
+        <a class="more" routerLink="/time" [queryParams]="{ log: '1' }">Log time</a>
+      </header>
+      <ol class="schedule">
+        @for (entry of schedule(); track entry.id; let index = $index) {
+          @if (index === nowAt() && index > 0) {
+            <li class="now" aria-label="Now"><span>Now</span></li>
+          }
+          <li
+            class="slot"
+            [class.record]="entry.kind === 'record'"
+            [class.tentative]="entry.tentative"
+          >
+            <span class="time">{{ entry.time ?? '·' }}</span>
+            <span class="bar" aria-hidden="true"></span>
+            <div class="slot-main">
+              <strong>{{ entry.title }}</strong>
+              <small class="ac-muted">
+                @if (entry.kind === 'record') {
+                  <i class="pi pi-clock" aria-hidden="true"></i>
+                }
+                {{ entry.detail }}
+              </small>
+            </div>
+            @if (entry.project) {
+              <ac-tag-chip [name]="entry.project" kind="project" />
+            }
+          </li>
+        } @empty {
+          <li class="ac-muted empty">
+            @if (hasAgenda()) {
+              Nothing planned or logged today.
+            } @else {
+              Nothing logged today.
+              <a routerLink="/activity">Connect a calendar</a> to see your meetings here.
+            }
+          </li>
+        }
+      </ol>
+      @if (tomorrow().length > 0) {
+        <div class="tomorrow">
+          <small class="label ac-muted">Tomorrow</small>
+          @for (entry of tomorrow(); track entry.id) {
+            <span class="pill" [class.tentative]="entry.tentative"
+              ><b>{{ entry.time ?? 'All day' }}</b> {{ entry.title }}</span
+            >
+          }
+        </div>
+      }
+    </section>
+
+    @if (mail.value()) {
+      <section class="ac-panel block">
+        <header class="block-head">
+          <h2><i class="pi pi-inbox" aria-hidden="true"></i>Mail to handle</h2>
+          <a class="more" routerLink="/mail">Open Mail</a>
+        </header>
+        @for (item of mailRows(); track item.id) {
+          <a class="mail-row" routerLink="/mail" [queryParams]="{ open: item.id }">
+            <span class="unread-dot" [class.on]="!item.is_read" aria-hidden="true"></span>
+            <div class="mail-main">
+              <div class="mail-top">
+                <strong>{{ item.sender_name || item.sender_email }}</strong>
+                @if (item.needs_reply) {
+                  <span class="badge reply">Reply</span>
+                }
+                @if (item.is_flagged) {
+                  <i class="pi pi-flag-fill flag" aria-label="Flagged"></i>
+                }
+                <span class="when ac-muted">{{ mailTime(item) }}</span>
+              </div>
+              <span class="subject">{{ mailTitle(item) }}</span>
+              <small class="ac-muted gist">{{ mailGist(item) }}</small>
+            </div>
+          </a>
+        } @empty {
+          <p class="ac-muted empty"><i class="pi pi-check-circle"></i> Priority inbox is clear.</p>
+        }
+      </section>
+    }
+
+    <section class="block shelf">
+      <header class="block-head">
+        <h2><i class="pi pi-folder-open" aria-hidden="true"></i>Files</h2>
+        <p-selectbutton
+          [options]="shelves()"
+          optionValue="value"
+          [allowEmpty]="false"
+          [ngModel]="shelf()"
+          (ngModelChange)="shelf.set($event)"
+          size="small"
+          ariaLabel="Files shown"
+        >
+          <ng-template #item let-option>
+            <i [class]="option.icon" aria-hidden="true"></i><span>{{ option.label }}</span>
+          </ng-template>
+        </p-selectbutton>
+      </header>
+      <ac-file-collection
+        [paths]="shelfPaths()"
+        mode="cards"
+        [selectable]="false"
+        emptyTitle="Nothing here yet"
+      />
+    </section>
+  </div>
+
+  <aside class="side">
+    <section class="ac-panel block">
+      <header class="block-head">
+        <h2><i class="pi pi-flag" aria-hidden="true"></i>Due soon</h2>
+        <a class="more" routerLink="/work" [queryParams]="{ newTask: '1' }">New task</a>
+      </header>
+      @for (entry of dueRows(); track entry.task.id) {
+        <a class="row" routerLink="/work" [queryParams]="{ view: 'timeline' }">
+          <i [class]="entry.icon" [style.color]="entry.color" aria-hidden="true"></i>
+          <span class="row-main">{{ entry.task.title }}</span>
+          <span class="due" [class.late]="entry.days < 0">{{ dueLabel(entry.days) }}</span>
+        </a>
+      } @empty {
+        <p class="ac-muted empty">No task due in the next two weeks.</p>
+      }
+      @if (due().length > dueRows().length) {
+        <a class="more" routerLink="/work">+{{ due().length - dueRows().length }} more</a>
+      }
+    </section>
+
+    @if (strip().length > 0) {
+      <section class="ac-panel block">
+        <header class="block-head">
+          <h2><i class="pi pi-bolt" aria-hidden="true"></i>Activity</h2>
+          <a class="more" routerLink="/activity">Open</a>
+        </header>
+        <div class="strip">
+          @for (day of strip(); track day.day) {
+            <a
+              [class]="'day ' + day.state"
+              routerLink="/activity"
+              [pTooltip]="day.title"
+              [attr.aria-label]="day.title"
+              ><span>{{ day.label }}</span></a
+            >
+          }
+        </div>
+        <div class="strip-legend ac-muted">
+          <span><i class="dot generated"></i>Generated</span>
+          <span><i class="dot missing"></i>Missing</span>
+          <span><i class="dot failed"></i>Failed</span>
+          <span><i class="dot off"></i>Off</span>
+        </div>
+      </section>
+    }
+
+    @if (todos().length > 0) {
+      <section class="ac-panel block">
+        <header class="block-head">
+          <h2><i class="pi pi-list-check" aria-hidden="true"></i>Project to-dos</h2>
+          <span class="ac-muted count">{{ todos().length }}</span>
+        </header>
+        @for (todo of todoRows(); track $index) {
+          <a class="row" [routerLink]="['/projects', todo.project]">
+            <i class="pi pi-circle" [style.color]="todo.color" aria-hidden="true"></i>
+            <span class="row-main">{{ todo.task }}</span>
+            <small class="ac-muted project">{{ todo.project }}</small>
+          </a>
+        }
+      </section>
+    }
+
+    <section class="ac-panel block">
+      <header class="block-head">
+        <h2><i class="pi pi-comments" aria-hidden="true"></i>Conversations</h2>
+        <a class="more" routerLink="/assistant">New</a>
+      </header>
+      @for (chat of chats(); track chat.id) {
+        <a class="row" routerLink="/assistant" [queryParams]="{ session: chat.id }">
+          <i class="pi pi-comment" aria-hidden="true"></i>
+          <span class="row-main">{{ chat.title || 'Untitled' }}</span>
+          <small class="ac-muted">{{ chat.date | relativeDate }}</small>
+        </a>
+      } @empty {
+        <p class="ac-muted empty">
+          Ask about your files, time and mail. <a routerLink="/assistant">Start a conversation</a>
+        </p>
+      }
+    </section>
+  </aside>
+</div>
