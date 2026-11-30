@@ -61,3 +61,14 @@ describe('adoptSaved', () => {
     expect(later.map((draft) => draft.id)).toEqual(['1', '2']);
   });
 });
+
+describe('mergeDrafts on/off switch', () => {
+  it('keeps edits in progress when only the switch changed on the server', () => {
+    const before = rule('1', 'Shop');
+    const after = { ...before, enabled: false };
+    const editing: RuleDraft = { ...before, name: 'Shop (editing)' };
+    const [draft] = mergeDrafts([after], { rules: [before], drafts: [editing] });
+    expect(draft?.name).toBe('Shop (editing)');
+    expect(draft?.enabled).toBe(false);
+  });
+});

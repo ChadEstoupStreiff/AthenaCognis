@@ -323,11 +323,15 @@ export class MailApi {
    * What the folder rules did, newest first.
    *
    * @param ruleId - Only this rule's activity, null for every rule.
+   * @param limit - Newest entries returned, null for the server default.
    * @returns Rule activity.
    */
-  ruleActivity(ruleId: string | null = null): Promise<MailRuleActivity[]> {
+  ruleActivity(
+    ruleId: string | null = null,
+    limit: number | null = null,
+  ): Promise<MailRuleActivity[]> {
     return this.api.get<MailRuleActivity[]>(backendUrl('/mail/rules/activity'), {
-      params: { rule_id: ruleId },
+      params: { rule_id: ruleId, limit },
       silent: true,
     });
   }

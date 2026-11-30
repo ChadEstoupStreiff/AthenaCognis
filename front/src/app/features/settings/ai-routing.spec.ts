@@ -4,12 +4,27 @@ import {
   modelCount,
   modelsFor,
   parseRemoteCatalog,
+  parseTokenLimit,
   providersFor,
+  supportsTokenLimit,
 } from './ai-routing';
 
 const task = (key: string): AiTask => AI_TASKS.find((item) => item.key === key)!;
 
 describe('AI routing', () => {
+  it('caps request size of text and vision tasks only', () => {
+    expect(supportsTokenLimit(task('chat'))).toBe(true);
+    expect(supportsTokenLimit(task('blip'))).toBe(true);
+    expect(supportsTokenLimit(task('transcription'))).toBe(false);
+  });
+
+  it('reads token caps, empty or invalid = no cap', () => {
+    expect([null, undefined, '', ' ', 0, -3, 'abc', true].map(parseTokenLimit)).toEqual(
+      Array(8).fill(null),
+    );
+    expect([8000, '16000', 1500.7].map(parseTokenLimit)).toEqual([8000, 16000, 1500]);
+  });
+
   it('routes section trees through summaries until set', () => {
     expect(task('tree').fallbackKey).toBe('summarization');
     expect(task('tree').kind).toBe('text');

@@ -401,7 +401,7 @@ def test_source_lifecycle_routes(client: TestClient, settings: Settings) -> None
     assert client.post("/activity/sources/mail").status_code == 409
     add_account()
     settings.clear()
-    assert client.get("/activity/sources").json()[0]["state"] == "available"
+    assert client.get("/activity/sources").json()[1]["state"] == "available"
     assert (
         client.patch("/activity/sources/mail", json={"enabled": False}).status_code
         == 409
@@ -428,9 +428,10 @@ def test_disabled_source_has_empty_feed(
 def test_sources_route_lists_mail_and_incoming(client: TestClient) -> None:
     add_account()
     sources = client.get("/activity/sources").json()
-    assert sources[0]["key"] == "mail"
-    assert sources[0]["state"] == "active"
-    assert [source["key"] for source in sources[1:10]] == [
+    assert sources[0]["key"] == "manual"
+    assert sources[1]["key"] == "mail"
+    assert sources[1]["state"] == "active"
+    assert [source["key"] for source in sources[2:11]] == [
         "library",
         "work",
         "time",
@@ -441,10 +442,10 @@ def test_sources_route_lists_mail_and_incoming(client: TestClient) -> None:
         "github",
         "overleaf",
     ]
-    assert {source["state"] for source in sources[1:10]} == {"available"}
+    assert {source["state"] for source in sources[2:11]} == {"available"}
     assert len(sources) == len(IMPLEMENTED) + len(INCOMING)
-    assert {source["state"] for source in sources[10:]} == {"incoming"}
-    boxes = sources[0]["config"][0]
+    assert {source["state"] for source in sources[11:]} == {"incoming"}
+    boxes = sources[1]["config"][0]
     assert boxes["key"] == "activity_mail_boxes"
     assert boxes["default"] == ["priority"]
     assert len(all_sources()) == len(sources)

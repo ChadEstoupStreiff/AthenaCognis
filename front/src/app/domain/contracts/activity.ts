@@ -91,3 +91,15 @@ export interface ActivityItem {
   /** One-line text form for AI day summaries. */
   readonly ai_context: string;
 }
+
+/** What the user wrote they did on one local day (Manual data source). */
+export interface ManualEntry {
+  /** Local day, "YYYY-MM-DD". */
+  readonly day: string;
+  /** ISO datetime, naive UTC: moment of the entry in the feed. */
+  readonly occurred_at: string;
+  /** Markdown. */
+  readonly content: string;
+  /** ISO datetime, naive UTC. */
+  readonly updated_at: string;
+}

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, input, resource } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  resource,
+  signal,
+} from '@angular/core';
 import type { MailRuleActivity } from '@domain/contracts';
 import { ButtonModule } from 'primeng/button';
 import { MailApi } from '../../core/mail/mail.api';
@@ -6,6 +14,11 @@ import { NotifyService } from '../../core/notify/notify.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { latestValue } from '../../core/state/latest-value';
 import { mailDateTime } from './mail-model';
+
+/** Entries shown at first and added by each Load more. */
+const PAGE_SIZE = 10;
+/** Most entries the server returns at once. */
+const MAX_ENTRIES = 200;
 
 /**
  * One-line summary of what a rule did to a mail.
@@ -47,6 +60,16 @@ export function activitySummary(entry: MailRuleActivity): string {
         </li>
       }
     </ul>
+    @if (hasMore()) {
+      <p-button
+        label="Load more"
+        icon="pi pi-chevron-down"
+        size="small"
+        [text]="true"
+        [loading]="history.isLoading()"
+        (onClick)="limit.update((value) => value + pageSize)"
+      />
+    }
   `,
   styles: `
     .activity {
@@ -90,15 +113,23 @@ export class RuleHistoryComponent {
 
   protected readonly mailDateTime = mailDateTime;
   protected readonly summary = activitySummary;
+  protected readonly pageSize = PAGE_SIZE;
+  /** Newest entries shown; Load more adds a page. */
+  protected readonly limit = signal(PAGE_SIZE);
   protected readonly history = resource({
     params: () => ({
       ruleId: this.ruleId(),
+      limit: this.limit(),
       mail: this.sync.version('mail')(),
       rules: this.sync.version('mail-rules')(),
     }),
-    loader: ({ params }) => this.mail.ruleActivity(params.ruleId),
+    loader: ({ params }) => this.mail.ruleActivity(params.ruleId, params.limit),
   });
   protected readonly entries = latestValue(this.history, []);
+  /** A full page came back: older entries may exist (the server caps at 200). */
+  protected readonly hasMore = computed(
+    () => this.entries().length >= this.limit() && this.limit() < MAX_ENTRIES,
+  );
 
   /**
    * Undo what the rule did to a mail.

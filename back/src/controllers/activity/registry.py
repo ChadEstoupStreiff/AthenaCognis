@@ -7,6 +7,7 @@ from controllers.activity.github_source import GitHubDataSource
 from controllers.activity.library_source import LibraryDataSource
 from controllers.activity.local_files_source import LocalFilesDataSource
 from controllers.activity.mail_source import MailDataSource
+from controllers.activity.manual_source import ManualDataSource
 from controllers.activity.overleaf_source import OverleafDataSource
 from controllers.activity.research_source import ResearchDataSource
 from controllers.activity.time_source import TimeDataSource
@@ -24,6 +25,7 @@ class IncomingSourceError(LookupError):
 
 
 IMPLEMENTED: tuple[DataSource, ...] = (
+    ManualDataSource(),
     MailDataSource(),
     LibraryDataSource(),
     WorkDataSource(),

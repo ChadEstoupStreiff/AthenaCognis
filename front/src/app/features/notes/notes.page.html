@@ -186,6 +186,14 @@
           ariaLabel="Open in viewer"
           (onClick)="openInViewer()"
         />
+        <p-button
+          icon="pi pi-trash"
+          [text]="true"
+          severity="danger"
+          pTooltip="Delete post-it"
+          ariaLabel="Delete post-it"
+          (onClick)="remove()"
+        />
       </header>
 
       <ac-ai-assist

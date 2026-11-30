@@ -16,7 +16,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import type { MenuItem } from 'primeng/api';
+import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
@@ -170,6 +170,7 @@ export class NotesPage {
   private readonly details = inject(FileDetailsApi);
   private readonly projects = inject(ProjectsApi);
   private readonly notify = inject(NotifyService);
+  private readonly confirm = inject(ConfirmationService);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
   private readonly logger = inject(Logger);
@@ -415,6 +416,42 @@ export class NotesPage {
     if (path !== null) {
       void this.router.navigate(viewerCommands(path));
     }
+  }
+
+  /** Confirm and delete the current note. */
+  protected remove(): void {
+    const path = this.notePath();
+    if (path === null) {
+      return;
+    }
+    this.confirm.confirm({
+      header: 'Delete post-it',
+      message: `Delete ${fileNameOf(path)}? This cannot be undone.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptButtonProps: { label: 'Delete', severity: 'danger' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => void this.deleteNow(path),
+    });
+  }
+
+  /**
+   * Delete a note and close it (pending edits are dropped).
+   *
+   * @param path - Note path.
+   */
+  private async deleteNow(path: string): Promise<void> {
+    this.autosave.cancel();
+    const [result] = await this.files.delete([path]);
+    if (result?.ok !== true) {
+      this.notify.error('Could not delete the post-it.', result?.message);
+      return;
+    }
+    this.relations.forget(path);
+    this.notify.success('Post-it deleted.');
+    void this.router.navigate([], {
+      queryParams: { path: null, create: null },
+      queryParamsHandling: 'merge',
+    });
   }
 
   /**

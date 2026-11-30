@@ -327,7 +327,13 @@ export type MailRuleAction =
   /** Let the routing model pick among `folders` (empty = all folders). */
   | { readonly type: 'ai_folder'; readonly folders: readonly string[] }
   /** Auto-reply (once per sender every 4 days, never to lists or robots). */
-  | { readonly type: 'reply'; readonly subject: string; readonly body: string }
+  | {
+      readonly type: 'reply';
+      readonly subject: string;
+      readonly body: string;
+      /** Days before the same sender is answered again (default 4, 0 = every mail). */
+      readonly cooldown_days?: number;
+    }
   | { readonly type: 'forward'; readonly to: string }
   | { readonly type: 'trash_after'; readonly days: number };
 

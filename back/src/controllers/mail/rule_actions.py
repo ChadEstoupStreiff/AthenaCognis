@@ -18,8 +18,10 @@ MAX_ACTIONS = 6
 MAX_SUBJECT_CHARS = 255
 MAX_REPLY_CHARS = 10_000
 MAX_TRASH_DAYS = 365
-# One auto-reply per sender and rule in this period (no reply loops).
-REPLY_COOLDOWN = timedelta(days=4)
+# Default: one auto-reply per sender and rule every 4 days (no reply loops);
+# a reply action may set its own `cooldown_days` (0 = answer every mail).
+DEFAULT_COOLDOWN_DAYS = 4
+MAX_COOLDOWN_DAYS = 365
 AUTOMATED_PRECEDENCE = ("bulk", "list", "junk")
 FORWARD_MARK = "---------- Forwarded message ----------"
 
@@ -108,6 +110,15 @@ def _check_one(action: object, folder_names: set[str]) -> str:
             raise InvalidActionError("AI folder pick lists unknown folders.")
     if kind == "reply":
         _check_text(action, "body", MAX_REPLY_CHARS)
+        cooldown = action.get("cooldown_days", DEFAULT_COOLDOWN_DAYS)
+        if (
+            isinstance(cooldown, bool)
+            or not isinstance(cooldown, int)
+            or not 0 <= cooldown <= MAX_COOLDOWN_DAYS
+        ):
+            raise InvalidActionError(
+                f"Auto-reply cooldown must be 0 to {MAX_COOLDOWN_DAYS} days."
+            )
     if kind == "forward":
         to = action.get("to")
         if (
@@ -129,19 +140,38 @@ def _check_one(action: object, folder_names: set[str]) -> str:
 
 def validate_actions(actions: object, folder_names: set[str]) -> None:
     """
-    Validate the action list of a rule
+    Validate the action list of a rule (empty: matching mail is left as is, and the
+    rules after it are skipped)
 
     Args:
         actions (object): decoded JSON list
         folder_names (set[str]): folders of the rule's account
     Raises:
-        InvalidActionError: empty list, too many, two destinations or a bad action
+        InvalidActionError: not a list, too many, two destinations or a bad action
     """
-    if not isinstance(actions, list) or not 1 <= len(actions) <= MAX_ACTIONS:
-        raise InvalidActionError(f"A rule needs 1 to {MAX_ACTIONS} actions.")
+    if not isinstance(actions, list) or len(actions) > MAX_ACTIONS:
+        raise InvalidActionError(f"A rule has at most {MAX_ACTIONS} actions.")
     kinds = [_check_one(action, folder_names) for action in actions]
     if sum(kind in DESTINATIONS for kind in kinds) > 1:
         raise InvalidActionError("A rule moves mail to one folder at most.")
+
+
+def reply_cooldown(actions: Sequence[Action]) -> timedelta:
+    """
+    Cooldown of a rule's auto-reply
+
+    Args:
+        actions (Sequence[Action]): rule actions
+    Returns:
+        timedelta: period without a second reply to a sender (0 = every mail answered)
+    """
+    for action in actions:
+        if action.get("type") == "reply":
+            days = action.get("cooldown_days", DEFAULT_COOLDOWN_DAYS)
+            return timedelta(
+                days=days if isinstance(days, int) else DEFAULT_COOLDOWN_DAYS
+            )
+    return timedelta(days=DEFAULT_COOLDOWN_DAYS)
 
 
 def is_automated(headers: dict[str, str]) -> bool:

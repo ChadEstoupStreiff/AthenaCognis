@@ -34,7 +34,13 @@ import { readSourceCount, saveSourceCount } from './source-count';
 import { progressLine, scanPercent } from './scan-progress';
 import { GenerationPanelComponent } from './generation-panel.component';
 import { GenerationSidebarComponent } from './generation-sidebar.component';
+import { ManualEntryComponent } from './manual-entry.component';
+import { ManualHelpComponent } from './manual-help.component';
+import { manualDay } from './manual-model';
 import { SourcePanelComponent } from './source-panel.component';
+
+/** Key of the Manual data source: its feed comes with an editor. */
+const MANUAL_SOURCE = 'manual';
 
 /** Scan progress refresh while a feed loads. */
 const PROGRESS_POLL_MS = 500;
@@ -72,6 +78,8 @@ const KIND_ICONS: Readonly<Record<string, string>> = {
   comment: 'pi pi-comment',
   branch: 'pi pi-share-alt',
   release: 'pi pi-tag',
+  journal: 'pi pi-pencil',
+  session: 'pi pi-stopwatch',
 };
 
 /** Day-to-day activity: connected data sources and the feed of the selected one. */
@@ -87,6 +95,8 @@ const KIND_ICONS: Readonly<Record<string, string>> = {
     EmptyStateComponent,
     GenerationPanelComponent,
     GenerationSidebarComponent,
+    ManualEntryComponent,
+    ManualHelpComponent,
     PageHeaderComponent,
     SourcePanelComponent,
   ],
@@ -110,6 +120,9 @@ export class ActivityPage {
   /** Activity generation timeline and picked day (sidebar ↔ results). */
   protected readonly span = signal<GenerationSpan>('daily');
   protected readonly picked = signal<Date>(new Date());
+  /** Day open in the Manual source editor. */
+  protected readonly manualDay = signal<Date>(new Date());
+  protected readonly manualSource = MANUAL_SOURCE;
   /** Picked days of the custom range; second entry null while picking. */
   protected readonly customDays = signal<(Date | null)[]>(defaultCustomDays());
   protected readonly today = new Date();
@@ -127,6 +140,7 @@ export class ActivityPage {
   private readonly versions = computed(() => ({
     mail: this.sync.version('mail')(),
     settings: this.sync.version('settings')(),
+    manual: this.sync.version('manual-activity')(),
   }));
   private readonly sourcesResource = resource({
     params: () => this.versions(),
@@ -208,6 +222,11 @@ export class ActivityPage {
    * @param item - Activity.
    */
   protected open(item: ActivityItem): void {
+    const day = manualDay(item);
+    if (day !== null) {
+      this.manualDay.set(day);
+      return;
+    }
     if (item.link === null) {
       return;
     }
@@ -216,6 +235,16 @@ export class ActivityPage {
       return;
     }
     void this.router.navigateByUrl(item.link);
+  }
+
+  /**
+   * Tell whether clicking an activity does something.
+   *
+   * @param item - Activity.
+   * @returns True when it has a link or is a manual entry.
+   */
+  protected isOpenable(item: ActivityItem): boolean {
+    return item.link !== null || manualDay(item) !== null;
   }
 
   /**

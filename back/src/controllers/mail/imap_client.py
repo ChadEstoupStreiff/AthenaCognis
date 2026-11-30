@@ -38,6 +38,9 @@ INBOX_NAME = "inbox"
 DELETED_FLAG = "\\Deleted"
 # UIDPLUS answer naming the new UID(s) of copied/moved mail: [COPYUID validity src dst].
 COPYUID_PATTERN = re.compile(rb"COPYUID \d+ \S+ (\d+)")
+# COPYUID data imaplib files apart (untagged_responses["COPYUID"]): "validity src dst".
+COPYUID_DATA = re.compile(rb"^\s*\d+ \S+ (\d+)")
+MESSAGE_ID_HEADER = re.compile(rb"Message-ID:\s*(<[^<>\s]+>)", re.IGNORECASE)
 LIST_PATTERN = re.compile(
     rb'^\((?P<flags>[^)]*)\) (?:"(?P<delimiter>[^"]*)"|NIL) (?P<name>.+)$'
 )
@@ -438,6 +441,71 @@ def find_copy_uid(responses: Sequence[object]) -> int | None:
     return None
 
 
+def find_code_uid(codes: Sequence[object]) -> int | None:
+    """
+    Read the new UID from COPYUID response codes imaplib filed apart
+
+    Args:
+        codes (Sequence[object]): untagged_responses["COPYUID"] items ("validity src dst")
+    Returns:
+        int | None: first UID in the target folder, None when absent
+    """
+    for code in codes:
+        match = COPYUID_DATA.match(code) if isinstance(code, bytes) else None
+        if match is not None:
+            return int(match.group(1))
+    return None
+
+
+def _message_id_of(connection: imaplib.IMAP4, uid: int) -> str | None:
+    """
+    Read the Message-ID header of a message of the selected folder
+
+    Args:
+        connection (imaplib.IMAP4): connection with a folder selected
+        uid (int): message UID
+    Returns:
+        str | None: Message-ID with angle brackets, None when absent
+    """
+    _, data = connection.uid(
+        "FETCH", str(uid), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
+    )
+    for item in data:
+        parts = item if isinstance(item, tuple) else (item,)
+        for part in parts:
+            match = MESSAGE_ID_HEADER.search(part) if isinstance(part, bytes) else None
+            if match is not None:
+                return match.group(1).decode(errors="replace")
+    return None
+
+
+def _find_by_message_id(
+    connection: imaplib.IMAP4, target: str, message_ids: dict[int, str]
+) -> dict[int, int]:
+    """
+    Find moved messages in the target folder by Message-ID (servers without COPYUID)
+
+    Args:
+        connection (imaplib.IMAP4): logged-in connection (the target gets selected)
+        target (str): target folder
+        message_ids (dict[int, str]): source UID → Message-ID
+    Returns:
+        dict[int, int]: source UID → UID in the target, for the messages found
+    """
+    found: dict[int, int] = {}
+    if not message_ids:
+        return found
+    status, _ = connection.select(_quote(target), readonly=True)
+    if status != "OK":
+        return found
+    for uid, message_id in message_ids.items():
+        _, data = connection.uid("SEARCH", "HEADER", "Message-ID", _quote(message_id))
+        uids = [int(value) for value in (data[0] or b"").split()] if data else []
+        if uids:
+            found[uid] = max(uids)
+    return found
+
+
 def _move_one(connection: imaplib.IMAP4, uid: int, target: str) -> int | None:
     """
     Move one message of the selected folder: MOVE, else COPY then delete it
@@ -457,7 +525,8 @@ def _move_one(connection: imaplib.IMAP4, uid: int, target: str) -> int | None:
     if status != "OK":
         raise MailServerError(f"{command} to {target} refused: {data!r}")
     untagged = connection.untagged_responses.pop("OK", [])
-    new_uid = find_copy_uid([*data, *untagged])
+    codes = connection.untagged_responses.pop("COPYUID", [])
+    new_uid = find_copy_uid([*data, *untagged]) or find_code_uid(codes)
     if command == "COPY":
         connection.uid("STORE", str(uid), "+FLAGS", f"({DELETED_FLAG})")
         if "UIDPLUS" in capabilities:
@@ -482,15 +551,21 @@ def move_messages(
         MailServerError: when the source folder cannot be opened
     """
     moved: dict[int, int | None] = {}
+    lookups: dict[int, str] = {}
     with imap_session(login) as connection:
         status, _ = connection.select(_quote(folder))
         if status != "OK":
             raise MailServerError(f"Cannot open folder {folder}.")
         for uid in uids:
             try:
+                message_id = _message_id_of(connection, uid)
                 moved[uid] = _move_one(connection, uid, target)
             except (MailServerError, imaplib.IMAP4.error) as error:
                 logger.warning("Mail %s of %s not moved: %s", uid, folder, error)
+                continue
+            if moved[uid] is None and message_id is not None:
+                lookups[uid] = message_id
+        moved.update(_find_by_message_id(connection, target, lookups))
     return moved
 
 

@@ -86,6 +86,9 @@
           message="Enable it to see its activity."
         />
       } @else {
+        @if (source.key === manualSource) {
+          <ac-manual-entry [(day)]="manualDay" />
+        }
         @if (feed.isLoading()) {
           <div class="scan" role="status" aria-live="polite">
             @if (scan(); as progress) {
@@ -106,7 +109,7 @@
           </div>
         }
         @for (item of feedRows(); track item.id) {
-          <button type="button" class="item" [disabled]="item.link === null" (click)="open(item)">
+          <button type="button" class="item" [disabled]="!isOpenable(item)" (click)="open(item)">
             <i [class]="iconOf(item)" aria-hidden="true"></i>
             <span class="item-text">
               <strong>{{ item.title }}</strong>
@@ -137,6 +140,10 @@
     <ac-generation-sidebar [(span)]="span" [(picked)]="picked" [sources]="activeSources()" />
   }
 </div>
+
+@if (selected()?.key === manualSource) {
+  <ac-manual-help />
+}
 
 <p-dialog
   header="Add data source"

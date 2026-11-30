@@ -163,6 +163,10 @@ h3.subhead,
   p-select {
     width: 100%;
   }
+
+  &.with-limit {
+    grid-template-columns: minmax(0, 1fr) 200px 240px 150px;
+  }
 }
 
 .models {
@@ -218,7 +222,8 @@ h3.subhead,
     align-items: stretch;
   }
 
-  .matrix-row {
+  .matrix-row,
+  .matrix-row.with-limit {
     grid-template-columns: 1fr;
   }
 }

@@ -18,12 +18,22 @@ export interface TaskFilters {
   readonly showDone: boolean;
 }
 
+/** Urgency of a due date relative to today. */
+export type DueTone = 'overdue' | 'today' | 'soon' | 'week' | 'later';
+
 /** Timeline bucket. */
 export interface TimelineGroup {
   readonly key: string;
   readonly label: string;
-  readonly tone: 'overdue' | 'today' | 'soon' | 'week' | 'later';
+  readonly tone: DueTone;
   readonly tasks: readonly TaskDetail[];
+}
+
+/** Due date chip of a board card (`done` = completed, no alarm). */
+export interface DueBadge {
+  readonly label: string;
+  readonly tone: DueTone | 'done';
+  readonly date: string;
 }
 
 /** Task relations a card can render in full (otherwise a count, full list in the details). */
@@ -149,24 +159,78 @@ export function timelineGroups(tasks: readonly TaskDetail[], today: Date): Timel
 }
 
 /**
- * Label and tone of a due date relative to today.
+ * Urgency of a due date.
+ *
+ * @param days - Days until due (negative = overdue).
+ * @returns Tone.
+ */
+export function dueTone(days: number): DueTone {
+  if (days < 0) {
+    return 'overdue';
+  }
+  if (days === 0) {
+    return 'today';
+  }
+  if (days <= SOON_DAYS) {
+    return 'soon';
+  }
+  return days <= WEEK_DAYS ? 'week' : 'later';
+}
+
+/**
+ * Label and tone of a due date relative to today (timeline headers).
  *
  * @param days - Days until due.
  * @returns Label and tone.
  */
 function timelineLabel(days: number): Pick<TimelineGroup, 'label' | 'tone'> {
-  if (days < 0) {
-    return { label: `${String(-days)} day(s) overdue`, tone: 'overdue' };
+  const tone = dueTone(days);
+  const labels: Record<DueTone, string> = {
+    overdue: `${String(-days)} day(s) overdue`,
+    today: 'Today',
+    soon: 'Tomorrow',
+    week: `In ${String(days)} days`,
+    later: `In ${String(days)} days`,
+  };
+  return { label: labels[tone], tone };
+}
+
+/**
+ * Due date chip of a board card.
+ *
+ * @param task - Task.
+ * @param today - Reference day.
+ * @returns Badge, or `null` without due date.
+ */
+export function dueBadge(task: TaskSummary, today: Date): DueBadge | null {
+  const date = dueDay(task);
+  const due = date === null ? null : parseLocalDate(date);
+  if (date === null || due === null) {
+    return null;
   }
-  if (days === 0) {
-    return { label: 'Today', tone: 'today' };
+  const days = daysBetween(today, due);
+  const tone = dueTone(days);
+  if (task.completed !== null || tone === 'later') {
+    return { label: date, tone: task.completed !== null ? 'done' : tone, date };
   }
-  if (days <= SOON_DAYS) {
-    return { label: 'Tomorrow', tone: 'soon' };
-  }
-  return days <= WEEK_DAYS
-    ? { label: `In ${String(days)} days`, tone: 'week' }
-    : { label: `In ${String(days)} days`, tone: 'later' };
+  const labels: Record<Exclude<DueTone, 'later'>, string> = {
+    overdue: `${String(-days)}d overdue`,
+    today: 'Today',
+    soon: 'Tomorrow',
+    week: `In ${String(days)}d`,
+  };
+  return { label: labels[tone], tone, date };
+}
+
+/**
+ * Open tasks past their due date.
+ *
+ * @param tasks - Tasks.
+ * @param today - Reference day.
+ * @returns Overdue count.
+ */
+export function overdueCount(tasks: readonly TaskSummary[], today: Date): number {
+  return tasks.filter((task) => dueBadge(task, today)?.tone === 'overdue').length;
 }
 
 /**

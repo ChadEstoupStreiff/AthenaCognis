@@ -282,12 +282,20 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
               [text]="true"
               size="small"
               severity="secondary"
-              [disabled]="group().items.length === 1"
               ariaLabel="Remove condition"
               (onClick)="setItem(index, null)"
             />
           </div>
         }
+      }
+      @if (group().items.length === 0) {
+        <p class="ac-muted empty">
+          {{
+            depth() === 0
+              ? 'No condition: every new mail matches.'
+              : 'Empty group: matches every mail.'
+          }}
+        </p>
       }
       <div class="add">
         <p-select
@@ -334,6 +342,10 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
       align-items: center;
       gap: 6px;
       font-size: calc(13px * var(--ac-font-scale));
+    }
+    .empty {
+      margin: 0;
+      font-size: calc(12px * var(--ac-font-scale));
     }
     .negate {
       display: inline-flex;

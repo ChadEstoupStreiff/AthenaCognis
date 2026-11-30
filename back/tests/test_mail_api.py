@@ -2546,7 +2546,7 @@ def test_condition_validation_rejects_bad_trees() -> None:
         {"type": "time", "start": "8h", "end": "09:00"},
         {"type": "header", "name": "X:Y", "pattern": "a"},
         {"op": "maybe", "items": [{"type": "sender", "value": "vip"}]},
-        {"op": "all", "items": []},
+        {"op": "all", "items": [{"type": "sender"}] * 21},
     ]
     for tree in bad:
         with pytest.raises(rule_conditions.InvalidRuleError):
@@ -2719,7 +2719,7 @@ def test_rule_actions_validation(
     condition = {"type": "sender", "value": "first"}
     base = {"account_id": ACCOUNT_ID, "conditions": {"op": "all", "items": [condition]}}
     bad_lists = [
-        [],
+        [{"type": "trash_after", "days": 1}] * 7,
         [{"type": "move", "folder": "Archive"}, {"type": "ai_folder", "folders": []}],
         [{"type": "forward", "to": "nobody"}],
         [{"type": "trash_after", "days": 0}],
@@ -2894,3 +2894,110 @@ def test_folder_rename_drops_account_from_shared_rule(
     [rule] = client.get("/mail/rules").json()
     assert rule["account_ids"] == ["acc-2"]
     assert rule["actions"] == [{"type": "move", "folder": "Archive"}]
+
+
+def test_rule_without_conditions_auto_replies_to_every_mail(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    No condition = every new mail matches (e.g. an out-of-office auto-reply)
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    assert rule_conditions.matches({"op": "any", "items": []}, facts())
+    assert not rule_conditions.matches({"op": "all", "items": [], "not": True}, facts())
+    fake = synced_with_folders(monkeypatch, [])
+    rule = {
+        "account_id": ACCOUNT_ID,
+        "conditions": {"op": "all", "items": []},
+        "actions": [{"type": "reply", "body": "Off until Monday."}],
+    }
+    assert client.post("/mail/rules", json=rule).status_code == 200
+    fake.boxes["inbox"] = [
+        FetchedMail(1, raw_from("ann@x.org", "Hi"), False, False, "a"),
+        FetchedMail(2, raw_from("bob@y.org", "Q"), False, False, "b"),
+    ]
+    service.sync_account(ACCOUNT_ID)
+    replied = sorted(item["to"][0] for item in client.get("/mail/outbox").json())
+    assert replied == ["ann@x.org", "bob@y.org"]
+
+
+def test_rule_without_actions_stops_the_rules_after_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    A matching rule with no action leaves the mail alone and skips later rules
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    fake = synced_with_folders(monkeypatch, [])
+    keep = {"type": "regex", "field": "from", "pattern": "boss"}
+    client.post(
+        "/mail/rules",
+        json={
+            "account_id": ACCOUNT_ID,
+            "conditions": {"op": "all", "items": [keep]},
+            "actions": [],
+        },
+    )
+    client.post(
+        "/mail/rules",
+        json={
+            "account_id": ACCOUNT_ID,
+            "conditions": {"op": "all", "items": []},
+            "actions": [{"type": "move", "folder": "Archive"}],
+        },
+    )
+    fake.boxes["inbox"] = [
+        FetchedMail(1, raw_from("boss@x.org", "Urgent"), False, False, "a"),
+        FetchedMail(2, raw_from("news@y.org", "Deals"), False, False, "b"),
+    ]
+    fake.copy_uids = {2: 8}
+    service.sync_account(ACCOUNT_ID)
+    assert fake.moves == [([2], "Archive")]
+    assert subjects(client, "all") == ["Urgent"]
+
+
+def test_auto_reply_cooldown_and_signature(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Cooldown 0 answers every mail; the sent reply carries the account signature
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    fake = synced_with_folders(monkeypatch, [])
+    with store.session_scope() as session:
+        store.get_account(session, ACCOUNT_ID).signature = "Chad\nACME"
+    reply = {"type": "reply", "body": "Off today.", "cooldown_days": 0}
+    rule = {
+        "account_id": ACCOUNT_ID,
+        "conditions": {"op": "all", "items": []},
+        "actions": [reply],
+    }
+    bad = {**rule, "actions": [{**reply, "cooldown_days": -1}]}
+    assert client.post("/mail/rules", json=bad).status_code == 422
+    client.post("/mail/rules", json=rule)
+    fake.boxes["inbox"] = [
+        FetchedMail(1, raw_from("bob@x.org", "Q1"), False, False, "a"),
+        FetchedMail(2, raw_from("bob@x.org", "Q2"), False, False, "b"),
+    ]
+    service.sync_account(ACCOUNT_ID)
+    assert len(client.get("/mail/outbox").json()) == 2
+    sender = FakeSender()
+    monkeypatch.setattr(service, "transport_for", lambda link: sender)
+    monkeypatch.setattr(service, "sync_account", lambda account_id: None)
+    assert outbox.send_next() is True
+    assert sender.sent[0] == "Off today.\n\nChad\nACME"

@@ -16,6 +16,32 @@ export interface AiTask {
   readonly fallbackKey?: string;
 }
 
+/** Suffix of the per-task request size cap (`<key>_max_tokens`, empty = no cap). */
+export const TOKEN_LIMIT_SUFFIX = '_max_tokens';
+
+/**
+ * Whether a task's requests can be capped in tokens (transcription is billed per minute).
+ *
+ * @param task - Task.
+ * @returns True for text and vision tasks.
+ */
+export function supportsTokenLimit(task: AiTask): boolean {
+  return task.kind !== 'transcription';
+}
+
+/**
+ * Read a stored token cap.
+ *
+ * @param value - Setting value.
+ * @returns Positive whole cap, or `null` when disabled.
+ */
+export function parseTokenLimit(value: unknown): number | null {
+  const limit = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof limit === 'number' && Number.isFinite(limit) && limit >= 1
+    ? Math.floor(limit)
+    : null;
+}
+
 /** Provider option. */
 export interface ProviderOption {
   readonly value: string;

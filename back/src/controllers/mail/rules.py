@@ -17,6 +17,7 @@ from controllers.mail.rule_actions import (
     Action,
     MailSnapshot,
     is_automated,
+    reply_cooldown,
     run_actions,
     validate_actions,
 )
@@ -513,7 +514,11 @@ def _may_reply(session: Session, rule: LoadedRule, mail: MailSnapshot) -> bool:
     if is_automated(mail.headers) or mail.sender_email.lower() in own:
         return False
     return not rule_log.recently_replied(
-        session, rule.id, mail.sender_email, store.utc_now()
+        session,
+        rule.id,
+        mail.sender_email,
+        store.utc_now(),
+        reply_cooldown(rule.actions),
     )
 
 

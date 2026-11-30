@@ -7,7 +7,9 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import type { MoveTarget } from './folder-tree';
-import { ACTION_TYPES, addableActions, newAction } from './rule-model';
+import { ACTION_TYPES, addableActions, DEFAULT_COOLDOWN_DAYS, newAction } from './rule-model';
+
+const MAX_COOLDOWN_DAYS = 365;
 
 const REPLY_ROWS = 3;
 
@@ -23,6 +25,11 @@ const REPLY_ROWS = 3;
     TextareaModule,
   ],
   template: `
+    @if (actions().length === 0) {
+      <p class="ac-muted empty">
+        No action: matching mail is left as it is, and the rules below are skipped.
+      </p>
+    }
     <ul class="actions">
       @for (action of actions(); track $index; let index = $index) {
         <li>
@@ -93,6 +100,19 @@ const REPLY_ROWS = 3;
                   (ngModelChange)="patch(index, { subject: $event })"
                   aria-label="Reply subject"
                 />
+                <span class="ac-muted">again after</span>
+                <input
+                  pInputText
+                  pSize="small"
+                  class="number"
+                  type="number"
+                  min="0"
+                  max="365"
+                  [ngModel]="value(action, 'cooldown_days') ?? 4"
+                  (ngModelChange)="patch(index, { cooldown_days: toCooldown($event) })"
+                  aria-label="Days before answering the same sender again (0 = every mail)"
+                />
+                <span class="ac-muted">days</span>
               }
             }
             <p-button
@@ -100,7 +120,6 @@ const REPLY_ROWS = 3;
               [text]="true"
               size="small"
               severity="secondary"
-              [disabled]="actions().length === 1"
               ariaLabel="Remove action"
               (onClick)="removeAt(index)"
             />
@@ -109,7 +128,7 @@ const REPLY_ROWS = 3;
             <textarea
               pTextarea
               [rows]="replyRows"
-              placeholder="Reply text. Sent once per sender every 4 days, never to mailing lists or robots."
+              placeholder="Reply text. Never sent to mailing lists or robots; 0 days answers every mail."
               [ngModel]="value(action, 'body')"
               (ngModelChange)="patch(index, { body: $event })"
               aria-label="Reply text"
@@ -131,6 +150,10 @@ const REPLY_ROWS = 3;
     />
   `,
   styles: `
+    .empty {
+      margin: 0 0 6px;
+      font-size: calc(12px * var(--ac-font-scale));
+    }
     .actions {
       display: flex;
       flex-direction: column;
@@ -234,6 +257,19 @@ export class RuleActionsComponent {
       const action = newAction(type, this.targets()[0]?.name ?? '');
       this.actionsChange.emit([...this.actions(), action]);
     }
+  }
+
+  /**
+   * Cooldown typed, 0 to 365 days.
+   *
+   * @param value - Input value.
+   * @returns Whole days.
+   */
+  protected toCooldown(value: unknown): number {
+    const days = Math.round(Number(value));
+    return Number.isFinite(days)
+      ? Math.min(MAX_COOLDOWN_DAYS, Math.max(0, days))
+      : DEFAULT_COOLDOWN_DAYS;
   }
 
   /**

@@ -17,6 +17,7 @@ from tools.ai import (
 )
 from tools.prompts import get_prompt
 from tools.token_count import count_tokens
+from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX, TokenLimitError, capped_budget
 from utils import guess_mime, read_content
 from views.settings import get_setting
 
@@ -113,7 +114,10 @@ class ChatManager:
                 for part in turn["content"]
             )
 
-        budget = int(get_model_context_tokens(ai_type, model) * 0.7)
+        budget = capped_budget(
+            int(get_model_context_tokens(ai_type, model) * 0.7),
+            get_setting(f"chat{TOKEN_LIMIT_SUFFIX}"),
+        )
         remaining = budget - count_tokens(system_text)
 
         kept = []
@@ -148,7 +152,7 @@ class ChatManager:
 
     @staticmethod
     def _sanitize_error(e: Exception) -> str:
-        if isinstance(e, (ProviderNotFoundError, ModelNotSelectedError)):
+        if isinstance(e, (ProviderNotFoundError, ModelNotSelectedError, TokenLimitError)):
             return str(e)
         text = str(e).lower()
         if "timeout" in text or isinstance(e, TimeoutError):

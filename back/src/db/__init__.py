@@ -54,6 +54,7 @@ from db.models import (
     ActivityGenerationTask,
     CalendarProject,
     CalendarTag,
+    ManualActivity,
 )
 
 

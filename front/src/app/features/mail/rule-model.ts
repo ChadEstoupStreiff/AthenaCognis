@@ -6,6 +6,7 @@ import type {
   MailConditionType,
   MailRuleAction,
   MailRuleActionType,
+  MailRuleInput,
 } from '@domain/contracts';
 
 /** Groups nest at most this deep (the server refuses more). */
@@ -34,6 +35,8 @@ export const ACTION_TYPES: readonly {
   { type: 'trash_after', label: 'Move to Trash after' },
 ];
 const DEFAULT_TRASH_DAYS = 7;
+/** Days before an auto-reply answers the same sender again. */
+export const DEFAULT_COOLDOWN_DAYS = 4;
 
 /** Position of a node in the tree: item indexes from the root group. */
 export type NodePath = readonly number[];
@@ -94,7 +97,7 @@ export function newAction(type: MailRuleActionType, folder = ''): MailRuleAction
     case 'ai_folder':
       return { type, folders: [] };
     case 'reply':
-      return { type, subject: '', body: '' };
+      return { type, subject: '', body: '', cooldown_days: DEFAULT_COOLDOWN_DAYS };
     case 'forward':
       return { type, to: '' };
     case 'trash_after':
@@ -206,4 +209,185 @@ export function fitActions(
     }
     return action;
   });
+}
+
+/** What a rule description needs besides the rule. */
+export interface DescribeContext {
+  /** Emails of the rule's accounts, empty to leave them out. */
+  readonly accountEmails: readonly string[];
+  /** Readable label of a folder name. */
+  readonly folderLabel: (name: string) => string;
+}
+
+const FIELD_TEXT: Readonly<Record<string, string>> = {
+  from: 'the sender',
+  to: 'the recipients',
+  subject: 'the subject',
+  body: 'the body',
+  any: 'the sender, recipients, subject or body',
+};
+const SENDER_TEXT: Readonly<Record<string, string>> = {
+  contact: 'the sender is in People',
+  vip: 'the sender is a VIP',
+  unknown: 'the sender is unknown (not in People, not VIP)',
+  first: 'the sender writes for the first time',
+};
+const ATTACHMENT_TEXT: Readonly<Record<string, string>> = {
+  any: 'an attachment',
+  pdf: 'a PDF attachment',
+  image: 'an image attachment',
+  document: 'a document attachment',
+  archive: 'an archive attachment',
+};
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Listed addresses spelled out up to this count, then summarized. */
+const MAX_LISTED = 3;
+
+/**
+ * Join phrases as English prose: "a", "a and b", "a, b and c".
+ *
+ * @param parts - Phrases.
+ * @param word - Last joining word.
+ * @returns Sentence part.
+ */
+export function joinWords(parts: readonly string[], word = 'and'): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? '';
+  }
+  return `${parts.slice(0, -1).join(', ')} ${word} ${parts.at(-1) ?? ''}`;
+}
+
+/**
+ * English phrase of a sender condition.
+ *
+ * @param condition - Sender condition.
+ * @returns Phrase.
+ */
+function senderText(condition: Extract<MailCondition, { type: 'sender' }>): string {
+  if (condition.value !== 'listed') {
+    return SENDER_TEXT[condition.value] ?? 'the sender matches';
+  }
+  const emails = condition.emails ?? [];
+  return emails.length > MAX_LISTED
+    ? `the sender is one of ${String(emails.length)} chosen addresses`
+    : `the sender is ${joinWords(emails, 'or')}`;
+}
+
+/**
+ * English phrase of a time window condition.
+ *
+ * @param condition - Time condition.
+ * @returns Phrase.
+ */
+function timeText(condition: Extract<MailCondition, { type: 'time' }>): string {
+  const days =
+    condition.days.length === 0
+      ? 'any day'
+      : `on ${joinWords(condition.days.map((day) => DAY_NAMES[day] ?? '?'))}`;
+  return `it arrives between ${condition.start} and ${condition.end} ${days} (${condition.tz})`;
+}
+
+/**
+ * English phrase of one condition, negation aside.
+ *
+ * @param condition - Condition.
+ * @returns Phrase.
+ */
+function conditionText(condition: MailCondition): string {
+  switch (condition.type) {
+    case 'regex':
+      return `${FIELD_TEXT[condition.field] ?? 'the text'} matches /${condition.pattern}/`;
+    case 'ai':
+      return `the AI finds it is about "${condition.description}"`;
+    case 'sender':
+      return senderText(condition);
+    case 'attachment': {
+      const size = condition.min_kb ? ` of at least ${String(condition.min_kb)} KB in total` : '';
+      return `it has ${ATTACHMENT_TEXT[condition.kind] ?? 'an attachment'}${size}`;
+    }
+    case 'time':
+      return timeText(condition);
+    case 'header':
+      return `its "${condition.name}" header matches /${condition.pattern}/`;
+  }
+}
+
+/**
+ * English phrase of a condition tree (groups in parentheses, negations spelled out).
+ *
+ * @param node - Condition or group.
+ * @param nested - Whether the node sits inside another group.
+ * @returns Phrase, empty for an empty group.
+ */
+export function describeConditions(node: MailConditionNode, nested = false): string {
+  if (!isGroup(node)) {
+    const text = conditionText(node);
+    return node.not ? `not (${text})` : text;
+  }
+  if (node.items.length === 0) {
+    return node.not ? 'nothing' : '';
+  }
+  const parts = node.items.map((item) => describeConditions(item, true)).filter(Boolean);
+  const joined = parts.join(node.op === 'all' ? ' and ' : ' or ');
+  const grouped = nested && parts.length > 1 ? `(${joined})` : joined;
+  return node.not ? `not (${joined})` : grouped;
+}
+
+/**
+ * English phrase of an auto-reply action.
+ *
+ * @param action - Reply action.
+ * @returns Phrase.
+ */
+function replyText(action: Extract<MailRuleAction, { type: 'reply' }>): string {
+  const subject = action.subject.trim() ? ` "${action.subject.trim()}"` : '';
+  const days = action.cooldown_days ?? DEFAULT_COOLDOWN_DAYS;
+  const pace = days === 0 ? 'to every mail' : `once per sender every ${String(days)} days`;
+  return `send the auto-reply${subject} (${pace}, never to lists or robots)`;
+}
+
+/**
+ * English phrase of one action.
+ *
+ * @param action - Action.
+ * @param folderLabel - Readable label of a folder name.
+ * @returns Phrase.
+ */
+function actionText(action: MailRuleAction, folderLabel: (name: string) => string): string {
+  switch (action.type) {
+    case 'move':
+      return `move it to ${folderLabel(action.folder)}`;
+    case 'ai_folder':
+      return action.folders.length === 0
+        ? 'let the AI file it in the best folder'
+        : `let the AI file it in the best of ${joinWords(action.folders.map(folderLabel), 'or')}`;
+    case 'reply':
+      return replyText(action);
+    case 'forward':
+      return `forward it to ${action.to || '(no address)'}`;
+    case 'trash_after':
+      return `move it to the Trash after ${String(action.days)} days`;
+  }
+}
+
+/**
+ * Plain-English description of what a rule does.
+ *
+ * @param rule - Rule.
+ * @param context - Account emails and folder labels.
+ * @returns Sentences.
+ */
+export function describeRule(rule: MailRuleInput, context: DescribeContext): string {
+  const where =
+    context.accountEmails.length > 0 ? ` arriving in ${joinWords(context.accountEmails)}` : '';
+  const when = describeConditions(rule.conditions);
+  const subject =
+    when === '' ? `Every new mail${where}` : `When a new mail${where} matches: ${when}`;
+  const actions = rule.actions.map((action) => actionText(action, context.folderLabel));
+  const doing =
+    actions.length === 0
+      ? 'it is left as it is and the rules below are skipped'
+      : `the rule will ${joinWords(actions)}`;
+  const off = rule.enabled ? '' : ' This rule is switched off: it does nothing until enabled.';
+  return `${subject}, ${doing}. Only the first matching rule runs.${off}`;
 }

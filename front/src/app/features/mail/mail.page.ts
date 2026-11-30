@@ -1132,11 +1132,26 @@ export class MailPage {
   }
 
   /**
+   * Ask before leaving the mailing list of a message.
+   *
+   * @param message - Newsletter.
+   */
+  protected confirmUnsubscribe(message: MailDetail): void {
+    this.confirm.confirm({
+      header: 'Unsubscribe',
+      message: `Unsubscribe from ${message.sender_name || message.sender_email}'s mailing list?`,
+      acceptButtonProps: { label: 'Unsubscribe' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => void this.unsubscribe(message),
+    });
+  }
+
+  /**
    * Leave the mailing list of a message (one-click, by mail, or its web page).
    *
    * @param message - Newsletter.
    */
-  protected async unsubscribe(message: MailDetail): Promise<void> {
+  private async unsubscribe(message: MailDetail): Promise<void> {
     this.unsubscribing.set(true);
     try {
       const result = await this.mail.unsubscribe(message.id);

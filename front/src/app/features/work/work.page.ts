@@ -41,8 +41,11 @@ import {
   blockersOf,
   cardInlineFields,
   columnSwaps,
+  dueBadge,
+  type DueBadge,
   dueDay,
   matchesFilters,
+  overdueCount,
   priorityOf,
   type TaskFilters,
   timelineGroups,
@@ -119,7 +122,8 @@ export class WorkPage {
     cardInlineFields(this.settings.values()['work_card_inline']),
   );
   protected readonly priorities = [...TASK_PRIORITIES];
-  protected readonly today = formatLocalDate(new Date());
+  private readonly todayDate = new Date();
+  protected readonly today = formatLocalDate(this.todayDate);
   protected readonly filters = signal<TaskFilters>({
     projects: [],
     tags: [],
@@ -212,6 +216,26 @@ export class WorkPage {
    */
   protected visibleTasks(column: KanbanColumn): readonly TaskDetail[] {
     return column.tasks.filter((task) => matchesFilters(task, this.filters()));
+  }
+
+  /**
+   * Open overdue tasks of a column (filtered).
+   *
+   * @param column - Column.
+   * @returns Count.
+   */
+  protected overdue(column: KanbanColumn): number {
+    return overdueCount(this.visibleTasks(column), this.todayDate);
+  }
+
+  /**
+   * Due date chip of a card.
+   *
+   * @param task - Task.
+   * @returns Badge, or `null` without due date.
+   */
+  protected due(task: TaskDetail): DueBadge | null {
+    return dueBadge(task, this.todayDate);
   }
 
   /**

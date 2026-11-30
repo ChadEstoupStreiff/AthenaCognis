@@ -246,8 +246,8 @@ def validate(node: object, depth: int = 0) -> None:
     items = node["items"]
     if depth >= MAX_DEPTH:
         raise InvalidRuleError(f"Groups nest at most {MAX_DEPTH} levels.")
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
-        raise InvalidRuleError(f"A group holds 1 to {MAX_ITEMS} conditions.")
+    if not isinstance(items, list) or len(items) > MAX_ITEMS:
+        raise InvalidRuleError(f"A group holds at most {MAX_ITEMS} conditions.")
     for item in items:
         validate(item, depth + 1)
 
@@ -377,6 +377,8 @@ def matches(node: Node, facts: MailFacts) -> bool:
     """
     Evaluate a condition tree (all = every item, any = at least one; `not` negates)
 
+    An empty group sets no filter: it matches every mail, whatever its op.
+
     Args:
         node (Node): valid tree
         facts (MailFacts): mail
@@ -386,7 +388,12 @@ def matches(node: Node, facts: MailFacts) -> bool:
     items = node.get("items")
     if isinstance(items, list):
         results = (matches(item, facts) for item in items)
-        found = all(results) if node.get("op") == "all" else any(results)
+        if not items:
+            found = True
+        elif node.get("op") == "all":
+            found = all(results)
+        else:
+            found = any(results)
     else:
         found = _condition_matches(node, facts)
     return not found if node.get("not") else found

@@ -10,11 +10,11 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { MailAccount, MailRule, MailRuleInput, MailRuleTestHit } from '@domain/contracts';
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
-import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { TooltipModule } from 'primeng/tooltip';
 import { MailApi } from '../../core/mail/mail.api';
@@ -26,14 +26,10 @@ import { mailTime } from './mail-model';
 import { RuleActionsComponent } from './rule-actions.component';
 import { RuleConditionsComponent } from './rule-conditions.component';
 import { RuleHistoryComponent } from './rule-history.component';
-import { fitActions, newAction, newTree } from './rule-model';
+import { describeRule, fitActions, newAction, newTree } from './rule-model';
 
 /** Views of a saved rule's card. */
 type RuleTab = 'edit' | 'history';
-const TAB_OPTIONS: readonly { readonly value: RuleTab; readonly label: string }[] = [
-  { value: 'history', label: 'History' },
-  { value: 'edit', label: 'Edit' },
-];
 
 /** Rule being edited: a saved one (id) or a new one (id null). */
 export interface RuleDraft extends MailRuleInput {
@@ -71,8 +67,11 @@ export function mergeDrafts(
   const merged = rules.map((rule) => {
     const before = previous?.rules.find((old) => old.id === rule.id);
     const draft = previous?.drafts.find((old) => old.id === rule.id);
-    const unchanged = before !== undefined && JSON.stringify(before) === JSON.stringify(rule);
-    return unchanged && draft !== undefined ? draft : draftOf(rule);
+    // Only the on/off switch changed (saved at once): edits in progress are kept.
+    const unchanged =
+      before !== undefined &&
+      JSON.stringify({ ...before, enabled: rule.enabled }) === JSON.stringify(rule);
+    return unchanged && draft !== undefined ? { ...draft, enabled: rule.enabled } : draftOf(rule);
   });
   const unsaved = previous?.drafts.filter((draft) => draft.id === null) ?? [];
   return [...merged, ...unsaved];
@@ -120,7 +119,6 @@ function inputOf(draft: RuleDraft): MailRuleInput {
     InputTextModule,
     MultiSelectModule,
     SelectModule,
-    SelectButtonModule,
     ToggleSwitchModule,
     TooltipModule,
     RuleActionsComponent,
@@ -155,8 +153,8 @@ function inputOf(draft: RuleDraft): MailRuleInput {
             <span class="ac-muted rule-accounts">{{ accountsLabel(draft.account_ids) }}</span>
             <p-toggleswitch
               [ngModel]="draft.enabled"
-              (ngModelChange)="edit(index, { enabled: $event })"
-              pTooltip="Enabled"
+              (ngModelChange)="toggleEnabled(index, $event)"
+              pTooltip="Enabled (saved at once)"
               ariaLabel="Enabled"
             />
             <p-button
@@ -177,6 +175,18 @@ function inputOf(draft: RuleDraft): MailRuleInput {
               ariaLabel="Run later"
               (onClick)="shift(index, 1)"
             />
+            @if (draft.id !== null) {
+              <p-button
+                icon="pi pi-pencil"
+                [text]="tabOf(draft.id) !== 'edit'"
+                size="small"
+                severity="secondary"
+                [pTooltip]="tabOf(draft.id) === 'edit' ? 'Back to info' : 'Edit rule'"
+                [ariaLabel]="tabOf(draft.id) === 'edit' ? 'Back to info' : 'Edit rule'"
+                [attr.aria-pressed]="tabOf(draft.id) === 'edit'"
+                (onClick)="setTab(draft.id, tabOf(draft.id) === 'edit' ? 'history' : 'edit')"
+              />
+            }
             <p-button
               icon="pi pi-trash"
               [text]="true"
@@ -186,21 +196,9 @@ function inputOf(draft: RuleDraft): MailRuleInput {
               (onClick)="remove(index)"
             />
           </div>
-          @if (draft.id !== null) {
-            <p-selectbutton
-              class="tabs"
-              [options]="tabOptions"
-              optionLabel="label"
-              optionValue="value"
-              [ngModel]="tabOf(draft.id)"
-              (ngModelChange)="setTab(draft.id, $event)"
-              [allowEmpty]="false"
-              size="small"
-              ariaLabel="Rule view"
-            />
-            <hr class="tab-divider" />
-          }
           @if (draft.id !== null && tabOf(draft.id) === 'history') {
+            <p class="description">{{ describe(draft) }}</p>
+            <h4 class="history-title">History</h4>
             <ac-rule-history [ruleId]="draft.id" />
           } @else {
             <section class="part rule-meta">
@@ -299,11 +297,16 @@ function inputOf(draft: RuleDraft): MailRuleInput {
     .tabs {
       align-self: flex-start;
     }
-    .tab-divider {
-      height: 0;
+    .description {
       margin: 0;
-      border: 0;
-      border-top: 1px solid var(--ac-panel-border);
+      line-height: 1.5;
+    }
+    .history-title {
+      margin: 4px 0 0;
+      color: var(--ac-muted);
+      font-size: calc(12px * var(--ac-font-scale));
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
     }
     .head {
       display: flex;
@@ -441,6 +444,7 @@ function inputOf(draft: RuleDraft): MailRuleInput {
 export class MailRulesComponent {
   private readonly mail = inject(MailApi);
   private readonly notify = inject(NotifyService);
+  private readonly confirm = inject(ConfirmationService);
   private readonly sync = inject(DataSync);
 
   /** Accounts (rules belong to one). */
@@ -448,7 +452,6 @@ export class MailRulesComponent {
 
   protected readonly mailTime = mailTime;
   protected readonly applying = signal(false);
-  protected readonly tabOptions = [...TAB_OPTIONS];
   /** Tab shown per saved rule (history by default). */
   private readonly tabs = signal<ReadonlyMap<string, RuleTab>>(new Map());
   /** Rule whose test is running, null when none. */
@@ -494,6 +497,29 @@ export class MailRulesComponent {
    */
   protected targetsOf(accountIds: readonly string[]): MoveTarget[] {
     return commonFolders(this.folders(), accountIds);
+  }
+
+  /**
+   * Plain-English description of what a rule does (Info tab).
+   *
+   * @param draft - Rule as saved or edited.
+   * @returns Description.
+   */
+  protected describe(draft: RuleDraft): string {
+    const emails =
+      this.accounts().length < 2
+        ? []
+        : draft.account_ids.map(
+            (accountId) =>
+              this.accounts().find((account) => account.id === accountId)?.email ?? accountId,
+          );
+    const labels = new Map(
+      this.targetsOf(draft.account_ids).map((target) => [target.name, target.label]),
+    );
+    return describeRule(draft, {
+      accountEmails: emails,
+      folderLabel: (name) => labels.get(name) ?? name,
+    });
   }
 
   /**
@@ -629,15 +655,45 @@ export class MailRulesComponent {
    *
    * @param index - Draft position.
    */
-  protected async remove(index: number): Promise<void> {
+  protected remove(index: number): void {
     const draft = this.drafts()[index];
     if (draft?.id === null) {
       this.drafts.update((drafts) => drafts.filter((_, position) => position !== index));
       return;
     }
-    if (draft !== undefined) {
-      await this.mail.deleteRule(draft.id);
+    const ruleId = draft?.id;
+    if (draft === undefined || ruleId === undefined) {
+      return;
     }
+    this.confirm.confirm({
+      header: 'Delete rule',
+      message: `Delete the rule "${draft.name || 'Untitled rule'}"? Its history is kept, mail it moved stays where it is.`,
+      acceptButtonProps: { label: 'Delete', severity: 'danger' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => void this.mail.deleteRule(ruleId),
+    });
+  }
+
+  /**
+   * Switch a rule on or off; a saved rule is saved at once (its other edits stay pending).
+   *
+   * @param index - Draft position.
+   * @param enabled - New state.
+   */
+  protected async toggleEnabled(index: number, enabled: boolean): Promise<void> {
+    const draft = this.drafts()[index];
+    if (draft === undefined) {
+      return;
+    }
+    this.drafts.update((drafts) =>
+      drafts.map((other, position) => (position === index ? { ...other, enabled } : other)),
+    );
+    const saved = this.saved().find((rule) => rule.id === draft.id);
+    if (saved === undefined) {
+      return;
+    }
+    await this.mail.saveRule({ ...inputOf(draftOf(saved)), enabled }, saved.id);
+    this.notify.info(enabled ? 'Rule switched on' : 'Rule switched off');
   }
 
   /**
@@ -676,7 +732,7 @@ export class MailRulesComponent {
    * Tab shown for a saved rule.
    *
    * @param ruleId - Rule id.
-   * @returns History (default) or edit.
+   * @returns Info (default, stored as "history") or edit.
    */
   protected tabOf(ruleId: string): RuleTab {
     return this.tabs().get(ruleId) ?? 'history';

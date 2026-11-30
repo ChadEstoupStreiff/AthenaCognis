@@ -8,11 +8,21 @@ import {
   untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { InputNumberModule } from 'primeng/inputnumber';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
 import { ApiClient, backendUrl } from '../../../core/api/api-client';
 import { SettingsStore } from '../../../core/settings/settings.store';
-import { AI_TASKS, type AiTask, modelsFor, type ProviderOption, providersFor } from '../ai-routing';
+import {
+  AI_TASKS,
+  type AiTask,
+  modelsFor,
+  parseTokenLimit,
+  type ProviderOption,
+  providersFor,
+  supportsTokenLimit,
+  TOKEN_LIMIT_SUFFIX,
+} from '../ai-routing';
 import {
   CUSTOM_PROVIDERS_KEY,
   type CustomProvider,
@@ -35,12 +45,21 @@ interface RoutingRow {
   readonly providers: ProviderOption[];
   readonly models: string[];
   readonly isCustom: boolean;
+  /** Settings prefix the routing is read from (the fallback task while this one is unset). */
+  readonly source: string;
+  /** Request size cap in tokens, `null` = no cap. */
+  readonly maxTokens: number | null;
 }
+
+/** Highest token cap accepted by the input. */
+const MAX_TOKEN_LIMIT = 10_000_000;
+/** Step of the token cap buttons. */
+const TOKEN_LIMIT_STEP = 1000;
 
 /** Which provider and model each AI task uses. */
 @Component({
   selector: 'ac-ai-section',
-  imports: [FormsModule, SelectModule, TextareaModule],
+  imports: [FormsModule, InputNumberModule, SelectModule, TextareaModule],
   template: `
     <section class="group" id="ai">
       <h2>AI routing</h2>
@@ -48,10 +67,12 @@ interface RoutingRow {
         Pick the engine of each task. Cloud providers need an API key (Providers below). Ollama
         models must be installed first. Model lists are built in until you press “Reload models”
         under Providers. Custom providers list theirs automatically; you can also type a model name.
+        Max tokens refuses any request of the task larger than that size (prompt and context, images
+        estimated), to avoid big unattended bills; empty = no limit.
       </p>
       <div class="matrix">
         @for (row of rows(); track row.task.key) {
-          <div class="matrix-row">
+          <div class="matrix-row with-limit">
             <div class="label">
               <strong>{{ row.task.label }}</strong
               ><small class="ac-muted">{{ row.task.hint }}</small>
@@ -79,6 +100,21 @@ interface RoutingRow {
               <span class="ac-muted">{{
                 row.provider === 'llama' ? 'No Ollama model installed' : 'Built-in model'
               }}</span>
+            }
+            @if (supportsLimit(row.task)) {
+              <p-inputnumber
+                [ngModel]="row.maxTokens"
+                (ngModelChange)="setLimit(row, $event)"
+                [min]="1"
+                [max]="maxTokenLimit"
+                [step]="tokenLimitStep"
+                placeholder="No limit"
+                suffix=" tok"
+                [fluid]="true"
+                [ariaLabel]="row.task.label + ' max tokens per request'"
+              />
+            } @else {
+              <span class="ac-muted">—</span>
             }
           </div>
         }
@@ -109,6 +145,9 @@ export class AiSectionComponent extends SettingsSection {
   private readonly api = inject(ApiClient);
   private readonly settings = inject(SettingsStore);
   private readonly models = inject(ModelCatalogStore);
+  protected readonly maxTokenLimit = MAX_TOKEN_LIMIT;
+  protected readonly tokenLimitStep = TOKEN_LIMIT_STEP;
+  protected readonly supportsLimit = supportsTokenLimit;
 
   private readonly ollama = resource({
     params: () => this.models.reloads(),
@@ -167,6 +206,24 @@ export class AiSectionComponent extends SettingsSection {
   }
 
   /**
+   * Change the token cap; an inherited routing becomes the task's own (the cap follows routing).
+   *
+   * @param row - Routing row.
+   * @param limit - Cap, `null` when cleared.
+   */
+  protected setLimit(row: RoutingRow, limit: number | null): void {
+    const value = parseTokenLimit(limit);
+    if (value === row.maxTokens) {
+      return;
+    }
+    if (row.source !== row.task.key) {
+      this.save(`${row.task.key}_type`, row.provider, true);
+      this.save(`${row.task.key}_model`, row.model, true);
+    }
+    this.save(`${row.task.key}${TOKEN_LIMIT_SUFFIX}`, value);
+  }
+
+  /**
    * Build a row (the current model stays listed even if unknown).
    *
    * @param task - Task.
@@ -191,6 +248,7 @@ export class AiSectionComponent extends SettingsSection {
     if (isCustom && !providers.some((option) => option.value === provider)) {
       providers.push({ value: provider, label: 'Removed provider' });
     }
-    return { task, provider, model, providers, models, isCustom };
+    const maxTokens = parseTokenLimit(this.writer.value(`${source}${TOKEN_LIMIT_SUFFIX}`));
+    return { task, provider, model, providers, models, isCustom, source, maxTokens };
   }
 }

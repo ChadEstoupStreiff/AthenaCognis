@@ -162,6 +162,10 @@ import views.activity
 
 app.include_router(views.activity.router)
 
+import views.manual_activity
+
+app.include_router(views.manual_activity.router)
+
 import views.activity_generation
 
 app.include_router(views.activity_generation.router)

@@ -108,6 +108,14 @@
     text-decoration: line-through;
     color: var(--ac-muted);
   }
+
+  &[data-due='overdue'] {
+    border-left: 3px solid var(--p-red-500);
+  }
+
+  &[data-due='today'] {
+    border-left: 3px solid var(--p-orange-500);
+  }
 }
 
 .card-head {
@@ -155,9 +163,44 @@
   }
 }
 
-.due.overdue,
-.blocked {
+.blocked,
+.overdue-count {
   color: var(--p-red-500);
+}
+
+.overdue-count {
+  font-size: calc(12px * var(--ac-font-scale));
+  font-weight: 600;
+
+  i {
+    font-size: calc(10px * var(--ac-font-scale));
+    margin-right: 3px;
+  }
+}
+
+.due {
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--ac-muted);
+
+  &[data-tone='overdue'] {
+    color: var(--p-red-500);
+    background: color-mix(in srgb, var(--p-red-500) 14%, transparent);
+    font-weight: 600;
+  }
+
+  &[data-tone='today'] {
+    color: var(--p-orange-500);
+    background: color-mix(in srgb, var(--p-orange-500) 14%, transparent);
+    font-weight: 600;
+  }
+
+  &[data-tone='soon'],
+  &[data-tone='week'] {
+    color: var(--p-amber-600);
+    border-color: color-mix(in srgb, var(--p-amber-500) 50%, transparent);
+  }
 }
 
 .chips,
@@ -288,9 +331,17 @@
     opacity: 0.45;
   }
 
-  &.today .number {
-    color: var(--p-primary-color);
-    font-weight: 700;
+  &.today {
+    border-color: var(--p-primary-color);
+
+    .number {
+      align-self: flex-start;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--p-primary-color);
+      color: var(--p-primary-contrast-color);
+      font-weight: 700;
+    }
   }
 }
 

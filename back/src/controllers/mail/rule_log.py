@@ -2,13 +2,13 @@
 
 import json
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from controllers.mail import store
-from controllers.mail.rule_actions import REPLY_COOLDOWN, Done, MailSnapshot, undo
+from controllers.mail.rule_actions import Done, MailSnapshot, undo
 from db import MailRuleLog
 
 DEFAULT_LOG_LIMIT = 100
@@ -47,7 +47,7 @@ def record(
 
 
 def recently_replied(
-    session: Session, rule_id: str, sender: str, now: datetime
+    session: Session, rule_id: str, sender: str, now: datetime, cooldown: timedelta
 ) -> bool:
     """
     Whether a rule auto-replied to this sender within the cooldown
@@ -57,14 +57,17 @@ def recently_replied(
         rule_id (str): rule id
         sender (str): sender address
         now (datetime): current naive UTC time
+        cooldown (timedelta): period checked (0 = never "recent")
     Returns:
         bool: True when a reply was sent recently
     """
+    if cooldown <= timedelta(0):
+        return False
     rows = session.scalars(
         select(MailRuleLog.done).where(
             MailRuleLog.rule_id == rule_id,
             MailRuleLog.sender_email == sender,
-            MailRuleLog.created >= now - REPLY_COOLDOWN,
+            MailRuleLog.created >= now - cooldown,
         )
     )
     return any(REPLY_MARK in done for done in rows)

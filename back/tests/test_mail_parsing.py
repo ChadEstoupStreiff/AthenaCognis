@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from email.message import EmailMessage
 from typing import ClassVar
 
@@ -433,3 +435,97 @@ def test_pick_extra_folders_skips_inbox_sent_and_virtual_folders() -> None:
     assert folders[1].path() == ["Projects", "ACME"]
     dotted = pick_extra_folders([b'(\\HasNoChildren) "." INBOX.Work.Q4'])
     assert dotted[0].path() == ["INBOX", "Work", "Q4"]
+
+
+class MovingImap:
+    """IMAP stand-in for moves: Gmail-like COPYUID codes or no UID at all."""
+
+    def __init__(self, copyuid: bool) -> None:
+        """
+        Prepare the server answers
+
+        Args:
+            copyuid (bool): report the new UID as a COPYUID response code
+        """
+        self.copyuid = copyuid
+        self.capabilities = ("IMAP4REV1", "MOVE", "UIDPLUS") if copyuid else ("MOVE",)
+        self.untagged_responses: dict[str, list[bytes]] = {}
+        self.selected: list[str] = []
+
+    def select(self, folder: str, readonly: bool = False) -> tuple[str, list[bytes]]:
+        """
+        Select a folder
+
+        Args:
+            folder (str): quoted folder
+            readonly (bool): unused
+        Returns:
+            tuple[str, list[bytes]]: OK
+        """
+        self.selected.append(folder)
+        return "OK", [b"1"]
+
+    def uid(self, command: str, *args: str) -> tuple[str, list[object]]:
+        """
+        Answer FETCH (Message-ID), MOVE and SEARCH like a server
+
+        Args:
+            command (str): UID command
+            *args (str): arguments
+        Returns:
+            tuple[str, list[object]]: status and data
+        """
+        if command == "FETCH":
+            return "OK", [
+                (b"1 (UID 7 BODY[...]", b"Message-ID: <m7@x.org>\r\n\r\n"),
+                b")",
+            ]
+        if command == "MOVE":
+            if self.copyuid:
+                self.untagged_responses["COPYUID"] = [b"38505 7 3956"]
+            return "OK", [b"(Success)"]
+        return "OK", [b"40 41"]
+
+
+@contextmanager
+def fake_session(server: MovingImap) -> Iterator[MovingImap]:
+    """
+    Yield a fake IMAP connection
+
+    Args:
+        server (MovingImap): fake server
+    Returns:
+        Iterator[MovingImap]: connection
+    """
+    yield server
+
+
+def test_move_reads_gmail_copyuid_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Read the new UID imaplib files under "COPYUID" (Gmail MOVE answers)
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    server = MovingImap(copyuid=True)
+    monkeypatch.setattr(imap_client, "imap_session", lambda login: fake_session(server))
+    login = imap_client.ServerLogin("h", 993, "u", "p")
+    assert imap_client.move_messages(login, "INBOX", [7], "PUBS") == {7: 3956}
+
+
+def test_move_finds_new_uid_by_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Search the target folder by Message-ID when the server reports no new UID
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    server = MovingImap(copyuid=False)
+    monkeypatch.setattr(imap_client, "imap_session", lambda login: fake_session(server))
+    login = imap_client.ServerLogin("h", 993, "u", "p")
+    assert imap_client.move_messages(login, "INBOX", [7], "PUBS") == {7: 41}
+    assert server.selected[-1] == '"PUBS"'

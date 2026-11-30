@@ -796,3 +796,16 @@ class ActivityGenerationTask(JobTask):
     __tablename__ = "activity_generation_task"
 
     params: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+
+class ManualActivity(Base):
+    """What the user wrote they did on one local day (Markdown), for the Manual source."""
+
+    __tablename__ = "manual_activity"
+
+    # Local day, "YYYY-MM-DD".
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    # Naive UTC moment the entry stands at in the feed (local noon of the day).
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    content: Mapped[str] = mapped_column(LONG_TEXT, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)

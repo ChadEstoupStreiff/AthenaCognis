@@ -662,6 +662,17 @@
                 (onClick)="backToList()"
               />
               <span class="spacer"></span>
+              @if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
+                <p-button
+                  label="Unsubscribe"
+                  icon="pi pi-ban"
+                  size="small"
+                  [outlined]="true"
+                  [loading]="unsubscribing()"
+                  pTooltip="Leave this mailing list (one-click when the list supports it)"
+                  (onClick)="confirmUnsubscribe(mail)"
+                />
+              }
               <p-button
                 label="Reply"
                 icon="pi pi-reply"
@@ -759,17 +770,6 @@
             </div>
             <div class="subject-line">
               <h1>{{ mail.subject || '(no subject)' }}</h1>
-              @if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
-                <p-button
-                  label="Unsubscribe"
-                  icon="pi pi-ban"
-                  size="small"
-                  severity="warn"
-                  [loading]="unsubscribing()"
-                  pTooltip="Leave this mailing list (one-click when the list supports it)"
-                  (onClick)="unsubscribe(mail)"
-                />
-              }
             </div>
             <div class="people" [style.--people-columns]="peopleColumns(mail.mailbox === 'inbox')">
               <div class="from">

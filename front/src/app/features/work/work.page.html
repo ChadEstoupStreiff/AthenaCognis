@@ -201,6 +201,11 @@
                 <span class="dot" [style.background]="column.color"></span>
                 <strong>{{ column.name }}</strong>
                 <span class="ac-muted">{{ visibleTasks(column).length }}</span>
+                @if (overdue(column) > 0) {
+                  <span class="overdue-count" [pTooltip]="overdue(column) + ' overdue'"
+                    ><i class="pi pi-exclamation-triangle"></i>{{ overdue(column) }}</span
+                  >
+                }
                 <p-button
                   icon="pi pi-ellipsis-h"
                   [text]="true"
@@ -246,6 +251,7 @@
   <article
     class="card"
     [class.done]="task.completed"
+    [attr.data-due]="due(task)?.tone"
     (click)="taskDialog.set({ task, columnId: null })"
     (keydown.enter)="taskDialog.set({ task, columnId: null })"
     tabindex="0"
@@ -282,9 +288,12 @@
       />
     }
     <div class="meta">
-      @if (task.end_date) {
-        <span class="due" [class.overdue]="!task.completed && task.end_date.slice(0, 10) < today"
-          ><i class="pi pi-calendar"></i>{{ task.end_date.slice(0, 10) }}</span
+      @if (due(task); as badge) {
+        <span class="due" [attr.data-tone]="badge.tone" [pTooltip]="badge.date"
+          ><i
+            [class]="badge.tone === 'overdue' ? 'pi pi-exclamation-triangle' : 'pi pi-calendar'"
+          ></i
+          >{{ badge.label }}</span
         >
       }
       @if (blockedBy(task).length > 0 && !task.completed) {

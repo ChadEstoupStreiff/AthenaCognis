@@ -4,7 +4,11 @@ import {
   cardInlineFields,
   columnSwaps,
   dependentsOf,
+  type DueBadge,
+  dueBadge,
+  dueTone,
   matchesFilters,
+  overdueCount,
   timelineGroups,
   toUpsert,
   visibleColumnCount,
@@ -58,6 +62,48 @@ describe('work model', () => {
       ['4 day(s) overdue', 'overdue'],
       ['Today', 'today'],
     ]);
+  });
+
+  it('grades due tones at the boundaries', () => {
+    expect([-1, 0, 1, 2, 7, 8].map(dueTone)).toEqual([
+      'overdue',
+      'today',
+      'soon',
+      'week',
+      'week',
+      'later',
+    ]);
+  });
+
+  it('builds card due badges', () => {
+    const today = new Date(2026, 9, 14);
+    const badge = (end_date: string | null, completed: string | null = null): DueBadge | null =>
+      dueBadge(task('t', { end_date, completed }), today);
+    expect(badge(null)).toBeNull();
+    expect(badge('2026-10-11T00:00:00')).toEqual({
+      label: '3d overdue',
+      tone: 'overdue',
+      date: '2026-10-11',
+    });
+    expect(badge('2026-10-14T00:00:00')?.label).toBe('Today');
+    expect(badge('2026-10-15T00:00:00')?.label).toBe('Tomorrow');
+    expect(badge('2026-10-19T00:00:00')).toMatchObject({ label: 'In 5d', tone: 'week' });
+    expect(badge('2026-10-30T00:00:00')).toMatchObject({ label: '2026-10-30', tone: 'later' });
+    expect(badge('2026-10-01T00:00:00', '2026-10-02')).toMatchObject({
+      label: '2026-10-01',
+      tone: 'done',
+    });
+  });
+
+  it('counts open overdue tasks', () => {
+    const today = new Date(2026, 9, 14);
+    const tasks = [
+      task('a', { end_date: '2026-10-01T00:00:00' }),
+      task('b', { end_date: '2026-10-01T00:00:00', completed: '2026-10-02' }),
+      task('c', { end_date: '2026-10-14T00:00:00' }),
+      task('d'),
+    ];
+    expect(overdueCount(tasks, today)).toBe(1);
   });
 
   it('keeps relations on full replacement', () => {

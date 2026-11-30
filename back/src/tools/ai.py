@@ -17,6 +17,13 @@ from tools.custom_providers import (
 )
 from tools.provider_errors import provider_error
 from tools.prompts import get_prompt
+from tools.token_count import count_tokens
+from tools.token_limit import (
+    IMAGE_TOKEN_ESTIMATE,
+    SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX,
+    enforce_token_limit,
+    messages_tokens,
+)
 from tools.style_instruction import (
     DEFAULT_PROMPT_KEY,
     SETTING_KEY,
@@ -286,6 +293,22 @@ def provider_supports_vision(ai_type: str, model: str) -> bool:
     return any(pattern in model_lower for pattern in _VISION_MODEL_PATTERNS.get(ai_type, ()))
 
 
+def check_request_size(setting_prefix: str, tokens: int) -> None:
+    """
+    Refuse a request larger than the token limit set for its task in AI routing
+
+    Args:
+        setting_prefix (str): task prefix of the routing settings
+        tokens (int): size of the request
+    Returns:
+        None
+    Raises:
+        TokenLimitError: when the request exceeds the limit
+    """
+    stored_limit = get_setting(f"{setting_prefix}{TOKEN_LIMIT_SUFFIX}")
+    enforce_token_limit(setting_prefix, tokens, stored_limit)
+
+
 def style_instruction() -> str:
     """
     Answer-style instruction of the settings (empty = disabled)
@@ -311,6 +334,7 @@ def request_llm(
     if input_text is not None:
         prompt = prompt.replace("{input}", input_text)
     prompt = apply_to_prompt(style_instruction(), prompt)
+    check_request_size(setting_prefix, count_tokens(prompt))
 
     # LLAMA
     if ai_type == "llama":
@@ -500,6 +524,7 @@ def request_chat_llm(
     ai_type, model = read_routing(setting_prefix)
     timeout = get_setting("chat_llm_timeout_seconds", 300)
     messages = apply_to_messages(style_instruction(), messages)
+    check_request_size(setting_prefix, messages_tokens(messages))
 
     def cancelled():
         return cancel_event is not None and cancel_event.is_set()
@@ -739,6 +764,7 @@ def request_vision_llm(
     Returns a tuple of (AI type, model, response).
     """
     ai_type, model = read_routing(setting_prefix)
+    check_request_size(setting_prefix, count_tokens(prompt) + IMAGE_TOKEN_ESTIMATE)
 
     mime_type, image_data = encode_image_b64(image_path)
 

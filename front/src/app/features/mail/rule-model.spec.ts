@@ -1,6 +1,8 @@
 import type { MailConditionGroup } from '@domain/contracts';
 import {
   addableActions,
+  describeConditions,
+  describeRule,
   fitActions,
   isGroup,
   newAction,
@@ -69,5 +71,69 @@ describe('fitActions', () => {
       { type: 'ai_folder', folders: ['Archive'] },
       { type: 'trash_after', days: 7 },
     ]);
+  });
+});
+
+describe('describeRule', () => {
+  const context = {
+    accountEmails: ['me@x.org', 'work@y.org'],
+    folderLabel: (name: string) => name.replace('/', ' / '),
+  };
+
+  it('describes conditions, groups, negations and actions in plain English', () => {
+    const text = describeRule(
+      {
+        account_ids: ['a', 'b'],
+        name: 'Shop',
+        enabled: true,
+        conditions: {
+          op: 'all',
+          items: [
+            { type: 'regex', field: 'from', pattern: 'shop' },
+            {
+              op: 'any',
+              items: [
+                { type: 'attachment', kind: 'pdf', min_kb: 100 },
+                { type: 'sender', value: 'vip', not: true },
+              ],
+            },
+          ],
+        },
+        actions: [
+          { type: 'forward', to: 'acc@z.org' },
+          { type: 'move', folder: 'Bills/2026' },
+        ],
+      },
+      context,
+    );
+    expect(text).toBe(
+      'When a new mail arriving in me@x.org and work@y.org matches: the sender matches /shop/ and ' +
+        '(it has a PDF attachment of at least 100 KB in total or not (the sender is a VIP)), ' +
+        'the rule will forward it to acc@z.org and move it to Bills / 2026. ' +
+        'Only the first matching rule runs.',
+    );
+  });
+
+  it('describes catch-all and action-less rules, and switched-off ones', () => {
+    const text = describeRule(
+      { account_ids: ['a'], name: '', enabled: false, conditions: newTree(), actions: [] },
+      { accountEmails: [], folderLabel: (name) => name },
+    );
+    expect(text).toContain('it is left as it is and the rules below are skipped');
+    expect(text).toContain('switched off');
+    expect(describeConditions({ op: 'all', items: [] })).toBe('');
+    const everyMail = describeRule(
+      {
+        account_ids: ['a'],
+        name: '',
+        enabled: true,
+        conditions: { op: 'all', items: [] },
+        actions: [{ type: 'trash_after', days: 3 }],
+      },
+      { accountEmails: [], folderLabel: (name) => name },
+    );
+    expect(
+      everyMail.startsWith('Every new mail, the rule will move it to the Trash after 3 days.'),
+    ).toBe(true);
   });
 });
