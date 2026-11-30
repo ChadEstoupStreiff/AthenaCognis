@@ -7,7 +7,7 @@ from sqlalchemy.pool import StaticPool
 
 from controllers.mail import ews_client
 from controllers.mail.imap_client import MailServerError, ServerLogin
-from controllers.mail.smtp_client import OutgoingMail
+from controllers.mail.smtp_client import MailFile, OutgoingMail
 from controllers.mail.transport import AccountLink, FetchCursor, MessageRef
 from db.migrate import add_missing_columns
 from db.models import Base
@@ -90,6 +90,119 @@ class FakeInbox:
         return next(item for item in self.items if item.id == id)
 
 
+class FakeReply:
+    """exchangelib ReplyToItem stand-in."""
+
+    def __init__(
+        self, fields: dict[str, object], replies: list[dict[str, object]]
+    ) -> None:
+        """
+        Hold the reply fields
+
+        Args:
+            fields (dict[str, object]): reply fields
+            replies (list[dict[str, object]]): where sent replies are recorded
+        """
+        self.fields = fields
+        self.replies = replies
+
+    def send(self) -> None:
+        """
+        Record the reply as sent directly
+
+        Returns:
+            None
+        """
+        self.replies.append(self.fields)
+
+    def save(self, folder: "FakeDrafts") -> SimpleNamespace:
+        """
+        Store the reply as a draft
+
+        Args:
+            folder (FakeDrafts): drafts folder
+        Returns:
+            SimpleNamespace: created item id
+        """
+        return folder.store(self.fields, self.replies)
+
+
+class FakeDraft:
+    """Saved reply draft stand-in."""
+
+    def __init__(
+        self, fields: dict[str, object], replies: list[dict[str, object]]
+    ) -> None:
+        """
+        Hold the draft fields
+
+        Args:
+            fields (dict[str, object]): reply fields
+            replies (list[dict[str, object]]): where sent replies are recorded
+        """
+        self.fields = fields
+        self.replies = replies
+        self.attachments: list[object] = []
+
+    def attach(self, attachments: list[object]) -> None:
+        """
+        Record attachments
+
+        Args:
+            attachments (list[object]): attachments
+        """
+        self.attachments.extend(attachments)
+
+    def send(self) -> None:
+        """
+        Record the reply with its attachments
+
+        Returns:
+            None
+        """
+        self.replies.append({**self.fields, "attachments": self.attachments})
+
+
+class FakeDrafts:
+    """Drafts folder stand-in."""
+
+    def __init__(self) -> None:
+        """
+        Start empty
+
+        Returns:
+            None
+        """
+        self.items: dict[str, FakeDraft] = {}
+
+    def store(
+        self, fields: dict[str, object], replies: list[dict[str, object]]
+    ) -> SimpleNamespace:
+        """
+        Save a draft
+
+        Args:
+            fields (dict[str, object]): reply fields
+            replies (list[dict[str, object]]): where sent replies are recorded
+        Returns:
+            SimpleNamespace: created item id
+        """
+        draft_id = f"draft{len(self.items)}"
+        self.items[draft_id] = FakeDraft(fields, replies)
+        return SimpleNamespace(id=draft_id)
+
+    def get(self, id: str) -> FakeDraft:
+        """
+        One draft by id
+
+        Args:
+            id (str): item id
+        Returns:
+            FakeDraft: draft
+        """
+        return self.items[id]
+
+
 def item(item_id: str, is_read: bool = False) -> SimpleNamespace:
     """
     Build an EWS item stand-in
@@ -110,7 +223,7 @@ def item(item_id: str, is_read: bool = False) -> SimpleNamespace:
         saved=saved,
         replies=replies,
         save=lambda update_fields: saved.append(update_fields),
-        reply=lambda **kwargs: replies.append(kwargs),
+        create_reply=lambda **kwargs: FakeReply(kwargs, replies),
     )
 
 
@@ -122,7 +235,7 @@ def use_inbox(monkeypatch: pytest.MonkeyPatch, inbox: FakeInbox) -> None:
         monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
         inbox (FakeInbox): inbox
     """
-    account = SimpleNamespace(inbox=inbox, sent=inbox)
+    account = SimpleNamespace(inbox=inbox, sent=inbox, drafts=FakeDrafts())
     monkeypatch.setattr(ews_client, "open_account", lambda link: account)
 
 
@@ -176,6 +289,55 @@ def test_reply_uses_exchange_reply(monkeypatch: pytest.MonkeyPatch) -> None:
     mail = OutgoingMail("me@corp.org", "Me", ["a@corp.org"], "Re: x", "hello")
     ews_client.EwsTransport(LINK).send(mail, MessageRef("INBOX", 1, "x"))
     assert original.replies[0]["body"] == "hello"
+    assert "attachments" not in original.replies[0]
+
+
+def test_reply_with_attachment_goes_through_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Regression: replies with a file were sent without it (EWS replies take none)
+
+    Returns:
+        None
+    """
+    original = item("x")
+    use_inbox(monkeypatch, FakeInbox([original]))
+    mail = OutgoingMail(
+        "me@corp.org",
+        "Me",
+        ["a@corp.org"],
+        "Re: x",
+        "hello",
+        attachments=[MailFile("report.pdf", "application/pdf", b"%PDF")],
+    )
+    ews_client.EwsTransport(LINK).send(mail, MessageRef("INBOX", 1, "x"))
+    files = original.replies[0]["attachments"]
+    assert isinstance(files, list)
+    assert [(f.name, f.content, f.content_type) for f in files] == [
+        ("report.pdf", b"%PDF", "application/pdf")
+    ]
+
+
+def test_inline_images_become_inline_attachments() -> None:
+    """
+    Turn data URI images of the HTML body into inline cid: attachments
+
+    Returns:
+        None
+    """
+    mail = OutgoingMail(
+        "me@corp.org",
+        "Me",
+        ["a@corp.org"],
+        "Hi",
+        "hello",
+        html_body='<img src="data:image/png;base64,iVBORw0KGgo=">',
+    )
+    body, inline = ews_client.ews_body(mail)
+    assert len(inline) == 1
+    assert inline[0].is_inline is True
+    assert f"cid:{inline[0].content_id}" in str(body)
 
 
 def test_network_errors_become_server_errors() -> None:
@@ -245,6 +407,7 @@ def test_new_message_is_sent_with_exchange_mailboxes(
         "me@corp.org", "Me", ["a@corp.org"], "Hi", "hello", ["b@corp.org"]
     )
     ews_client.EwsTransport(LINK).send(mail, None)
+    assert sent[0]["attachments"] == []
     recipients = sent[0]["to_recipients"]
     assert isinstance(recipients, list)
     assert recipients[0].email_address == "a@corp.org"

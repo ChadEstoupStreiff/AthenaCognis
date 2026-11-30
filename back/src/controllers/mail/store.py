@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
 from controllers.mail.imap_client import ServerLogin
-from controllers.mail.parser import ParsedMail
+from controllers.mail.parser import ParsedMail, thread_root_of
 from controllers.mail.transport import AccountLink, FetchCursor
 from db import Contact, MailAccount, MailMessage, MailSender, get_db
 
@@ -487,6 +487,7 @@ def _message_row(account_id: str, mail: ParsedMail, force_read: bool) -> MailMes
         remote_id=mail.remote_id,
         message_id=mail.message_id,
         thread_refs=mail.thread_refs,
+        thread_root=thread_root_of(mail.message_id, mail.thread_refs),
         sender_email=mail.sender_email,
         sender_name=mail.sender_name,
         recipients=mail.recipients,
@@ -751,10 +752,73 @@ def list_messages(session: Session, query: MessageQuery) -> list[JsonDict]:
     if query.search and query.search.strip():
         statement = statement.where(_search_filter(query.search))
     statement = statement.where(*filter_conditions(query.filters))
+    rows = session.execute(statement).all()
+    stats = thread_stats(session, [row[0] for row in rows])
     return [
-        message_summary(message, flag, level, contact_id)
-        for message, flag, level, contact_id in session.execute(statement)
+        {
+            **message_summary(message, flag, level, contact_id),
+            **thread_view(stats.get((message.account_id, message.thread_root))),
+        }
+        for message, flag, level, contact_id in rows
     ]
+
+
+@dataclass(frozen=True)
+class ThreadStats:
+    """Size of a conversation."""
+
+    messages: int
+    participants: int
+
+
+def thread_stats(
+    session: Session, messages: Sequence[MailMessage]
+) -> dict[tuple[str, str | None], ThreadStats]:
+    """
+    Count messages and distinct senders of the conversations of listed messages
+
+    Args:
+        session (Session): session
+        messages (Sequence[MailMessage]): listed messages
+    Returns:
+        dict[tuple[str, str | None], ThreadStats]: (account id, thread root) → stats
+    """
+    roots = {message.thread_root for message in messages if message.thread_root}
+    if not roots:
+        return {}
+    statement = (
+        select(
+            MailMessage.account_id,
+            MailMessage.thread_root,
+            func.count(
+                func.distinct(func.coalesce(MailMessage.message_id, MailMessage.id))
+            ),
+            func.count(func.distinct(func.lower(MailMessage.sender_email))),
+        )
+        .where(MailMessage.thread_root.in_(roots), not_trashed())
+        .group_by(MailMessage.account_id, MailMessage.thread_root)
+    )
+    return {
+        (account_id, root): ThreadStats(int(count), int(people))
+        for account_id, root, count, people in session.execute(statement)
+    }
+
+
+def thread_view(stats: ThreadStats | None) -> JsonDict:
+    """
+    Serialize the conversation size of a listed message
+
+    Args:
+        stats (ThreadStats | None): stats, None = message alone
+    Returns:
+        JsonDict: thread_count and thread_participants
+    """
+    if stats is None:
+        return {"thread_count": 1, "thread_participants": 1}
+    return {
+        "thread_count": stats.messages,
+        "thread_participants": stats.participants,
+    }
 
 
 def _list_order(pinned_first: bool) -> list[OrderKey]:

@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
@@ -13,18 +14,20 @@ from sqlalchemy.pool import StaticPool
 import views.mail
 from controllers.mail import (
     activity_flags,
+    batch,
     outbox,
     service,
     store,
     transport,
     trash,
+    unsubscribe,
     uploads,
 )
 from controllers.mail.imap_client import FetchedMail, MailServerError
 from controllers.mail.parser import ParsedMail
 from controllers.mail.smtp_client import OutgoingMail
 from db import Contact, MailAccount, MailActivityFlag, MailDraft, MailMessage
-from db.migrate import migrate_activity_flags
+from db.migrate import backfill_thread_roots, migrate_activity_flags
 from db.models import Base
 
 ACCOUNT_ID = "acc-1"
@@ -1494,3 +1497,317 @@ def test_opening_old_mail_embeds_its_inline_images(
     )
     body = client.get(f"/mail/messages/{message_id}").json()["body_html"]
     assert "data:image/gif;base64,R0lGODlh" in body
+
+
+def test_thread_gathers_conversation_oldest_first(client: TestClient) -> None:
+    """
+    Return the opened message with its ancestors, replies and Sent answers
+
+    Returns:
+        None
+    """
+    question = parsed(1, "boss@x.org")
+    answer = replace(parsed(2, "me@x.org"), thread_refs="<1@x>", mailbox="sent")
+    answer.folder = "Sent"
+    follow_up = replace(parsed(3, "boss@x.org"), thread_refs="<1@x> <2@x>")
+    unrelated = parsed(4, "boss@x.org")
+    seed([question, answer, follow_up, unrelated])
+    rows = client.get("/mail/messages", params={"view": "all"}).json()
+    opened = next(row["id"] for row in rows if row["subject"] == "Mail 1")
+    response = client.get(f"/mail/messages/{opened}/thread")
+    assert response.status_code == 200, response.text
+    assert [mail["subject"] for mail in response.json()] == [
+        "Mail 1",
+        "Mail 2",
+        "Mail 3",
+    ]
+    assert client.get("/mail/messages/nope/thread").status_code == 404
+
+
+def test_unlinked_message_is_its_own_thread(client: TestClient) -> None:
+    """
+    Return just the message when it has no Message-ID
+
+    Returns:
+        None
+    """
+    seed([replace(parsed(1, "boss@x.org"), message_id=None), parsed(2, "boss@x.org")])
+    rows = client.get("/mail/messages", params={"view": "all"}).json()
+    opened = next(row["id"] for row in rows if row["subject"] == "Mail 1")
+    thread = client.get(f"/mail/messages/{opened}/thread").json()
+    assert [mail["subject"] for mail in thread] == ["Mail 1"]
+
+
+def test_list_counts_conversation_messages_and_people(client: TestClient) -> None:
+    """
+    Give each listed message the size of its conversation and its distinct senders
+
+    Returns:
+        None
+    """
+    question = parsed(1, "boss@x.org")
+    answer = replace(parsed(2, "me@x.org"), thread_refs="<1@x>", mailbox="sent")
+    answer.folder = "Sent"
+    follow_up = replace(parsed(3, "boss@x.org"), thread_refs="<1@x> <2@x>")
+    alone = parsed(4, "boss@x.org")
+    seed([question, answer, follow_up, alone])
+    rows = client.get("/mail/messages", params={"view": "all"}).json()
+    sizes = {
+        row["subject"]: (row["thread_count"], row["thread_participants"])
+        for row in rows
+    }
+    assert sizes == {"Mail 4": (1, 1), "Mail 3": (3, 2), "Mail 1": (3, 2)}
+
+
+def test_backfill_thread_roots_fills_old_messages(factory: SessionFactory) -> None:
+    """
+    Fill thread_root of messages stored before the column existed
+
+    Returns:
+        None
+    """
+    seed(
+        [parsed(1, "boss@x.org"), replace(parsed(2, "boss@x.org"), thread_refs="<1@x>")]
+    )
+    with store.session_scope() as session:
+        for message in session.scalars(select(MailMessage)):
+            message.thread_root = None
+        engine = session.get_bind()
+    assert backfill_thread_roots(engine) == 2
+    with store.session_scope() as session:
+        roots = {m.subject: m.thread_root for m in session.scalars(select(MailMessage))}
+    assert roots == {"Mail 1": "<1@x>", "Mail 2": "<1@x>"}
+
+
+# MARK: bulk actions
+
+
+def test_batch_changes_selected_messages_and_pushes_flags(client: TestClient) -> None:
+    """
+    Mark selected mail read locally, push only real changes per account, skip others
+
+    Args:
+        client (TestClient): client
+    Returns:
+        None
+    """
+    seed([parsed(1, "a@x.org"), parsed(2, "b@x.org", is_read=True), parsed(3, "c@x.org")])
+    with store.session_scope() as session:
+        ids = {m.uid: m.id for m in session.scalars(select(MailMessage))}
+    pushed: list[batch.FlagPush] = []
+    changed = batch.apply_batch([ids[1], ids[2], "missing"], "read", pushed.extend)
+    assert changed == 2
+    [push] = pushed
+    assert (push.flag, push.enabled, [ref.uid for ref in push.refs]) == ("read", True, [1])
+    with store.session_scope() as session:
+        assert session.get(MailMessage, ids[3]).is_read is False
+
+
+def test_batch_api_pins_and_trashes(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Pin then trash selected mail through the API; unknown actions are refused
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr(batch, "push_flags_later", lambda pushes: None)
+    seed([parsed(1, "a@x.org"), parsed(2, "b@x.org")])
+    with store.session_scope() as session:
+        ids = [m.id for m in session.scalars(select(MailMessage))]
+    response = client.post("/mail/messages/batch", json={"ids": ids, "action": "pin"})
+    assert response.json() == {"changed": 2}
+    assert subjects(client, "pinned") == ["Mail 2", "Mail 1"]
+    client.post("/mail/messages/batch", json={"ids": ids[:1], "action": "trash"})
+    assert subjects(client, "all") == ["Mail 2"]
+    bad = client.post("/mail/messages/batch", json={"ids": ids, "action": "explode"})
+    assert bad.status_code == 422
+
+
+# MARK: send later
+
+
+def test_scheduled_mail_waits_until_due_or_send_now(
+    client: TestClient, sender: FakeSender
+) -> None:
+    """
+    Hold a future-scheduled message, convert its offset to UTC, release it on send-now
+
+    Args:
+        client (TestClient): client
+        sender (FakeSender): fake transport
+    Returns:
+        None
+    """
+    payload = {
+        "account_id": ACCOUNT_ID,
+        "to": ["a@x.org"],
+        "body": "later",
+        "send_at": "2999-01-01T09:00:00+02:00",
+    }
+    queued = client.post("/mail/send", json=payload).json()
+    assert queued["send_at"] == "2999-01-01T07:00:00"
+    assert outbox.send_next() is False
+    response = client.post(f"/mail/outbox/{queued['id']}/send-now")
+    assert response.json()["send_at"] is None
+    assert outbox.send_next() is True
+    assert sender.sent == ["later"]
+
+
+def test_past_schedule_sends_right_away(client: TestClient, sender: FakeSender) -> None:
+    """
+    Send a message whose scheduled time has already passed
+
+    Args:
+        client (TestClient): client
+        sender (FakeSender): fake transport
+    Returns:
+        None
+    """
+    payload = {"account_id": ACCOUNT_ID, "to": ["a@x.org"], "body": "due"}
+    client.post("/mail/send", json={**payload, "send_at": "2020-01-01T00:00:00Z"})
+    assert outbox.send_next() is True
+    assert sender.sent == ["due"]
+
+
+# MARK: unsubscribe
+
+
+def raw_with_headers(headers: dict[str, str]) -> bytes:
+    """
+    Build raw message bytes carrying extra headers
+
+    Args:
+        headers (dict[str, str]): header name → value
+    Returns:
+        bytes: RFC 822 message
+    """
+    message = EmailMessage()
+    message["From"] = "news@list.org"
+    message["Subject"] = "Weekly"
+    for name, value in headers.items():
+        message[name] = value
+    message.set_content("hello")
+    return message.as_bytes()
+
+
+def test_parse_options_reads_web_mailto_and_one_click() -> None:
+    """
+    Keep the first web link and mailto of List-Unsubscribe and detect one-click
+
+    Returns:
+        None
+    """
+    options = unsubscribe.parse_options(
+        "<mailto:leave@list.org?subject=stop%20please>, <https://list.org/u/1>",
+        "List-Unsubscribe=One-Click",
+    )
+    assert options.web_url == "https://list.org/u/1"
+    assert options.mailto == unsubscribe.MailtoTarget("leave@list.org", "stop please", "")
+    assert options.one_click is True
+    assert unsubscribe.parse_options(None, None) == unsubscribe.UnsubscribeOptions(
+        None, None, False
+    )
+
+
+def seed_raw(monkeypatch: pytest.MonkeyPatch, headers: dict[str, str]) -> str:
+    """
+    Store one newsletter whose server source carries the given headers
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        headers (dict[str, str]): headers of the raw source
+    Returns:
+        str: message id
+    """
+    seed([parsed(1, "news@list.org", category="newsletter")])
+    raw = raw_with_headers(headers)
+    monkeypatch.setattr(service, "fetch_raw", lambda message_id: raw)
+    with store.session_scope() as session:
+        return str(session.scalars(select(MailMessage.id)).one())
+
+
+def test_unsubscribe_prefers_one_click_post(
+    factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    POST the one-click endpoint when the list supports RFC 8058
+
+    Args:
+        factory (SessionFactory): database fixture
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    message_id = seed_raw(
+        monkeypatch,
+        {
+            "List-Unsubscribe": "<mailto:leave@list.org>, <https://list.org/u/1>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+    )
+    posted: list[str] = []
+    result = unsubscribe.unsubscribe(message_id, posted.append)
+    assert (result.method, posted) == ("one_click", ["https://list.org/u/1"])
+
+
+def test_unsubscribe_by_mail_then_link(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Queue an unsubscribe mail when offered, else hand back the link to open
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    message_id = seed_raw(
+        monkeypatch, {"List-Unsubscribe": "<mailto:leave@list.org?subject=bye>"}
+    )
+    response = client.post(f"/mail/messages/{message_id}/unsubscribe")
+    assert response.json() == {"method": "mailto", "url": None}
+    [queued] = client.get("/mail/outbox").json()
+    assert (queued["to"], queued["subject"]) == (["leave@list.org"], "bye")
+
+    link_raw = raw_with_headers({"List-Unsubscribe": "<https://list.org/u/2>"})
+    monkeypatch.setattr(service, "fetch_raw", lambda message_id: link_raw)
+    response = client.post(f"/mail/messages/{message_id}/unsubscribe")
+    assert response.json() == {"method": "link", "url": "https://list.org/u/2"}
+
+
+def test_unsubscribe_without_header_is_refused(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Answer 422 when the message has no List-Unsubscribe header
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    message_id = seed_raw(monkeypatch, {})
+    response = client.post(f"/mail/messages/{message_id}/unsubscribe")
+    assert response.status_code == 422
+
+
+def test_one_click_refuses_private_hosts() -> None:
+    """
+    Never POST to loopback or plain-HTTP unsubscribe links (SSRF guard)
+
+    Returns:
+        None
+    """
+    assert unsubscribe.is_public_host("127.0.0.1") is False
+    assert unsubscribe.is_public_host("10.0.0.5") is False
+    with pytest.raises(unsubscribe.UnsubscribeFailedError):
+        unsubscribe.post_one_click("https://127.0.0.1/unsubscribe")
+    with pytest.raises(unsubscribe.UnsubscribeFailedError):
+        unsubscribe.post_one_click("http://list.org/unsubscribe")

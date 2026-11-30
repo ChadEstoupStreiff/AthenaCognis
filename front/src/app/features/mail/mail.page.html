@@ -163,44 +163,79 @@
       <section class="list ac-panel">
         <div class="list-head">
           <div class="list-title">
-            <h2>{{ senderFilter() ?? currentView().label }}</h2>
-            <div class="list-actions">
-              <p-button
-                icon="pi pi-refresh"
-                [text]="true"
-                size="small"
-                [loading]="syncing()"
-                pTooltip="Fetch new mail"
-                ariaLabel="Fetch new mail"
-                (onClick)="syncNow()"
-              />
-              <p-button
-                icon="pi pi-sparkles"
-                [text]="true"
-                size="small"
-                [loading]="digesting()"
-                pTooltip="AI briefing of unread mail"
-                ariaLabel="AI briefing"
-                (onClick)="digest()"
-              />
-              <p-button
-                icon="pi pi-star"
-                [text]="true"
-                size="small"
-                [loading]="previewing().size > 0"
-                pTooltip="Mail Preview of the listed mail (AI title + 40-word summary)"
-                ariaLabel="Generate Mail Previews"
-                (onClick)="previewList()"
-              />
-              <p-button
-                icon="pi pi-check-square"
-                [text]="true"
-                size="small"
-                pTooltip="Mark all read"
-                ariaLabel="Mark all read"
-                (onClick)="markAllRead()"
-              />
-            </div>
+            @if (selecting()) {
+              <h2>{{ selected().size }} selected</h2>
+              <div class="list-actions" role="toolbar" aria-label="Bulk actions">
+                <p-button
+                  [icon]="allSelected() ? 'pi pi-minus-circle' : 'pi pi-check-circle'"
+                  [text]="true"
+                  size="small"
+                  severity="secondary"
+                  [pTooltip]="allSelected() ? 'Unselect all' : 'Select all listed'"
+                  [ariaLabel]="allSelected() ? 'Unselect all' : 'Select all listed'"
+                  (onClick)="toggleAll()"
+                />
+                @for (item of bulkActions; track item.action) {
+                  <p-button
+                    [icon]="item.icon"
+                    [text]="true"
+                    size="small"
+                    [severity]="item.action === 'trash' ? 'danger' : 'secondary'"
+                    [pTooltip]="item.label"
+                    [ariaLabel]="item.label"
+                    (onClick)="applyBulk(item.action)"
+                  />
+                }
+                <p-button
+                  icon="pi pi-times"
+                  [text]="true"
+                  size="small"
+                  severity="secondary"
+                  pTooltip="Clear selection (Esc)"
+                  ariaLabel="Clear selection"
+                  (onClick)="clearSelection()"
+                />
+              </div>
+            } @else {
+              <h2>{{ senderFilter() ?? currentView().label }}</h2>
+              <div class="list-actions">
+                <p-button
+                  icon="pi pi-refresh"
+                  [text]="true"
+                  size="small"
+                  [loading]="syncing()"
+                  pTooltip="Fetch new mail"
+                  ariaLabel="Fetch new mail"
+                  (onClick)="syncNow()"
+                />
+                <p-button
+                  icon="pi pi-sparkles"
+                  [text]="true"
+                  size="small"
+                  [loading]="digesting()"
+                  pTooltip="AI briefing of unread mail"
+                  ariaLabel="AI briefing"
+                  (onClick)="digest()"
+                />
+                <p-button
+                  icon="pi pi-star"
+                  [text]="true"
+                  size="small"
+                  [loading]="previewing().size > 0"
+                  pTooltip="Mail Preview of the listed mail (AI title + 40-word summary)"
+                  ariaLabel="Generate Mail Previews"
+                  (onClick)="previewList()"
+                />
+                <p-button
+                  icon="pi pi-check-square"
+                  [text]="true"
+                  size="small"
+                  pTooltip="Mark all read"
+                  ariaLabel="Mark all read"
+                  (onClick)="markAllRead()"
+                />
+              </div>
+            }
           </div>
           <div class="search-row">
             <p-iconfield>
@@ -269,8 +304,17 @@
                 tabindex="0"
                 [class.unread]="!row.is_read"
                 [class.active]="row.id === selectedId()"
-                (click)="openMail(row.id)"
-                (keydown.enter)="openMail(row.id)"
+                [class.picked]="selected().has(row.id)"
+                [attr.aria-pressed]="selecting() ? selected().has(row.id) : null"
+                (pointerdown)="onRowPointerDown($index, $event)"
+                (pointermove)="onRowPointerMove($event)"
+                (pointerup)="onRowPointerEnd()"
+                (pointerleave)="onRowPointerEnd()"
+                (pointercancel)="onRowPointerEnd()"
+                (contextmenu)="onRowContextMenu($event)"
+                (click)="onRowClick($index, $event)"
+                (keydown.enter)="onRowClick($index, $event)"
+                (keydown.space)="onRowSpace($index, $event)"
               >
                 <span
                   class="account-bar"
@@ -278,20 +322,27 @@
                   aria-hidden="true"
                 ></span>
                 <span class="avatar-column">
-                  @if (row.contact_id && row.mailbox === 'inbox') {
-                    <ac-contact-avatar
-                      [contactId]="row.contact_id"
-                      [name]="senderLabel(row)"
-                      [size]="avatarSize"
-                    />
-                  } @else {
-                    <span
-                      class="avatar"
-                      [style.background]="avatarColors(listName(row)).background"
-                      [style.color]="avatarColors(listName(row)).color"
-                      >{{ initials(listName(row)) }}</span
-                    >
-                  }
+                  <span class="avatar-wrap">
+                    @if (row.contact_id && row.mailbox === 'inbox') {
+                      <ac-contact-avatar
+                        [contactId]="row.contact_id"
+                        [name]="senderLabel(row)"
+                        [size]="avatarSize"
+                      />
+                    } @else {
+                      <span
+                        class="avatar"
+                        [style.background]="avatarColors(listName(row)).background"
+                        [style.color]="avatarColors(listName(row)).color"
+                        >{{ initials(listName(row)) }}</span
+                      >
+                    }
+                    @if (threadBadge(row); as count) {
+                      <span class="thread-badge" [title]="count + ' messages in this discussion'">{{
+                        count
+                      }}</span>
+                    }
+                  </span>
                   @if (row.preview_title) {
                     <button
                       type="button"
@@ -459,7 +510,20 @@
                 (onClick)="deleteMessage(mail)"
               />
             </div>
-            <h1>{{ mail.subject || '(no subject)' }}</h1>
+            <div class="subject-line">
+              <h1>{{ mail.subject || '(no subject)' }}</h1>
+              @if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
+                <p-button
+                  label="Unsubscribe"
+                  icon="pi pi-ban"
+                  size="small"
+                  severity="warn"
+                  [loading]="unsubscribing()"
+                  pTooltip="Leave this mailing list (one-click when the list supports it)"
+                  (onClick)="unsubscribe(mail)"
+                />
+              }
+            </div>
             <div class="people" [style.--people-columns]="peopleColumns(mail.mailbox === 'inbox')">
               <div class="from">
                 <span class="avatar-column">
@@ -584,43 +648,29 @@
             </div>
           }
 
-          <article class="body ac-panel">
-            @if (mail.attachments.length) {
-              <div class="attachments" aria-label="Attachments">
-                <i class="pi pi-paperclip ac-muted"></i>
-                @for (name of mail.attachments; track $index) {
-                  <button
-                    type="button"
-                    class="attachment"
-                    [title]="attachmentHint(name)"
-                    (click)="openAttachment(mail, $index)"
-                  >
-                    <i [class]="attachmentIcon(name)"></i>
-                    <span>{{ name }}</span>
-                  </button>
-                }
-              </div>
-            }
-            @if (mail.body_html) {
+          @if (hasHtml()) {
+            @if (!allowImages()) {
               <div class="body-toggles">
-                @if (!allowImages()) {
-                  <p-button
-                    label="Load remote images"
-                    icon="pi pi-image"
-                    size="small"
-                    [text]="true"
-                    pTooltip="Blocked by default: they can track that you opened the mail"
-                    (onClick)="allowImages.set(true)"
-                  />
-                }
+                <p-button
+                  label="Load remote images"
+                  icon="pi pi-image"
+                  size="small"
+                  [text]="true"
+                  pTooltip="Blocked by default: they can track that you opened the mail"
+                  (onClick)="allowImages.set(true)"
+                />
               </div>
             }
-            @if (mail.body_html) {
-              <ac-mail-frame [html]="mail.body_html" [allowImages]="allowImages()" />
-            } @else {
-              <pre class="text">{{ mail.body_text }}</pre>
-            }
-          </article>
+          }
+          <ac-mail-thread
+            [messages]="conversation()"
+            [openedId]="mail.id"
+            [allowImages]="allowImages()"
+            [newestFirst]="settings.get('mail_thread_newest_first')"
+            (reply)="compose.set({ replyTo: $event, to: null })"
+            (forward)="compose.set({ replyTo: null, forwardOf: $event, to: null })"
+            (openAttachment)="openThreadAttachment($event)"
+          />
         } @else {
           <p class="ac-muted loading">Loading…</p>
         }

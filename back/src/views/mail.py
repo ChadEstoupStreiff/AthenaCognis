@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Literal
 from urllib.parse import quote
 
@@ -21,11 +21,14 @@ from pydantic import BaseModel, Field, validator
 
 from controllers.mail import (
     address_book,
+    batch,
     drafts,
     outbox,
     service,
     store,
+    threads,
     trash,
+    unsubscribe,
     uploads,
 )
 from controllers.mail.assistant import AssistantError
@@ -67,17 +70,18 @@ def http_errors() -> Iterator[None]:
     Returns:
         Iterator[None]: guarded block
     Raises:
-        HTTPException: 404 (not found), 422 (AI answer), 502 (mail server, AI provider)
+        HTTPException: 404 (not found), 422 (AI answer, no unsubscribe link),
+            502 (mail server, AI provider, list server)
     """
     try:
         yield
     except store.NotFoundError as error:
         raise HTTPException(status_code=HTTP_NOT_FOUND, detail=str(error)) from error
-    except AssistantError as error:
+    except (AssistantError, unsubscribe.NoUnsubscribeError) as error:
         raise HTTPException(
             status_code=HTTP_UNPROCESSABLE, detail=str(error)
         ) from error
-    except (MailServerError, MailAiError) as error:
+    except (MailServerError, MailAiError, unsubscribe.UnsubscribeFailedError) as error:
         raise HTTPException(status_code=HTTP_BAD_GATEWAY, detail=str(error)) from error
 
 
@@ -432,12 +436,49 @@ def get_message(message_id: str) -> JsonDict:
         HTTPException: 404 unknown message
     """
     with http_errors():
-        try:
-            service.repair_inline_images(message_id)
-        except MailServerError as error:
-            logger.warning("Inline images of %s not embedded: %s", message_id, error)
+        repair_images(message_id)
     with http_errors(), store.session_scope() as session:
         return store.message_detail(session, store.get_message(session, message_id))
+
+
+def repair_images(message_id: str) -> None:
+    """
+    Embed the cid: images of a message, logging (not raising) server failures
+
+    Args:
+        message_id (str): message id
+    Raises:
+        NotFoundError: when the message does not exist
+    """
+    try:
+        service.repair_inline_images(message_id)
+    except MailServerError as error:
+        logger.warning("Inline images of %s not embedded: %s", message_id, error)
+
+
+@router.get("/messages/{message_id}/thread")
+def get_thread(message_id: str) -> list[JsonDict]:
+    """
+    Conversation of a message (References headers), oldest first, with bodies
+
+    Args:
+        message_id (str): message id
+    Returns:
+        list[JsonDict]: messages of the conversation, the given one included
+    Raises:
+        HTTPException: 404 unknown message
+    """
+    with http_errors(), store.session_scope() as session:
+        opened = store.get_message(session, message_id)
+        ids = [message.id for message in threads.thread_messages(session, opened)]
+    with http_errors():
+        for thread_id in ids:
+            repair_images(thread_id)
+    with http_errors(), store.session_scope() as session:
+        return [
+            store.message_detail(session, store.get_message(session, thread_id))
+            for thread_id in ids
+        ]
 
 
 def content_disposition(filename: str) -> str:
@@ -561,6 +602,44 @@ def mark_all_read(body: MarkAllBody) -> JsonDict:
     return {"marked": service.mark_all_read(body.account_ids, body.view)}
 
 
+class BatchBody(BaseModel):
+    """Messages selected in the list and the action to apply."""
+
+    ids: list[str] = Field(..., min_items=1, max_items=MAX_PAGE)
+    action: batch.BatchAction
+
+
+@router.post("/messages/batch")
+def batch_action(body: BatchBody) -> JsonDict:
+    """
+    Read, unread, flag, unflag, pin, unpin or trash many messages at once
+
+    Args:
+        body (BatchBody): ids and action
+    Returns:
+        JsonDict: messages processed (read/flag changes reach the server afterwards)
+    """
+    return {"changed": batch.apply_batch(body.ids, body.action)}
+
+
+@router.post("/messages/{message_id}/unsubscribe")
+def unsubscribe_list(message_id: str) -> JsonDict:
+    """
+    Unsubscribe from the mailing list of a message (List-Unsubscribe header)
+
+    Args:
+        message_id (str): message id
+    Returns:
+        JsonDict: method (one_click, mailto, link) and url to open for "link"
+    Raises:
+        HTTPException: 404 unknown message, 422 no unsubscribe link,
+            502 mail or list server failure
+    """
+    with http_errors():
+        result = unsubscribe.unsubscribe(message_id)
+    return {"method": result.method, "url": result.url}
+
+
 @router.post("/messages/{message_id}/summarize")
 def summarize(message_id: str) -> JsonDict:
     """
@@ -670,6 +749,22 @@ class SendBody(BaseModel):
     attachment_ids: list[str] = Field(default_factory=list)
     # Draft the message was written in: removed once queued.
     draft_id: str | None = None
+    # Scheduled send time (with offset; naive = UTC), None = as soon as possible.
+    send_at: datetime | None = None
+
+    @validator("send_at")
+    def to_naive_utc(cls, value: datetime | None) -> datetime | None:
+        """
+        Store the scheduled time as naive UTC (the database convention)
+
+        Args:
+            value (datetime | None): scheduled time
+        Returns:
+            datetime | None: naive UTC time
+        """
+        if value is None or value.tzinfo is None:
+            return value
+        return value.astimezone(UTC).replace(tzinfo=None)
 
     @validator("to", "cc", "bcc", each_item=True)
     def check_address(cls, value: str) -> str:
@@ -691,7 +786,7 @@ class SendBody(BaseModel):
 @router.post("/send")
 def send(body: SendBody) -> JsonDict:
     """
-    Queue a message in the Outbox (reply when reply_to_id is set)
+    Queue a message in the Outbox (reply when reply_to_id is set, later when send_at is)
 
     Args:
         body (SendBody): message
@@ -713,7 +808,7 @@ def send(body: SendBody) -> JsonDict:
         body.bcc,
     )
     with http_errors():
-        return outbox.enqueue(request, body.draft_id)
+        return outbox.enqueue(request, body.draft_id, body.send_at)
 
 
 # MARK: uploads
@@ -766,6 +861,22 @@ def retry_outgoing(outgoing_id: str) -> JsonDict:
     """
     with http_errors():
         return outbox.retry(outgoing_id)
+
+
+@router.post("/outbox/{outgoing_id}/send-now")
+def send_outgoing_now(outgoing_id: str) -> JsonDict:
+    """
+    Send a scheduled message with the next send instead of at its time
+
+    Args:
+        outgoing_id (str): Outbox id
+    Returns:
+        JsonDict: message
+    Raises:
+        HTTPException: 404 not in the Outbox
+    """
+    with http_errors():
+        return outbox.send_now(outgoing_id)
 
 
 @router.delete("/outbox/{outgoing_id}")

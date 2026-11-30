@@ -1,6 +1,9 @@
 import type { MailDetail } from '@domain/contracts';
 import {
   activityDayStart,
+  initialsOf,
+  recipientNames,
+  threadBadge,
   isActivityToday,
   forwardBody,
   forwardSubject,
@@ -166,5 +169,25 @@ describe('trashDaysLeft', () => {
 
   it('never goes below zero once the retention is over', () => {
     expect(trashDaysLeft('2026-10-01T00:00:00', 30, now)).toBe(0);
+  });
+});
+
+describe('thread card helpers', () => {
+  it('builds initials from names and addresses', () => {
+    expect(initialsOf('Nougaret Stephanie')).toBe('NS');
+    expect(initialsOf('chad.estoup@x.org')).toBe('CE');
+  });
+
+  it('lists recipient names, addresses when unnamed', () => {
+    expect(recipientNames('"Doe, Ann" <a@x.org>, b@x.org')).toBe('Doe, Ann, b@x.org');
+  });
+});
+
+describe('threadBadge', () => {
+  it('shows the message count of discussions between several people only', () => {
+    expect(threadBadge({ thread_count: 3, thread_participants: 2 })).toBe(3);
+    expect(threadBadge({ thread_count: 3, thread_participants: 1 })).toBeNull();
+    expect(threadBadge({ thread_count: 1, thread_participants: 1 })).toBeNull();
+    expect(threadBadge({})).toBeNull();
   });
 });

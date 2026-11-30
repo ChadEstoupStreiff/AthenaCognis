@@ -1,5 +1,5 @@
 import type { MailOutboxItem, OutboxState } from '@domain/contracts';
-import { bodyPreview } from './outbox-panel.component';
+import { bodyPreview, scheduledLabel } from './outbox-panel.component';
 import { hasPending, someLeft } from './outbox.store';
 
 /**
@@ -22,6 +22,7 @@ function item(id: string, state: OutboxState): MailOutboxItem {
     state,
     error: null,
     attempts: 0,
+    send_at: null,
   };
 }
 
@@ -31,6 +32,13 @@ describe('outbox', () => {
     expect(hasPending([item('1', 'failed'), item('2', 'queued')])).toBe(true);
     expect(hasPending([item('1', 'sending')])).toBe(true);
     expect(hasPending([])).toBe(false);
+  });
+
+  it('does not poll for scheduled mail', () => {
+    const scheduled = { ...item('1', 'queued'), send_at: '2999-01-01T07:00:00' };
+    expect(hasPending([scheduled])).toBe(false);
+    expect(scheduledLabel(scheduled)).toContain('Scheduled');
+    expect(scheduledLabel(item('2', 'queued'))).toBeNull();
   });
 
   it('notices messages that left the Outbox', () => {

@@ -44,6 +44,11 @@ const PINNED_FIRST = {
   label: 'Show pinned mail on top',
   hint: 'Keep pinned mail at the top of every mailbox. Off: pinned mail stays in date order and is only grouped in the Pinned box.',
 };
+const THREAD_NEWEST_FIRST = {
+  key: 'mail_thread_newest_first',
+  label: 'Newest message first in conversations',
+  hint: 'Show the most recent message at the top of an opened conversation. Off: oldest first, newest at the bottom.',
+};
 const ACTIVITY_RESET = {
   key: 'mail_activity_reset_time',
   label: 'Activity reset time',
@@ -131,6 +136,17 @@ const DOWNLOAD_IMAGES = {
       </div>
       <div class="row">
         <div class="label">
+          <strong>{{ threadNewestFirst.label }}</strong
+          ><small class="ac-muted">{{ threadNewestFirst.hint }}</small>
+        </div>
+        <p-toggleswitch
+          [ngModel]="flag(threadNewestFirst.key)"
+          (ngModelChange)="save(threadNewestFirst.key, $event, true)"
+          [ariaLabel]="threadNewestFirst.label"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
           <strong>Auto-generate Mail Preview</strong
           ><small class="ac-muted"
             >AI title and 40-word summary of new received mail (model: AI routing → Mail
@@ -214,6 +230,7 @@ export class MailSectionComponent extends SettingsSection {
   protected readonly autoFetch = AUTO_FETCH;
   protected readonly navBadge = NAV_BADGE;
   protected readonly pinnedFirst = PINNED_FIRST;
+  protected readonly threadNewestFirst = THREAD_NEWEST_FIRST;
   protected readonly fetchFrequency = FETCH_FREQUENCY;
   protected readonly activityReset = ACTIVITY_RESET;
   protected readonly trashRetention = TRASH_RETENTION;

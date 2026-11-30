@@ -1,0 +1,511 @@
+import { DOCUMENT } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  untracked,
+} from '@angular/core';
+import type { MailDetail } from '@domain/contracts';
+import { ButtonModule } from 'primeng/button';
+import { TooltipModule } from 'primeng/tooltip';
+import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
+import { type AttachmentPreviewKind, previewType } from './attachment-preview';
+import { MailFrameComponent } from './mail-frame.component';
+import { isForward, splitQuotedHtml, splitQuotedText } from './quoted-text';
+import {
+  avatarColorsOf,
+  initialsOf,
+  mailDateTime,
+  mailTime,
+  recipientNames,
+  senderLabel,
+} from './mail-model';
+
+/** Avatar size (px), matching `.avatar` in the styles. */
+const AVATAR_SIZE = 34;
+/** Prefix of the element id of a message card (scroll target). */
+const CARD_ID_PREFIX = 'mail-card-';
+
+/** Icon of each previewable attachment kind. */
+const ATTACHMENT_ICONS: Readonly<Record<AttachmentPreviewKind, string>> = {
+  image: 'pi pi-image',
+  video: 'pi pi-video',
+  audio: 'pi pi-volume-up',
+  pdf: 'pi pi-file-pdf',
+  text: 'pi pi-file',
+};
+
+/** Body shown in a card: HTML or plain text, history cut or whole. */
+export interface ShownBody {
+  readonly html: string | null;
+  readonly text: string;
+  /** History was cut (the "•••" button shows it). */
+  readonly hasQuote: boolean;
+}
+
+/**
+ * Body of a message without its quoted history (forwards kept whole).
+ *
+ * @param mail - Message.
+ * @returns Body to show collapsed.
+ */
+export function withoutQuote(mail: MailDetail): ShownBody {
+  if (isForward(mail.subject)) {
+    return { html: mail.body_html, text: mail.body_text, hasQuote: false };
+  }
+  if (mail.body_html !== null) {
+    const split = splitQuotedHtml(mail.body_html);
+    return { html: split.main, text: mail.body_text, hasQuote: split.hasQuote };
+  }
+  const split = splitQuotedText(mail.body_text);
+  return { html: null, text: split.main, hasQuote: split.hasQuote };
+}
+
+/**
+ * Messages of a conversation in display order.
+ *
+ * @param messages - Conversation, oldest first.
+ * @param newestFirst - Newest message on top.
+ * @returns Messages to show, top to bottom.
+ */
+export function displayOrder(
+  messages: readonly MailDetail[],
+  newestFirst: boolean,
+): readonly MailDetail[] {
+  return newestFirst ? [...messages].reverse() : messages;
+}
+
+/** Attachment chip clicked in a message card. */
+export interface ThreadAttachment {
+  readonly mail: MailDetail;
+  readonly index: number;
+}
+
+/**
+ * Icon of an attachment chip.
+ *
+ * @param filename - File name.
+ * @returns PrimeIcons class (download icon when it has no preview).
+ */
+export function attachmentIcon(filename: string): string {
+  const kind = previewType(filename)?.kind;
+  return kind === undefined ? 'pi pi-download' : ATTACHMENT_ICONS[kind];
+}
+
+/**
+ * Tooltip of an attachment chip.
+ *
+ * @param filename - File name.
+ * @returns What a click does.
+ */
+export function attachmentHint(filename: string): string {
+  return `${previewType(filename) === null ? 'Download' : 'Preview'} ${filename}`;
+}
+
+/**
+ * Element id of a message card.
+ *
+ * @param id - Message id.
+ * @returns DOM id.
+ */
+export function cardId(id: string): string {
+  return `${CARD_ID_PREFIX}${id}`;
+}
+
+/** Conversation as a feed of message cards, newest or oldest first (Spark style). */
+@Component({
+  selector: 'ac-mail-thread',
+  imports: [ButtonModule, TooltipModule, ContactAvatarComponent, MailFrameComponent],
+  template: `
+    <ol class="feed" aria-label="Conversation">
+      @for (mail of ordered(); track mail.id) {
+        <li
+          class="card ac-panel"
+          [id]="cardId(mail.id)"
+          [class.opened]="mail.id === openedId()"
+          [class.collapsed]="!isExpanded(mail)"
+        >
+          <div
+            class="card-head"
+            role="button"
+            tabindex="0"
+            [attr.aria-expanded]="isExpanded(mail)"
+            (click)="toggle(mail)"
+            (keydown.enter)="toggle(mail)"
+          >
+            @if (mail.contact_id && mail.mailbox === 'inbox') {
+              <ac-contact-avatar
+                [contactId]="mail.contact_id"
+                [name]="senderLabel(mail)"
+                [size]="avatarSize"
+              />
+            } @else {
+              <span
+                class="avatar"
+                [style.background]="avatarColorsOf(senderLabel(mail)).background"
+                [style.color]="avatarColorsOf(senderLabel(mail)).color"
+                >{{ initialsOf(senderLabel(mail)) }}</span
+              >
+            }
+            <span class="who">
+              <span class="who-line">
+                <strong class="name">{{ senderLabel(mail) }}</strong>
+                @if (isExpanded(mail)) {
+                  <span class="to ac-muted"
+                    >to <span class="to-names">{{ recipientNames(mail.recipients) }}</span></span
+                  >
+                }
+              </span>
+              @if (!isExpanded(mail)) {
+                <span class="snippet ac-muted">{{ mail.snippet }}</span>
+              }
+            </span>
+            @if (mail.attachments.length) {
+              <i class="pi pi-paperclip ac-muted" title="Attachments"></i>
+            }
+            <time class="ac-muted" [title]="mailDateTime(mail.date)">{{
+              mailTime(mail.date)
+            }}</time>
+          </div>
+
+          @if (isExpanded(mail)) {
+            <div class="card-body">
+              @let shown = shownBody(mail);
+              @if (shown.html !== null) {
+                <ac-mail-frame [html]="shown.html" [allowImages]="allowImages()" />
+              } @else {
+                <pre class="text">{{ shown.text }}</pre>
+              }
+              @if (shown.hasQuote) {
+                <button
+                  type="button"
+                  class="quote-toggle"
+                  [class.open]="quoteShown(mail)"
+                  [attr.aria-expanded]="quoteShown(mail)"
+                  [title]="quoteShown(mail) ? 'Hide quoted messages' : 'Show quoted messages'"
+                  aria-label="Toggle quoted messages"
+                  (click)="toggleQuote(mail)"
+                >
+                  <i class="pi pi-ellipsis-h"></i>
+                </button>
+              }
+              @if (mail.attachments.length) {
+                <div class="attachments" aria-label="Attachments">
+                  @for (name of mail.attachments; track $index) {
+                    <button
+                      type="button"
+                      class="attachment"
+                      [title]="attachmentHint(name)"
+                      (click)="openAttachment.emit({ mail, index: $index })"
+                    >
+                      <i [class]="attachmentIcon(name)"></i>
+                      <span>{{ name }}</span>
+                    </button>
+                  }
+                </div>
+              }
+              <div class="card-actions">
+                <p-button
+                  icon="pi pi-reply"
+                  [text]="true"
+                  [rounded]="true"
+                  severity="secondary"
+                  pTooltip="Reply"
+                  ariaLabel="Reply"
+                  (onClick)="reply.emit(mail)"
+                />
+                <p-button
+                  icon="pi pi-share-alt"
+                  [text]="true"
+                  [rounded]="true"
+                  severity="secondary"
+                  pTooltip="Forward"
+                  ariaLabel="Forward"
+                  (onClick)="forward.emit(mail)"
+                />
+              </div>
+            </div>
+          }
+        </li>
+      }
+    </ol>
+  `,
+  styles: `
+    .feed {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .card {
+      padding: 14px 16px;
+      scroll-margin-top: 12px;
+    }
+    .card.opened {
+      border-color: color-mix(in srgb, var(--p-primary-color) 45%, var(--ac-panel-border));
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      cursor: pointer;
+
+      time {
+        flex: none;
+        margin-left: auto;
+        font-size: calc(12px * var(--ac-font-scale));
+      }
+    }
+    .avatar {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      font-size: calc(13px * var(--ac-font-scale));
+      font-weight: 600;
+    }
+    .who {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .who-line {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+    }
+    .name {
+      flex: none;
+    }
+    .to,
+    .snippet {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: calc(13px * var(--ac-font-scale));
+    }
+    .to-names {
+      color: var(--p-primary-color);
+    }
+    .card-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+      padding-left: 44px;
+    }
+    .text {
+      margin: 0;
+      font-family: inherit;
+      font-size: calc(14px * var(--ac-font-scale));
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .quote-toggle {
+      align-self: flex-start;
+      display: inline-flex;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--p-content-hover-background);
+      color: var(--ac-muted);
+      cursor: pointer;
+
+      &:hover,
+      &.open {
+        color: var(--p-primary-color);
+      }
+    }
+    .attachments {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: calc(12px * var(--ac-font-scale));
+    }
+    .attachment {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 260px;
+      padding: 4px 10px;
+      border: 1px solid var(--ac-panel-border);
+      border-radius: 999px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      &:hover {
+        border-color: var(--p-primary-color);
+      }
+    }
+    .card-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 2px;
+    }
+    @media (max-width: 720px) {
+      .card-body {
+        padding-left: 0;
+      }
+    }
+  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class MailThreadComponent {
+  /** Messages of the conversation, oldest first. */
+  readonly messages = input.required<readonly MailDetail[]>();
+  /** Message the conversation was opened from (expanded and scrolled to). */
+  readonly openedId = input.required<string>();
+  /** Load remote images. */
+  readonly allowImages = input(false);
+  /** Newest message on top (Settings → Mail), else oldest first. */
+  readonly newestFirst = input(true);
+  /** Reply to one message. */
+  readonly reply = output<MailDetail>();
+  /** Forward one message. */
+  readonly forward = output<MailDetail>();
+  /** Attachment chip clicked. */
+  readonly openAttachment = output<ThreadAttachment>();
+
+  private readonly document = inject(DOCUMENT);
+  /** Cards opened or closed by hand, reset for each conversation. */
+  private readonly toggled = linkedSignal<string, ReadonlyMap<string, boolean>>({
+    source: this.openedId,
+    computation: () => new Map(),
+  });
+  /** Messages in display order. */
+  protected readonly ordered = computed(() => displayOrder(this.messages(), this.newestFirst()));
+  /** Newest message of the conversation (expanded by default). */
+  private readonly newestId = computed(() => this.messages().at(-1)?.id ?? null);
+  /** Messages whose quoted history is shown, reset for each conversation. */
+  private readonly quotesShown = linkedSignal<string, ReadonlySet<string>>({
+    source: this.openedId,
+    computation: () => new Set(),
+  });
+  /** Bodies without history, parsed once per loaded conversation. */
+  private readonly trimmedBodies = computed(
+    () => new Map(this.messages().map((mail) => [mail.id, withoutQuote(mail)])),
+  );
+  /** Conversation already scrolled to its opened message. */
+  private scrolledFor: string | null = null;
+
+  protected readonly avatarSize = AVATAR_SIZE;
+  protected readonly senderLabel = senderLabel;
+  protected readonly initialsOf = initialsOf;
+  protected readonly avatarColorsOf = avatarColorsOf;
+  protected readonly recipientNames = recipientNames;
+  protected readonly mailTime = mailTime;
+  protected readonly mailDateTime = mailDateTime;
+  protected readonly attachmentIcon = attachmentIcon;
+  protected readonly attachmentHint = attachmentHint;
+  protected readonly cardId = cardId;
+
+  /** Scroll to the opened message once its conversation has loaded around it. */
+  constructor() {
+    effect(() => {
+      const opened = this.openedId();
+      const isThread = this.messages().length > 1;
+      untracked(() => {
+        this.scrollToOpened(opened, isThread);
+      });
+    });
+  }
+
+  /**
+   * Whether a card shows its body: opened and newest messages by default.
+   *
+   * @param mail - Message.
+   * @returns True when expanded.
+   */
+  protected isExpanded(mail: MailDetail): boolean {
+    return (
+      this.toggled().get(mail.id) ?? (mail.id === this.openedId() || mail.id === this.newestId())
+    );
+  }
+
+  /**
+   * Expand or collapse a card.
+   *
+   * @param mail - Message.
+   */
+  protected toggle(mail: MailDetail): void {
+    const expanded = !this.isExpanded(mail);
+    this.toggled.update((current) => new Map(current).set(mail.id, expanded));
+  }
+
+  /**
+   * Body shown in a card: without history unless the reader opened it.
+   *
+   * @param mail - Message.
+   * @returns Shown body.
+   */
+  protected shownBody(mail: MailDetail): ShownBody {
+    const trimmed = this.trimmedBodies().get(mail.id) ?? withoutQuote(mail);
+    if (!this.quoteShown(mail)) {
+      return trimmed;
+    }
+    return { html: mail.body_html, text: mail.body_text, hasQuote: trimmed.hasQuote };
+  }
+
+  /**
+   * Whether the quoted history of a message is shown.
+   *
+   * @param mail - Message.
+   * @returns True when shown.
+   */
+  protected quoteShown(mail: MailDetail): boolean {
+    return this.quotesShown().has(mail.id);
+  }
+
+  /**
+   * Show or hide the quoted history of a message.
+   *
+   * @param mail - Message.
+   */
+  protected toggleQuote(mail: MailDetail): void {
+    this.quotesShown.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(mail.id)) {
+        next.add(mail.id);
+      }
+      return next;
+    });
+  }
+
+  /**
+   * Bring the opened card into view, once per conversation.
+   *
+   * @param opened - Opened message id.
+   * @param isThread - The conversation has more than one message.
+   */
+  private scrollToOpened(opened: string, isThread: boolean): void {
+    if (!isThread || this.scrolledFor === opened) {
+      return;
+    }
+    this.scrolledFor = opened;
+    setTimeout(() => {
+      this.document.getElementById(cardId(opened))?.scrollIntoView({ block: 'start' });
+    });
+  }
+}

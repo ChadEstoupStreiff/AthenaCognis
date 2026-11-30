@@ -14,12 +14,13 @@ import {
 import { Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { colorForName, readableTextColor } from '@domain/color';
 import type {
+  MailBatchAction,
   MailDetail,
   MailDraft,
   MailStateChange,
   MailSummary,
+  MailUnsubscribeResult,
   MailView,
   SenderFlag,
 } from '@domain/contracts';
@@ -44,7 +45,7 @@ import { persistedWidth } from '../../shared/ui/persisted-width';
 import { ResizeHandleComponent } from '../../shared/ui/resize-handle.component';
 import { SaveStatusComponent } from '../../shared/ui/save-status.component';
 import { triggerDownload } from '../../core/files/files.api';
-import { type AttachmentPreviewKind, type AttachmentRef, previewType } from './attachment-preview';
+import { type AttachmentRef, previewType } from './attachment-preview';
 import { MailAttachmentPreviewComponent } from './attachment-preview-dialog.component';
 import { MailComposeDialogComponent } from './compose-dialog.component';
 import { MailDraftsComponent } from './drafts-panel.component';
@@ -52,11 +53,15 @@ import { MailDraftsStore } from './drafts.store';
 import { MailAddressesComponent } from './mail-addresses.component';
 import { MailFiltersPanelComponent } from './mail-filters-panel.component';
 import { activeFilterCount, EMPTY_FILTERS, filterParams, type MailFilters } from './mail-filters';
-import { MailFrameComponent } from './mail-frame.component';
+import { MailThreadComponent, type ThreadAttachment } from './mail-thread.component';
 import { PreviewIconComponent } from './preview-icon.component';
 import {
+  type AvatarColors,
+  avatarColorsOf,
   FLAG_META,
+  initialsOf,
   isActivityToday,
+  threadBadge,
   listName,
   mailDateTime,
   mailTime,
@@ -64,6 +69,8 @@ import {
   senderLabel,
   VIEW_META,
 } from './mail-model';
+import { LongPressTracker } from './long-press';
+import { pruned, toggled, withRange } from './mail-selection';
 import { MailOutboxComponent } from './outbox-panel.component';
 import { MailOutboxStore } from './outbox.store';
 import { MailTrashComponent } from './trash-panel.component';
@@ -82,7 +89,6 @@ const SEARCH_DEBOUNCE_MS = 250;
 /** Reload of the stored mail while the page is open (the backend fetches in the background). */
 const AUTO_REFRESH_MS = 60_000;
 const NOTE_ROWS = 3;
-const INITIALS = 2;
 const PREVIEW_POLL_MS = 4_000;
 const SIDE_WIDTH_KEY = 'ac.mail.sideWidth';
 const DEFAULT_SIDE_WIDTH = 220;
@@ -95,15 +101,6 @@ const SENDER_MIN_WIDTH = 280;
 const AVATAR_SIZE = 34;
 const LARGE_AVATAR_SIZE = 42;
 
-/** Icon of each previewable attachment kind. */
-const ATTACHMENT_ICONS: Readonly<Record<AttachmentPreviewKind, string>> = {
-  image: 'pi pi-image',
-  video: 'pi pi-video',
-  audio: 'pi pi-volume-up',
-  pdf: 'pi pi-file-pdf',
-  text: 'pi pi-file',
-};
-
 /** What the compose dialog opens with. */
 interface ComposeRequest {
   readonly replyTo: MailDetail | null;
@@ -113,20 +110,36 @@ interface ComposeRequest {
   readonly draft?: MailDraft | null;
 }
 
-/**
- * Copy of a set with one id added or removed.
- *
- * @param set - Current ids.
- * @param id - Id to flip.
- * @returns New set.
- */
-function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  const next = new Set(set);
-  if (!next.delete(id)) {
-    next.add(id);
-  }
-  return next;
-}
+/** Buttons of the bulk toolbar shown while mail is selected. */
+const BULK_ACTIONS: readonly {
+  readonly action: MailBatchAction;
+  readonly icon: string;
+  readonly label: string;
+}[] = [
+  { action: 'read', icon: 'pi pi-eye', label: 'Mark read' },
+  { action: 'unread', icon: 'pi pi-eye-slash', label: 'Mark unread' },
+  { action: 'flag', icon: 'pi pi-flag-fill', label: 'Flag' },
+  { action: 'unflag', icon: 'pi pi-flag', label: 'Unflag' },
+  { action: 'pin', icon: 'pi pi-thumbtack', label: 'Pin' },
+  { action: 'unpin', icon: 'pi pi-minus-circle', label: 'Unpin' },
+  { action: 'trash', icon: 'pi pi-trash', label: 'Move to Trash' },
+];
+/** Notification after a bulk action ("3 marked read"). */
+const BULK_DONE: Readonly<Record<MailBatchAction, string>> = {
+  read: 'marked read',
+  unread: 'marked unread',
+  flag: 'flagged',
+  unflag: 'unflagged',
+  pin: 'pinned',
+  unpin: 'unpinned',
+  trash: 'moved to Trash',
+};
+/** Notification after an unsubscribe done without the browser. */
+const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>> = {
+  one_click: 'Unsubscribed',
+  mailto: 'Unsubscribe request queued in Outbox',
+  link: 'Unsubscribe page opened',
+};
 
 /** Mail client: smart views, AI triage, sender flags, reply. */
 @Component({
@@ -150,7 +163,7 @@ function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
     MailComposeDialogComponent,
     MailDraftsComponent,
     MailAddressesComponent,
-    MailFrameComponent,
+    MailThreadComponent,
     MailFiltersPanelComponent,
     PopoverModule,
     PreviewIconComponent,
@@ -175,10 +188,12 @@ export class MailPage {
   protected readonly trash = inject(MailTrashStore);
   private readonly sync = inject(DataSync);
   private readonly notify = inject(NotifyService);
-  private readonly settings = inject(SettingsStore);
+  protected readonly settings = inject(SettingsStore);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Messages already marked read by opening them (reloads do not mark them twice). */
+  private readonly markedRead = new Set<string>();
   /** Message whose sender note is loaded (refetches keep the note being typed). */
   private noteOwner: string | null = null;
 
@@ -186,11 +201,24 @@ export class MailPage {
   readonly open = input<string | undefined>(undefined);
 
   protected readonly views = VIEW_META;
+  protected readonly bulkActions = BULK_ACTIONS;
+  /** Listed messages ticked for a bulk action. */
+  protected readonly selected = signal<ReadonlySet<string>>(new Set());
+  protected readonly selecting = computed(() => this.selected().size > 0);
+  protected readonly allSelected = computed(
+    () => this.rows().length > 0 && this.rows().every((row) => this.selected().has(row.id)),
+  );
+  /** Row picked last (start of a shift-click range). */
+  private lastPicked: number | null = null;
+  /** Long press on a row starts the selection. */
+  private readonly longPress = new LongPressTracker();
+  protected readonly unsubscribing = signal(false);
   /** Sender treatments for the select button (needs a mutable array). */
   protected readonly flagOptions = [...FLAG_META];
   protected readonly noteRows = NOTE_ROWS;
   protected readonly senderLabel = senderLabel;
   protected readonly listName = listName;
+  protected readonly threadBadge = threadBadge;
   /** Sidebar width, dragged with the splitter and remembered. */
   protected readonly sideWidth = persistedWidth(SIDE_WIDTH_KEY, DEFAULT_SIDE_WIDTH);
   protected readonly defaultSideWidth = DEFAULT_SIDE_WIDTH;
@@ -296,6 +324,13 @@ export class MailPage {
     },
     loader: ({ params }) => this.mail.message(params.id),
   });
+  protected readonly thread = resource({
+    params: () => {
+      const id = this.selectedId();
+      return id === null ? undefined : { id, version: this.sync.version('mail')() };
+    },
+    loader: ({ params }) => this.mail.thread(params.id),
+  });
 
   /** Unread count per view (empty until loaded or on error). */
   protected readonly unreadCounts = latestValue(this.counts, {});
@@ -305,6 +340,22 @@ export class MailPage {
   private readonly loadedMessage = latestValue<MailDetail | null>(this.message, null);
   protected readonly openMessage = computed(() =>
     this.selectedId() === null ? null : this.loadedMessage(),
+  );
+  private readonly loadedThread = latestValue<readonly MailDetail[]>(this.thread, []);
+  /** Conversation of the open message, oldest first (just the message until loaded). */
+  protected readonly conversation = computed<readonly MailDetail[]>(() => {
+    const opened = this.openMessage();
+    if (opened === null) {
+      return [];
+    }
+    const thread = this.loadedThread();
+    return thread.some((mail) => mail.id === opened.id)
+      ? thread.map((mail) => (mail.id === opened.id ? opened : mail))
+      : [opened];
+  });
+  /** Some message of the conversation is HTML (remote images may be blocked). */
+  protected readonly hasHtml = computed(() =>
+    this.conversation().some((mail) => mail.body_html !== null),
   );
   private readonly accountColors = computed(
     () => new Map(this.accountList().map((account) => [account.id, account.color])),
@@ -326,7 +377,7 @@ export class MailPage {
     inject(DestroyRef),
   );
 
-  /** Load the sender note, mark opened mail read, sync on open, refresh with background fetches. */
+  /** Load the sender note, mark the conversation read, sync on open, refresh with background fetches. */
   constructor() {
     effect(() => {
       const message = this.openMessage() ?? undefined;
@@ -335,9 +386,18 @@ export class MailPage {
           this.noteOwner = message?.id ?? null;
           this.note.set(message?.sender.note ?? '');
         }
-        if (message !== undefined && !message.is_read) {
-          void this.mail.setState(message.id, { is_read: true });
-        }
+      });
+    });
+    effect(() => {
+      const unread = this.conversation().filter((mail) => !mail.is_read);
+      untracked(() => {
+        this.markRead(unread);
+      });
+    });
+    effect(() => {
+      const ids = this.rows().map((row) => row.id);
+      untracked(() => {
+        this.selected.update((set) => pruned(set, ids));
       });
     });
     effect(() => {
@@ -373,6 +433,7 @@ export class MailPage {
     }, AUTO_REFRESH_MS);
     destroyRef.onDestroy(() => {
       clearInterval(timer);
+      this.longPress.cancel();
       if (this.previewPoll !== null) {
         clearTimeout(this.previewPoll);
       }
@@ -423,7 +484,157 @@ export class MailPage {
     this.view.set(view);
     this.senderFilter.set(null);
     this.limit.set(PAGE_SIZE);
+    this.clearSelection();
     this.closeMessage();
+  }
+
+  /**
+   * Start watching a press on a row (a long press selects it).
+   *
+   * @param index - Row position.
+   * @param event - Pointer down.
+   */
+  protected onRowPointerDown(index: number, event: PointerEvent): void {
+    if (event.button !== 0) {
+      return;
+    }
+    this.longPress.start(event.clientX, event.clientY, () => {
+      this.pickAt(index, false);
+    });
+  }
+
+  /**
+   * Cancel the long press when the pointer moves away (scrolling).
+   *
+   * @param event - Pointer move.
+   */
+  protected onRowPointerMove(event: PointerEvent): void {
+    this.longPress.move(event.clientX, event.clientY);
+  }
+
+  /** Cancel the long press (pointer released, left or cancelled). */
+  protected onRowPointerEnd(): void {
+    this.longPress.cancel();
+  }
+
+  /**
+   * Keep the browser menu from opening at the end of a touch long press.
+   *
+   * @param event - Context menu.
+   */
+  protected onRowContextMenu(event: Event): void {
+    if (this.longPress.hasFired()) {
+      event.preventDefault();
+    }
+  }
+
+  /**
+   * Click or Enter on a row: toggles it while selecting, opens it otherwise.
+   *
+   * @param index - Row position.
+   * @param event - Click or key press (shift picks a range).
+   */
+  protected onRowClick(index: number, event: Event): void {
+    if (this.longPress.consumeFired()) {
+      return;
+    }
+    if (this.selecting()) {
+      const shift =
+        (event instanceof MouseEvent || event instanceof KeyboardEvent) && event.shiftKey;
+      this.pickAt(index, shift);
+      return;
+    }
+    const row = this.rows()[index];
+    if (row !== undefined) {
+      this.openMail(row.id);
+    }
+  }
+
+  /**
+   * Space on a row: select or unselect it (keyboard way into the selection).
+   *
+   * @param index - Row position.
+   * @param event - Key press (default scroll prevented).
+   */
+  protected onRowSpace(index: number, event: Event): void {
+    event.preventDefault();
+    this.pickAt(index, false);
+  }
+
+  /**
+   * Toggle a row, or add the range from the row picked last.
+   *
+   * @param index - Row position.
+   * @param range - Add the range instead of toggling.
+   */
+  private pickAt(index: number, range: boolean): void {
+    const ids = this.rows().map((row) => row.id);
+    const id = ids[index];
+    if (id === undefined) {
+      return;
+    }
+    const from = range ? this.lastPicked : null;
+    this.selected.update((set) =>
+      from === null ? toggled(set, id) : withRange(set, ids, from, index),
+    );
+    this.lastPicked = index;
+  }
+
+  /** Select every listed row, or none when they already are. */
+  protected toggleAll(): void {
+    this.selected.set(this.allSelected() ? new Set() : new Set(this.rows().map((row) => row.id)));
+    this.lastPicked = null;
+  }
+
+  /** Untick every row. */
+  protected clearSelection(): void {
+    this.selected.set(new Set());
+    this.lastPicked = null;
+  }
+
+  /**
+   * Apply one action to the ticked rows.
+   *
+   * @param action - What to do.
+   */
+  protected async applyBulk(action: MailBatchAction): Promise<void> {
+    const changed = await this.mail.batch([...this.selected()], action);
+    this.clearSelection();
+    this.notify.info(`${String(changed)} ${BULK_DONE[action]}`);
+  }
+
+  /**
+   * Leave the mailing list of a message (one-click, by mail, or its web page).
+   *
+   * @param message - Newsletter.
+   */
+  protected async unsubscribe(message: MailDetail): Promise<void> {
+    this.unsubscribing.set(true);
+    try {
+      const result = await this.mail.unsubscribe(message.id);
+      if (result.method === 'link' && result.url !== null) {
+        this.openUnsubscribePage(result.url);
+        return;
+      }
+      this.notify.success(UNSUBSCRIBE_DONE[result.method], message.sender_email);
+    } finally {
+      this.unsubscribing.set(false);
+    }
+  }
+
+  /**
+   * Open a list's unsubscribe page in a new tab (its address shown when pop-ups are blocked).
+   *
+   * @param url - Unsubscribe page.
+   */
+  private openUnsubscribePage(url: string): void {
+    const tab = window.open(url, '_blank');
+    if (tab === null) {
+      this.notify.warn('Pop-up blocked: open the unsubscribe page yourself', url);
+      return;
+    }
+    tab.opener = null;
+    this.notify.info(UNSUBSCRIBE_DONE.link, "Confirm on the list's page.");
   }
 
   /**
@@ -462,24 +673,26 @@ export class MailPage {
   }
 
   /**
-   * Icon of an attachment chip.
+   * Mark opened messages read, each once.
    *
-   * @param filename - File name.
-   * @returns PrimeIcons class (download icon when it has no preview).
+   * @param unread - Unread messages of the open conversation.
    */
-  protected attachmentIcon(filename: string): string {
-    const kind = previewType(filename)?.kind;
-    return kind === undefined ? 'pi pi-download' : ATTACHMENT_ICONS[kind];
+  private markRead(unread: readonly MailDetail[]): void {
+    for (const mail of unread) {
+      if (!this.markedRead.has(mail.id)) {
+        this.markedRead.add(mail.id);
+        void this.mail.setState(mail.id, { is_read: true });
+      }
+    }
   }
 
   /**
-   * Tooltip of an attachment chip.
+   * Open an attachment clicked in the conversation feed.
    *
-   * @param filename - File name.
-   * @returns What a click does.
+   * @param clicked - Message and attachment position.
    */
-  protected attachmentHint(filename: string): string {
-    return `${previewType(filename) === null ? 'Download' : 'Preview'} ${filename}`;
+  protected openThreadAttachment(clicked: ThreadAttachment): void {
+    this.openAttachment(clicked.mail, clicked.index);
   }
 
   /**
@@ -620,6 +833,9 @@ export class MailPage {
    * @param state - New state.
    */
   protected async setState(message: MailDetail, state: MailStateChange): Promise<void> {
+    if (state.is_read === false) {
+      this.markedRead.delete(message.id);
+    }
     const error = await this.mail.setState(message.id, state);
     if (state.is_read === false) {
       this.backToList();
@@ -683,11 +899,16 @@ export class MailPage {
     return this.accountColors().get(accountId) ?? 'transparent';
   }
 
-  /** Escape: back to the list (ignored while a dialog is open). */
+  /** Escape: back to the list, or clear the selection (ignored while a dialog is open). */
   protected onEscape(): void {
     const dialogOpen = this.compose() !== null && !this.composeMinimized();
-    if (this.selectedId() !== null && !dialogOpen) {
+    if (dialogOpen) {
+      return;
+    }
+    if (this.selectedId() !== null) {
       this.backToList();
+    } else if (this.selecting()) {
+      this.clearSelection();
     }
   }
 
@@ -746,14 +967,7 @@ export class MailPage {
    * @returns Up to two letters.
    */
   protected initials(name: string): string {
-    const words = name
-      .replace(/@.*/, '')
-      .split(/[\s._-]+/)
-      .filter(Boolean);
-    return words
-      .slice(0, INITIALS)
-      .map((word) => word[0]?.toUpperCase() ?? '')
-      .join('');
+    return initialsOf(name);
   }
 
   /**
@@ -762,8 +976,7 @@ export class MailPage {
    * @param name - Name or address.
    * @returns Background and text colors.
    */
-  protected avatarColors(name: string): { background: string; color: string } {
-    const background = colorForName(name);
-    return { background, color: readableTextColor(background) };
+  protected avatarColors(name: string): AvatarColors {
+    return avatarColorsOf(name);
   }
 }

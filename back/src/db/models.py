@@ -533,6 +533,8 @@ class MailMessage(Base):
     remote_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     thread_refs: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # First Message-ID of the conversation (References root, else own Message-ID).
+    thread_root: Mapped[str | None] = mapped_column(String(512), nullable=True)
     sender_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     sender_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     recipients: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
@@ -636,6 +638,8 @@ class MailOutgoing(Base):
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
     error: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Scheduled send time (naive UTC), None = as soon as possible.
+    send_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class MailDraft(Base):

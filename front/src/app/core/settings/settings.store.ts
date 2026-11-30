@@ -21,6 +21,7 @@ interface KnownSettings {
   readonly mail_auto_fetch: boolean;
   readonly mail_nav_badge: boolean;
   readonly mail_pinned_first: boolean;
+  readonly mail_thread_newest_first: boolean;
   readonly mail_activity_reset_time: string;
   readonly work_max_visible_columns: number;
   readonly home_daily_text_enabled: boolean;
@@ -45,6 +46,7 @@ export const SETTING_DEFAULTS: KnownSettings = {
   mail_auto_fetch: true,
   mail_nav_badge: true,
   mail_pinned_first: true,
+  mail_thread_newest_first: true,
   mail_activity_reset_time: '04:00',
   work_max_visible_columns: 6,
   home_daily_text_enabled: true,

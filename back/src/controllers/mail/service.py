@@ -280,7 +280,7 @@ def attachment(message_id: str, index: int) -> Attachment:
         NotFoundError: when the message or the attachment does not exist
         MailServerError: when the server fails
     """
-    raw = _fetch_raw(message_id)
+    raw = fetch_raw(message_id)
     try:
         return extract_attachment(raw, index)
     except AttachmentNotFoundError as error:
@@ -303,7 +303,7 @@ def repair_inline_images(message_id: str) -> bool:
         markup = store.get_message(session, message_id).body_html
     if not markup or "cid:" not in markup.lower():
         return False
-    _, repaired = extract_bodies(parse_raw_message(_fetch_raw(message_id)))
+    _, repaired = extract_bodies(parse_raw_message(fetch_raw(message_id)))
     if repaired is None or repaired == markup:
         return False
     with store.session_scope() as session:
@@ -323,10 +323,10 @@ def all_attachments(message_id: str) -> list[Attachment]:
         NotFoundError: when the message does not exist
         MailServerError: when the server fails
     """
-    return extract_attachments(_fetch_raw(message_id))
+    return extract_attachments(fetch_raw(message_id))
 
 
-def _fetch_raw(message_id: str) -> bytes:
+def fetch_raw(message_id: str) -> bytes:
     """
     Download the raw source of a stored message from its server
 

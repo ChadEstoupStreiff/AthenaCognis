@@ -4,6 +4,7 @@ import type {
   MailAccount,
   MailAccountInput,
   MailAddressSuggestion,
+  MailBatchAction,
   MailDetail,
   MailDraft,
   MailDraftInput,
@@ -15,6 +16,7 @@ import type {
   MailSummary,
   MailSyncResult,
   MailTrash,
+  MailUnsubscribeResult,
   MailUploadRef,
   MailView,
   SenderChange,
@@ -207,6 +209,16 @@ export class MailApi {
   }
 
   /**
+   * Conversation of a message (References headers), oldest first.
+   *
+   * @param id - Message id.
+   * @returns Messages of the conversation, the given one included.
+   */
+  thread(id: string): Promise<MailDetail[]> {
+    return this.api.get<MailDetail[]>(`${messageUrl(id)}/thread`);
+  }
+
+  /**
    * Change the read/flag state (pushed to the server).
    *
    * @param id - Message id.
@@ -217,6 +229,34 @@ export class MailApi {
     const result = await this.api.patch<{ server_error: string | null }>(messageUrl(id), state);
     this.sync.invalidate('mail');
     return result.server_error;
+  }
+
+  /**
+   * Apply one action to many selected messages.
+   *
+   * @param ids - Message ids.
+   * @param action - What to do.
+   * @returns Messages processed.
+   */
+  async batch(ids: readonly string[], action: MailBatchAction): Promise<number> {
+    const result = await this.api.post<{ changed: number }>(backendUrl('/mail/messages/batch'), {
+      ids,
+      action,
+    });
+    this.sync.invalidate('mail', 'mail-trash');
+    return result.changed;
+  }
+
+  /**
+   * Unsubscribe from the mailing list of a message.
+   *
+   * @param id - Message id.
+   * @returns Method used (and the link to open for `link`).
+   */
+  async unsubscribe(id: string): Promise<MailUnsubscribeResult> {
+    const result = await this.api.post<MailUnsubscribeResult>(`${messageUrl(id)}/unsubscribe`);
+    this.sync.invalidate('mail');
+    return result;
   }
 
   /**
@@ -435,6 +475,16 @@ export class MailApi {
    */
   async retryOutgoing(id: string): Promise<void> {
     await this.api.post(backendUrl(`/mail/outbox/${encodeURIComponent(id)}/retry`));
+    this.sync.invalidate('mail');
+  }
+
+  /**
+   * Send a scheduled Outbox message now.
+   *
+   * @param id - Outbox id.
+   */
+  async sendOutgoingNow(id: string): Promise<void> {
+    await this.api.post(backendUrl(`/mail/outbox/${encodeURIComponent(id)}/send-now`));
     this.sync.invalidate('mail');
   }
 

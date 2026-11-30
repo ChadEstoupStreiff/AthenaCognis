@@ -17,13 +17,15 @@ import { latestValue } from '../../core/state/latest-value';
 const OUTBOX_POLL_MS = 3_000;
 
 /**
- * Tell whether some Outbox message still waits for the sender.
+ * Tell whether some Outbox message is about to be sent (scheduled mail waits for page refreshes).
  *
  * @param items - Outbox.
- * @returns True when one is queued or being sent.
+ * @returns True when one is being sent or queued without a schedule.
  */
 export function hasPending(items: readonly MailOutboxItem[]): boolean {
-  return items.some((item) => item.state !== 'failed');
+  return items.some(
+    (item) => item.state === 'sending' || (item.state === 'queued' && item.send_at === null),
+  );
 }
 
 /**

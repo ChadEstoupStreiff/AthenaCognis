@@ -108,6 +108,10 @@ export interface MailSummary {
   readonly preview_text: string | null;
   readonly sender_flag: SenderFlag;
   readonly priority: MailPriority;
+  /** Messages in the conversation (list only, 1 = alone). */
+  readonly thread_count?: number;
+  /** Distinct senders of the conversation (list only). */
+  readonly thread_participants?: number;
 }
 
 /** Sender with treatment and stats. */
@@ -166,6 +170,8 @@ export interface MailOutgoing {
   readonly reply_to_id: string | null;
   /** Draft the message was written in (removed from Drafts once queued). */
   readonly draft_id?: string | null;
+  /** Scheduled send time (ISO with offset), null/omitted = as soon as possible. */
+  readonly send_at?: string | null;
 }
 
 /** What the compose dialog was opened for. */
@@ -231,6 +237,8 @@ export interface MailOutboxItem {
   /** Last server error (failed messages). */
   readonly error: string | null;
   readonly attempts: number;
+  /** Scheduled send time (naive UTC), null = as soon as possible. */
+  readonly send_at: string | null;
 }
 
 /** Address already seen in stored mail (`GET /mail/addresses`). */
@@ -248,6 +256,15 @@ export interface MailStateChange {
   readonly is_pinned?: boolean;
   /** Flag for the current activity day (false: remove that flag only). */
   readonly is_activity?: boolean;
+}
+
+/** Action of `POST /mail/messages/batch` on the selected messages. */
+export type MailBatchAction = 'read' | 'unread' | 'flag' | 'unflag' | 'pin' | 'unpin' | 'trash';
+
+/** How `POST /mail/messages/{id}/unsubscribe` unsubscribed (link: open `url`). */
+export interface MailUnsubscribeResult {
+  readonly method: 'one_click' | 'mailto' | 'link';
+  readonly url: string | null;
 }
 
 /** Body of `PUT /mail/senders/{email}` (omitted = unchanged). */

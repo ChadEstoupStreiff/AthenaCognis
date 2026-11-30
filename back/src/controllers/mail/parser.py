@@ -27,6 +27,7 @@ HTML_DROP = re.compile(r"<(script|style|head)[^>]*>.*?</\1>", re.DOTALL | re.IGN
 HTML_BREAK = re.compile(r"<\s*(br|/p|/div|/tr|/h\d|/li)[^>]*>", re.IGNORECASE)
 HTML_TAG = re.compile(r"<[^>]+>")
 BLANK_LINES = re.compile(r"\n\s*\n\s*\n+")
+MESSAGE_ID = re.compile(r"<[^<>\s]+>")
 SPACES = re.compile(r"[ \t ]+")
 
 
@@ -53,6 +54,22 @@ class ParsedMail:
     is_flagged: bool = False
     remote_id: str | None = None
     mailbox: str = "inbox"
+
+
+def thread_root_of(message_id: str | None, thread_refs: str | None) -> str | None:
+    """
+    Find the first Message-ID of a conversation
+
+    Args:
+        message_id (str | None): own Message-ID
+        thread_refs (str | None): References (or In-Reply-To) header
+    Returns:
+        str | None: oldest referenced Message-ID, else own one, None when neither
+    """
+    referenced = MESSAGE_ID.findall(thread_refs or "")
+    if referenced:
+        return referenced[0]
+    return (message_id or "").strip() or None
 
 
 class AttachmentNotFoundError(LookupError):
@@ -165,7 +182,9 @@ def extract_bodies(message: EmailMessage) -> tuple[str, str | None]:
     text = _part_text(plain_part) if plain_part is not None else ""
     if not text.strip() and markup:
         text = html_to_text(markup)
-    return text[:MAX_BODY_CHARS], embed_inline_images(message, markup) if markup else None
+    return text[:MAX_BODY_CHARS], embed_inline_images(
+        message, markup
+    ) if markup else None
 
 
 def inline_images(message: EmailMessage) -> dict[str, str]:

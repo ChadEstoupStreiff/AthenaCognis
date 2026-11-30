@@ -136,6 +136,9 @@
 
 .list-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .sync-error {
@@ -174,6 +177,9 @@
   gap: 10px;
   width: 100%;
   padding: 8px;
+  // Long press selects: no text selection or iOS callout while holding.
+  user-select: none;
+  -webkit-touch-callout: none;
   border: 0;
   border-radius: 10px;
   background: none;
@@ -188,6 +194,11 @@
 
   &.active {
     background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+  }
+
+  &.picked {
+    background: color-mix(in srgb, var(--p-primary-color) 18%, transparent);
+    box-shadow: inset 0 0 0 1px var(--p-primary-color);
   }
 
   &.unread .sender,
@@ -210,6 +221,28 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
+}
+
+.avatar-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.thread-badge {
+  position: absolute;
+  bottom: -4px;
+  left: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid var(--ac-panel-background);
+  border-radius: 9px;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+  font-size: calc(10px * var(--ac-font-scale));
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
 }
 
 .preview-toggle {
@@ -426,9 +459,22 @@
   border-left: 4px solid transparent;
 
   h1 {
+    flex: 1;
+    min-width: 0;
     margin: 0;
     font-size: calc(20px * var(--ac-font-scale));
     letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+  }
+}
+
+.subject-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  p-button {
+    flex: none;
   }
 }
 
@@ -542,52 +588,6 @@
     font-family: inherit;
     resize: vertical;
   }
-}
-
-.body {
-  padding: 16px;
-}
-
-.attachments {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
-  font-size: calc(12px * var(--ac-font-scale));
-}
-
-.attachment {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 260px;
-  padding: 4px 10px;
-  border: 1px solid var(--ac-panel-border);
-  border-radius: 999px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-
-  span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  &:hover {
-    border-color: var(--p-primary-color);
-  }
-}
-
-.text {
-  margin: 0;
-  font-family: inherit;
-  font-size: calc(14px * var(--ac-font-scale));
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 .splitter {

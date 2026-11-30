@@ -5,7 +5,7 @@ import logging
 import threading
 from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from controllers.mail import drafts, service, store, uploads
@@ -53,6 +53,7 @@ def outgoing_view(outgoing: MailOutgoing) -> JsonDict:
         "state": outgoing.state,
         "error": outgoing.error,
         "attempts": outgoing.attempts,
+        "send_at": outgoing.send_at.isoformat() if outgoing.send_at else None,
     }
 
 
@@ -74,13 +75,18 @@ def get_outgoing(session: Session, outgoing_id: str) -> MailOutgoing:
     return outgoing
 
 
-def enqueue(request: service.SendRequest, draft_id: str | None = None) -> JsonDict:
+def enqueue(
+    request: service.SendRequest,
+    draft_id: str | None = None,
+    send_at: datetime | None = None,
+) -> JsonDict:
     """
     Put a message in the Outbox, drop the draft it came from, wake the sender
 
     Args:
         request (service.SendRequest): message
         draft_id (str | None): draft the message was written in, None = none
+        send_at (datetime | None): scheduled send time (naive UTC), None = now
     Returns:
         JsonDict: queued message
     Raises:
@@ -103,6 +109,7 @@ def enqueue(request: service.SendRequest, draft_id: str | None = None) -> JsonDi
             created=now(),
             state=QUEUED,
             attempts=0,
+            send_at=send_at,
         )
         session.add(outgoing)
         drafts.drop_sent_draft(session, draft_id)
@@ -145,6 +152,25 @@ def retry(outgoing_id: str) -> JsonDict:
     return view
 
 
+def send_now(outgoing_id: str) -> JsonDict:
+    """
+    Drop the scheduled time of a message so it leaves with the next send
+
+    Args:
+        outgoing_id (str): id
+    Returns:
+        JsonDict: message
+    Raises:
+        NotFoundError: when it is not in the Outbox
+    """
+    with store.session_scope() as session:
+        outgoing = get_outgoing(session, outgoing_id)
+        outgoing.send_at = None
+        view = outgoing_view(outgoing)
+    OutboxSender.wake()
+    return view
+
+
 def discard(outgoing_id: str) -> bool:
     """
     Remove a message from the Outbox unless it is being sent
@@ -166,7 +192,7 @@ def discard(outgoing_id: str) -> bool:
 
 def claim_next() -> tuple[str, service.SendRequest] | None:
     """
-    Mark the oldest queued message as being sent
+    Mark the oldest queued message that is due (no schedule or time reached) as being sent
 
     Returns:
         tuple[str, service.SendRequest] | None: Outbox id and content, None when idle
@@ -175,6 +201,7 @@ def claim_next() -> tuple[str, service.SendRequest] | None:
         outgoing = session.scalars(
             select(MailOutgoing)
             .where(MailOutgoing.state == QUEUED)
+            .where(or_(MailOutgoing.send_at.is_(None), MailOutgoing.send_at <= now()))
             .order_by(MailOutgoing.created)
             .limit(1)
         ).first()

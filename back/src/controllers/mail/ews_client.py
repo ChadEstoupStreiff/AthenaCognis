@@ -12,6 +12,7 @@ from exchangelib import (
     Configuration,
     Credentials,
     EWSDateTime,
+    FileAttachment,
     HTMLBody,
     Mailbox,
     Message,
@@ -20,6 +21,7 @@ from exchangelib.errors import EWSError
 from exchangelib.folders import Folder
 
 from controllers.mail.imap_client import FetchedMail, MailServerError
+from controllers.mail.inline_images import extract_inline_images
 from controllers.mail.smtp_client import OutgoingMail
 from controllers.mail.transport import (
     INBOX,
@@ -126,16 +128,81 @@ def to_fetched(item: Message, uid: int) -> FetchedMail:
     )
 
 
-def ews_body(mail: OutgoingMail) -> str | HTMLBody:
+def ews_body(mail: OutgoingMail) -> tuple[str | HTMLBody, list[FileAttachment]]:
     """
-    Pick the body sent through EWS: HTML when the message has an HTML version
+    Build the EWS body: HTML when the message has one, data URI images made inline
 
     Args:
         mail (OutgoingMail): message
     Returns:
-        str | HTMLBody: plain text or HTML body
+        tuple[str | HTMLBody, list[FileAttachment]]: body and its inline images
     """
-    return mail.body if mail.html_body is None else HTMLBody(mail.html_body)
+    if mail.html_body is None:
+        return mail.body, []
+    html, images = extract_inline_images(
+        mail.html_body, mail.sender_email.split("@")[-1]
+    )
+    inline = [
+        FileAttachment(
+            name=f"image{index}.{image.subtype}",
+            content=image.data,
+            content_type=f"image/{image.subtype}",
+            content_id=image.content_id,
+            is_inline=True,
+        )
+        for index, image in enumerate(images, start=1)
+    ]
+    return HTMLBody(html), inline
+
+
+def ews_files(mail: OutgoingMail) -> list[FileAttachment]:
+    """
+    Convert the attached files to EWS file attachments
+
+    Args:
+        mail (OutgoingMail): message
+    Returns:
+        list[FileAttachment]: attachments, in order
+    """
+    return [
+        FileAttachment(
+            name=file.filename, content=file.data, content_type=file.content_type
+        )
+        for file in mail.attachments
+    ]
+
+
+def send_reply(
+    account: Account,
+    original: Message,
+    mail: OutgoingMail,
+    body: str | HTMLBody,
+    attachments: list[FileAttachment],
+) -> None:
+    """
+    Reply through the original item; with attachments, via a draft (EWS replies take none)
+
+    Args:
+        account (Account): exchangelib account
+        original (Message): message answered
+        mail (OutgoingMail): reply
+        body (str | HTMLBody): reply body
+        attachments (list[FileAttachment]): files and inline images
+    """
+    reply = original.create_reply(
+        subject=mail.subject,
+        body=body,
+        to_recipients=mail.to,
+        cc_recipients=mail.cc or None,
+        bcc_recipients=mail.bcc or None,
+    )
+    if not attachments:
+        reply.send()
+        return
+    saved = reply.save(account.drafts)
+    draft = account.drafts.get(id=saved.id)
+    draft.attach(attachments)
+    draft.send()
 
 
 class EwsTransport:
@@ -250,26 +317,23 @@ class EwsTransport:
         Raises:
             MailServerError: when the server refuses
         """
+        body, inline = ews_body(mail)
+        attachments = inline + ews_files(mail)
         with ews_errors(self.host):
             account = open_account(self.link)
             if reply_to is not None and reply_to.remote_id is not None:
                 original = folder_of(account, reply_to.folder).get(
                     id=reply_to.remote_id
                 )
-                original.reply(
-                    subject=mail.subject,
-                    body=ews_body(mail),
-                    to_recipients=mail.to,
-                    cc_recipients=mail.cc or None,
-                    bcc_recipients=mail.bcc or None,
-                )
+                send_reply(account, original, mail, body, attachments)
                 return
             Message(
                 account=account,
                 folder=account.sent,
                 subject=mail.subject,
-                body=ews_body(mail),
+                body=body,
                 to_recipients=[Mailbox(email_address=address) for address in mail.to],
                 cc_recipients=[Mailbox(email_address=address) for address in mail.cc],
                 bcc_recipients=[Mailbox(email_address=address) for address in mail.bcc],
+                attachments=attachments,
             ).send_and_save()

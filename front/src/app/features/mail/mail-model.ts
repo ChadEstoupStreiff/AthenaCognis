@@ -1,3 +1,4 @@
+import { colorForName, readableTextColor } from '@domain/color';
 import type { MailDetail, MailSummary, MailView, SenderFlag } from '@domain/contracts';
 
 /** Label and icon of a mailbox view. */
@@ -406,4 +407,64 @@ export function forwardBody(mail: MailDetail): string {
     ...(mail.cc === '' ? [] : [`Cc: ${mail.cc}`]),
   ];
   return `${headers.join('\n')}\n\n${mail.body_text}`;
+}
+
+const INITIALS_COUNT = 2;
+
+/**
+ * Conversation badge of a listed message: shown for discussions between several people.
+ *
+ * @param mail - Listed message.
+ * @returns Message count, null when no badge.
+ */
+export function threadBadge(
+  mail: Pick<MailSummary, 'thread_count' | 'thread_participants'>,
+): number | null {
+  const count = mail.thread_count ?? 1;
+  return count > 1 && (mail.thread_participants ?? 1) > 1 ? count : null;
+}
+
+/**
+ * Avatar initials of a name or address.
+ *
+ * @param name - Display name or address.
+ * @returns Up to two upper-case letters.
+ */
+export function initialsOf(name: string): string {
+  return name
+    .replace(/@.*/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, INITIALS_COUNT)
+    .map((word) => word[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+/**
+ * Short "to" line of a message: recipient names, addresses when unnamed.
+ *
+ * @param header - To header.
+ * @returns Names joined by commas.
+ */
+export function recipientNames(header: string): string {
+  return parseAddressList(header)
+    .map((address) => address.name || address.email)
+    .join(', ');
+}
+
+/** Background and text colors of an initials avatar. */
+export interface AvatarColors {
+  readonly background: string;
+  readonly color: string;
+}
+
+/**
+ * Avatar colors of a sender.
+ *
+ * @param name - Name or address.
+ * @returns Background and readable text color.
+ */
+export function avatarColorsOf(name: string): AvatarColors {
+  const background = colorForName(name);
+  return { background, color: readableTextColor(background) };
 }
