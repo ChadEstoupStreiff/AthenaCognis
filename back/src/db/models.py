@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.dialects.mysql import MEDIUMTEXT
@@ -533,6 +534,8 @@ class MailMessage(Base):
     remote_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     thread_refs: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # First Message-ID of the conversation (References root, else own Message-ID).
+    thread_root: Mapped[str | None] = mapped_column(String(512), nullable=True)
     sender_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     sender_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     recipients: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
@@ -572,6 +575,96 @@ class MailMessage(Base):
     is_purged: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
+    # Header name (lowercase) → value, JSON (folder rules); None for mail stored before.
+    headers: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # Total attachment size in bytes; None for mail stored before.
+    attachment_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Folder rule "trash after N days": moved to the Trash at this time (naive UTC).
+    trash_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True, index=True
+    )
+
+
+class MailFolder(Base):
+    """Server folder of an account besides the inbox and Sent (refreshed at each sync)."""
+
+    __tablename__ = "mail_folder"
+    __table_args__ = (UniqueConstraint("account_id", "name"),)
+
+    id: Mapped[str] = mapped_column(
+        String(64), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_account.id", ondelete="CASCADE", onupdate="CASCADE"),
+        index=True,
+    )
+    # Server name (IMAP) or path below the mailbox root (Exchange), like mail_message.folder.
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Order the server listed it in.
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Separator of the hierarchy levels in `name` ("/", "."), None = flat.
+    delimiter: Mapped[str | None] = mapped_column(String(8), nullable=True)
+
+
+class MailRule(Base):
+    """Folder rule: received mail whose field matches the regex moves to a folder."""
+
+    __tablename__ = "mail_rule"
+
+    id: Mapped[str] = mapped_column(
+        String(64), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_account.id", ondelete="CASCADE", onupdate="CASCADE"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # Text matched: from, to, subject, body or any.
+    field: Mapped[str] = mapped_column(String(16), nullable=False, default="any")
+    # regex: `pattern` is a Python regex on `field`; ai: it describes the mail in words.
+    kind: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="regex", server_default="regex"
+    )
+    # Regex (searched case-insensitively) or AI description, per `kind`.
+    pattern: Mapped[str] = mapped_column(TEXT, nullable=False)
+    # Target folder (mail_folder.name of the account).
+    folder: Mapped[str] = mapped_column(String(255), nullable=False)
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=true()
+    )
+    # Rules run in this order; the first match wins.
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Accounts the rule runs on (JSON list); None = only `account_id` (first of the list).
+    account_ids: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # Condition tree (JSON: all/any groups of conditions); None = legacy kind/field/pattern.
+    conditions: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # Action list (JSON: move, ai_folder, reply, forward, trash_after); None = move to folder.
+    actions: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+
+class MailRuleLog(Base):
+    """What a folder rule did to one mail (Rule activity, undo)."""
+
+    __tablename__ = "mail_rule_log"
+
+    id: Mapped[str] = mapped_column(
+        String(64), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("mail_account.id", ondelete="CASCADE", onupdate="CASCADE"),
+        index=True,
+    )
+    # Rule (no foreign key: the log outlives deleted rules).
+    rule_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    rule_name: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    # Mail acted on (no foreign key: moves may replace the row).
+    message_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    sender_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    subject: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
+    # JSON list of {type, detail, undo} per action done.
+    done: Mapped[str] = mapped_column(TEXT, nullable=False, default="[]")
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class MailActivityFlag(Base):
@@ -636,6 +729,8 @@ class MailOutgoing(Base):
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
     error: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Scheduled send time (naive UTC), None = as soon as possible.
+    send_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class MailDraft(Base):

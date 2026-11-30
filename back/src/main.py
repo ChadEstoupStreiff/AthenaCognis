@@ -25,6 +25,7 @@ from dataclasses import asdict
 from db import DB, ProjectFile, TagFile, Link, create_default_values, get_db
 from db.migrate import (
     add_missing_columns,
+    backfill_thread_roots,
     migrate_activity_flags,
     migrate_calendar_projects,
 )
@@ -169,6 +170,10 @@ import views.daily_text
 
 app.include_router(views.daily_text.router)
 
+import views.update
+
+app.include_router(views.update.router)
+
 
 def du_size(path: str) -> int:
     """Approximate `du -sb path` (sum of file sizes, no symlink following)."""
@@ -306,6 +311,7 @@ if __name__ == "__main__":
     )
     Base.metadata.create_all(bind=DB().engine)
     add_missing_columns(DB().engine)
+    backfill_thread_roots(DB().engine)
     migrate_activity_flags(DB().engine)
     migrate_calendar_projects(DB().engine)
     create_default_values()

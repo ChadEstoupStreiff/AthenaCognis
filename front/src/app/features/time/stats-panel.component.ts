@@ -14,7 +14,13 @@ import { CatalogStore } from '../../core/catalog/catalog.store';
 import { DataSync } from '../../core/state/data-sync.service';
 import { CalendarApi } from '../../core/time/calendar.api';
 import { ChartComponent } from '../../shared/ui/chart.component';
-import { groupBy, hoursByProject, hoursSeries, totalHours, withoutActivityProject } from './time-model';
+import {
+  groupBy,
+  hoursByProject,
+  hoursSeries,
+  totalHours,
+  withoutActivityProject,
+} from './time-model';
 
 /** Range presets. */
 type RangePreset = 'month' | 'quarter' | 'year';

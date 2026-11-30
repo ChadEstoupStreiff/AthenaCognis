@@ -233,6 +233,27 @@ class OneMailTransport:
         raw = b"From: b@x.org\r\nSubject: Hi\r\n\r\nbody"
         return FetchBatch(mailbox, [FetchedMail(5, raw, False, False)])
 
+    def list_folders(self) -> list[str]:
+        """
+        Report no other folder
+
+        Returns:
+            list[str]: none
+        """
+        return []
+
+    def fetch_folders(self, cursors: dict[str, object], limit: int) -> list[FetchBatch]:
+        """
+        Return nothing (no other folder)
+
+        Args:
+            cursors (dict[str, object]): unused
+            limit (int): unused
+        Returns:
+            list[FetchBatch]: none
+        """
+        return []
+
 
 def test_sync_hook_receives_new_inbox_ids(
     session: Session, monkeypatch: pytest.MonkeyPatch

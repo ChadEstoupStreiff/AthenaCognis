@@ -4,7 +4,6 @@ export const MAIL_VIEWS = [
   'pinned',
   'inbox',
   'unread',
-  'needs_reply',
   'flagged',
   'others',
   'all',
@@ -94,7 +93,8 @@ export interface MailSummary {
   /** Last time flagged for the Activity feed (naive UTC, AthenaCognis only); counts until the next activity reset time. */
   readonly activity_flagged_at: string | null;
   /** `inbox` (received) or `sent`. */
-  readonly mailbox: 'inbox' | 'sent';
+  /** Received, sent, or fetched from another server folder. */
+  readonly mailbox: 'inbox' | 'sent' | 'folder';
   /** Moved to the Trash (naive UTC), null when not deleted. */
   readonly trashed_at: string | null;
   readonly recipients: string;
@@ -108,6 +108,10 @@ export interface MailSummary {
   readonly preview_text: string | null;
   readonly sender_flag: SenderFlag;
   readonly priority: MailPriority;
+  /** Messages in the conversation (list only, 1 = alone). */
+  readonly thread_count?: number;
+  /** Distinct senders of the conversation (list only). */
+  readonly thread_participants?: number;
 }
 
 /** Sender with treatment and stats. */
@@ -130,6 +134,8 @@ export interface MailDetail extends MailSummary {
   readonly attachments: readonly string[];
   readonly message_id: string | null;
   readonly sender: MailSender;
+  /** Latest folder-rule activity on this mail (single message view only). */
+  readonly rule_activity?: MailRuleActivity | null;
 }
 
 /** Outcome of a sync, per account. */
@@ -166,6 +172,8 @@ export interface MailOutgoing {
   readonly reply_to_id: string | null;
   /** Draft the message was written in (removed from Drafts once queued). */
   readonly draft_id?: string | null;
+  /** Scheduled send time (ISO with offset), null/omitted = as soon as possible. */
+  readonly send_at?: string | null;
 }
 
 /** What the compose dialog was opened for. */
@@ -231,6 +239,8 @@ export interface MailOutboxItem {
   /** Last server error (failed messages). */
   readonly error: string | null;
   readonly attempts: number;
+  /** Scheduled send time (naive UTC), null = as soon as possible. */
+  readonly send_at: string | null;
 }
 
 /** Address already seen in stored mail (`GET /mail/addresses`). */
@@ -248,6 +258,132 @@ export interface MailStateChange {
   readonly is_pinned?: boolean;
   /** Flag for the current activity day (false: remove that flag only). */
   readonly is_activity?: boolean;
+}
+
+/** Server folder besides the inbox and Sent (`GET /mail/folders`), found at each sync. */
+export interface MailFolder {
+  readonly account_id: string;
+  /** Server name (IMAP) or path below the mailbox root (Exchange). */
+  readonly name: string;
+  /** Hierarchy levels of the name, e.g. `["Projects", "ACME"]`. */
+  readonly path: readonly string[];
+  readonly unread: number;
+  readonly total: number;
+}
+
+/** Text a regex condition matches. */
+export type MailRuleField = 'from' | 'to' | 'subject' | 'body' | 'any';
+
+/** Sender kinds a sender condition checks. */
+/** listed: the sender is one of the condition's `emails`. */
+export type MailSenderKind = 'contact' | 'vip' | 'unknown' | 'first' | 'listed';
+
+/** Attachment kinds an attachment condition checks. */
+export type MailAttachmentKind = 'any' | 'pdf' | 'image' | 'document' | 'archive';
+
+/** One condition of a folder rule; `not` negates it. */
+export type MailCondition = { readonly not?: boolean } & (
+  | { readonly type: 'regex'; readonly field: MailRuleField; readonly pattern: string }
+  | { readonly type: 'ai'; readonly description: string }
+  | {
+      readonly type: 'sender';
+      readonly value: MailSenderKind;
+      /** Addresses of a `listed` sender condition. */
+      readonly emails?: readonly string[];
+    }
+  | {
+      readonly type: 'attachment';
+      readonly kind: MailAttachmentKind;
+      readonly min_kb: number | null;
+    }
+  | {
+      readonly type: 'time';
+      /** 0 = Monday … 6 = Sunday; empty = every day. */
+      readonly days: readonly number[];
+      /** HH:MM, local time of `tz`; a window may cross midnight. */
+      readonly start: string;
+      readonly end: string;
+      readonly tz: string;
+    }
+  | { readonly type: 'header'; readonly name: string; readonly pattern: string }
+);
+
+/** Kind of condition. */
+export type MailConditionType = MailCondition['type'];
+
+/** Group of conditions: all must match, or any one; `not` negates it. */
+export interface MailConditionGroup {
+  readonly op: 'all' | 'any';
+  readonly items: readonly MailConditionNode[];
+  readonly not?: boolean;
+}
+
+/** Condition or group of a rule's condition tree. */
+export type MailConditionNode = MailCondition | MailConditionGroup;
+
+/** What a rule does to the mail it catches (one move or AI pick at most). */
+export type MailRuleAction =
+  | { readonly type: 'move'; readonly folder: string }
+  /** Let the routing model pick among `folders` (empty = all folders). */
+  | { readonly type: 'ai_folder'; readonly folders: readonly string[] }
+  /** Auto-reply (once per sender every 4 days, never to lists or robots). */
+  | { readonly type: 'reply'; readonly subject: string; readonly body: string }
+  | { readonly type: 'forward'; readonly to: string }
+  | { readonly type: 'trash_after'; readonly days: number };
+
+/** Kind of action. */
+export type MailRuleActionType = MailRuleAction['type'];
+
+/** Body of `POST /mail/rules`, `PUT /mail/rules/{id}` and `POST /mail/rules/test`. */
+export interface MailRuleInput {
+  /** Accounts the rule runs on (its folders must exist in each). */
+  readonly account_ids: readonly string[];
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly conditions: MailConditionGroup;
+  readonly actions: readonly MailRuleAction[];
+}
+
+/** Folder rule (`GET /mail/rules`), run in `position` order; the first match wins. */
+export interface MailRule extends MailRuleInput {
+  readonly id: string;
+  readonly position: number;
+}
+
+/** Recent mail a tested rule would catch (`POST /mail/rules/test`). */
+export interface MailRuleTestHit {
+  readonly id: string;
+  readonly sender_email: string;
+  readonly sender_name: string;
+  readonly subject: string;
+  readonly date: string;
+  /** Target folder (move or AI pick), null when the mail would stay. */
+  readonly folder: string | null;
+  readonly folder_label: string | null;
+}
+
+/** What a rule did to one mail (`GET /mail/rules/activity`). */
+export interface MailRuleActivity {
+  readonly id: string;
+  readonly account_id: string;
+  readonly rule_id: string | null;
+  readonly rule_name: string;
+  readonly message_id: string;
+  readonly sender_email: string;
+  readonly subject: string;
+  readonly done: readonly { readonly type: MailRuleActionType; readonly detail: string }[];
+  /** Naive UTC. */
+  readonly created: string;
+  readonly undone_at: string | null;
+}
+
+/** Action of `POST /mail/messages/batch` on the selected messages. */
+export type MailBatchAction = 'read' | 'unread' | 'flag' | 'unflag' | 'pin' | 'unpin' | 'trash';
+
+/** How `POST /mail/messages/{id}/unsubscribe` unsubscribed (link: open `url`). */
+export interface MailUnsubscribeResult {
+  readonly method: 'one_click' | 'mailto' | 'link';
+  readonly url: string | null;
 }
 
 /** Body of `PUT /mail/senders/{email}` (omitted = unchanged). */

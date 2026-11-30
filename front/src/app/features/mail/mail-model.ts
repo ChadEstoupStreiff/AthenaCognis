@@ -1,3 +1,4 @@
+import { colorForName, readableTextColor } from '@domain/color';
 import type { MailDetail, MailSummary, MailView, SenderFlag } from '@domain/contracts';
 
 /** Label and icon of a mailbox view. */
@@ -16,18 +17,20 @@ export const PRIORITY_VIEW: ViewMeta = {
   hint: 'VIP senders and people from your contacts',
 };
 
-/** Sidebar views, in display order. */
+/** Mail of blocked senders (listed with Senders and Drafts, apart from the mailbox views). */
+export const BLOCKED_VIEW: ViewMeta = {
+  view: 'blocked',
+  label: 'Blocked',
+  icon: 'pi pi-ban',
+  hint: 'Blocked senders',
+};
+
+/** Every mailbox view, in sidebar order. */
 export const VIEW_META: readonly ViewMeta[] = [
   PRIORITY_VIEW,
   { view: 'pinned', label: 'Pinned', icon: 'pi pi-thumbtack', hint: 'Mail you pinned' },
   { view: 'inbox', label: 'People', icon: 'pi pi-inbox', hint: 'Mail written by people' },
   { view: 'unread', label: 'Unread', icon: 'pi pi-circle-fill', hint: 'Everything unread' },
-  {
-    view: 'needs_reply',
-    label: 'To answer',
-    icon: 'pi pi-reply',
-    hint: 'AI found the sender expects an answer',
-  },
   { view: 'flagged', label: 'Flagged', icon: 'pi pi-flag', hint: 'Flagged on the server' },
   {
     view: 'others',
@@ -42,7 +45,7 @@ export const VIEW_META: readonly ViewMeta[] = [
     hint: 'Everything received but blocked',
   },
   { view: 'sent', label: 'Sent', icon: 'pi pi-send', hint: 'Mail you sent' },
-  { view: 'blocked', label: 'Blocked', icon: 'pi pi-ban', hint: 'Blocked senders' },
+  BLOCKED_VIEW,
 ];
 
 /** Label, icon and hint of a sender flag. */
@@ -376,6 +379,50 @@ export function parseAddressList(header: string): MailAddress[] {
   });
 }
 
+/** Recipients of a reply. */
+export interface ReplyRecipients {
+  readonly to: string[];
+  readonly cc: string[];
+}
+
+/**
+ * Add addresses not seen yet (case-insensitive), skipping the user's own.
+ *
+ * @param target - Addresses kept so far (mutated).
+ * @param seen - Lowercase addresses already used or excluded (mutated).
+ * @param emails - Addresses to add, in order.
+ */
+function addUnseen(target: string[], seen: Set<string>, emails: readonly string[]): void {
+  for (const email of emails) {
+    const key = email.trim().toLowerCase();
+    if (key.includes('@') && !seen.has(key)) {
+      seen.add(key);
+      target.push(email.trim());
+    }
+  }
+}
+
+/**
+ * Reply to everyone: sender and To in To, Cc kept in Cc, the user's own addresses left out.
+ *
+ * @param original - Replied message.
+ * @param ownEmails - Addresses of the user's accounts.
+ * @returns To and Cc (To falls back to the sender when only the user was in it).
+ */
+export function replyRecipients(
+  original: Pick<MailDetail, 'sender_email' | 'recipients' | 'cc'>,
+  ownEmails: readonly string[],
+): ReplyRecipients {
+  const seen = new Set(ownEmails.map((email) => email.toLowerCase()));
+  const to: string[] = [];
+  const cc: string[] = [];
+  const emailsOf = (header: string): string[] =>
+    parseAddressList(header).map((address) => address.email);
+  addUnseen(to, seen, [original.sender_email, ...emailsOf(original.recipients)]);
+  addUnseen(cc, seen, emailsOf(original.cc));
+  return { to: to.length > 0 ? to : [original.sender_email], cc };
+}
+
 /**
  * Prefix a subject with "Fwd:" once.
  *
@@ -406,4 +453,64 @@ export function forwardBody(mail: MailDetail): string {
     ...(mail.cc === '' ? [] : [`Cc: ${mail.cc}`]),
   ];
   return `${headers.join('\n')}\n\n${mail.body_text}`;
+}
+
+const INITIALS_COUNT = 2;
+
+/**
+ * Conversation badge of a listed message: shown for discussions between several people.
+ *
+ * @param mail - Listed message.
+ * @returns Message count, null when no badge.
+ */
+export function threadBadge(
+  mail: Pick<MailSummary, 'thread_count' | 'thread_participants'>,
+): number | null {
+  const count = mail.thread_count ?? 1;
+  return count > 1 && (mail.thread_participants ?? 1) > 1 ? count : null;
+}
+
+/**
+ * Avatar initials of a name or address.
+ *
+ * @param name - Display name or address.
+ * @returns Up to two upper-case letters.
+ */
+export function initialsOf(name: string): string {
+  return name
+    .replace(/@.*/, '')
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, INITIALS_COUNT)
+    .map((word) => word[0]?.toUpperCase() ?? '')
+    .join('');
+}
+
+/**
+ * Short "to" line of a message: recipient names, addresses when unnamed.
+ *
+ * @param header - To header.
+ * @returns Names joined by commas.
+ */
+export function recipientNames(header: string): string {
+  return parseAddressList(header)
+    .map((address) => address.name || address.email)
+    .join(', ');
+}
+
+/** Background and text colors of an initials avatar. */
+export interface AvatarColors {
+  readonly background: string;
+  readonly color: string;
+}
+
+/**
+ * Avatar colors of a sender.
+ *
+ * @param name - Name or address.
+ * @returns Background and readable text color.
+ */
+export function avatarColorsOf(name: string): AvatarColors {
+  const background = colorForName(name);
+  return { background, color: readableTextColor(background) };
 }

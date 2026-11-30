@@ -6,6 +6,7 @@ import uuid
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.schema import Column, CreateColumn
 
+from controllers.mail.parser import thread_root_of
 from db.models import Base
 
 MAIL_TABLE = "mail_message"
@@ -101,6 +102,38 @@ def migrate_activity_flags(engine: Engine) -> int:
         )
     logger.info("Converted %d legacy activity flags", len(rows))
     return len(rows)
+
+
+def backfill_thread_roots(engine: Engine) -> int:
+    """
+    Fill mail_message.thread_root of messages stored before the column existed
+
+    Args:
+        engine (Engine): database engine (run after add_missing_columns)
+    Returns:
+        int: messages filled
+    """
+    with engine.begin() as connection:
+        rows = connection.execute(
+            text(
+                f"SELECT id, message_id, thread_refs FROM {MAIL_TABLE} "
+                "WHERE thread_root IS NULL "
+                "AND (message_id IS NOT NULL OR thread_refs IS NOT NULL)"
+            )
+        ).all()
+        updates = [
+            {"id": row_id, "root": root}
+            for row_id, message_id, refs in rows
+            if (root := thread_root_of(message_id, refs)) is not None
+        ]
+        if updates:
+            connection.execute(
+                text(f"UPDATE {MAIL_TABLE} SET thread_root = :root WHERE id = :id"),
+                updates,
+            )
+    if updates:
+        logger.info("Filled the conversation of %d messages", len(updates))
+    return len(updates)
 
 
 def migrate_calendar_projects(engine: Engine) -> int:

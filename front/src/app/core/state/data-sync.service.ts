@@ -20,7 +20,8 @@ export type SyncTopic =
   | 'mail'
   | 'generation'
   | 'mail-drafts'
-  | 'mail-trash';
+  | 'mail-trash'
+  | 'mail-rules';
 
 /** Version counters per topic: resources read them, writes bump them. */
 @Injectable({ providedIn: 'root' })

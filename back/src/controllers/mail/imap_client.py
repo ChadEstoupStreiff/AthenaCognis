@@ -26,7 +26,21 @@ SENT_NAMES = (
     "inbox/sent",
     "[gmail]/sent mail",
 )
-LIST_PATTERN = re.compile(rb'^\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$')
+# Folders never offered: not selectable, or Gmail virtual views duplicating other mail.
+SKIPPED_FOLDER_FLAGS = (
+    b"\\noselect",
+    b"\\nonexistent",
+    b"\\all",
+    b"\\flagged",
+    b"\\important",
+)
+INBOX_NAME = "inbox"
+DELETED_FLAG = "\\Deleted"
+# UIDPLUS answer naming the new UID(s) of copied/moved mail: [COPYUID validity src dst].
+COPYUID_PATTERN = re.compile(rb"COPYUID \d+ \S+ (\d+)")
+LIST_PATTERN = re.compile(
+    rb'^\((?P<flags>[^)]*)\) (?:"(?P<delimiter>[^"]*)"|NIL) (?P<name>.+)$'
+)
 
 FetchPart = bytes | tuple[bytes, bytes] | None
 
@@ -194,6 +208,60 @@ def fetch_new(
     return mails
 
 
+@dataclass(frozen=True)
+class ServerFolder:
+    """Folder offered besides the inbox and Sent, with its hierarchy separator."""
+
+    name: str
+    # Separator of parent/child levels in the name ("/", "."), None = flat.
+    delimiter: str | None = None
+
+    def path(self) -> list[str]:
+        """
+        Split the name into its hierarchy levels
+
+        Returns:
+            list[str]: levels, e.g. ["Projects", "ACME"]
+        """
+        if not self.delimiter:
+            return [self.name]
+        return [part for part in self.name.split(self.delimiter) if part]
+
+
+def _delimiters(data: Sequence[FetchPart]) -> dict[str, str | None]:
+    """
+    Read the hierarchy separator of each listed folder
+
+    Args:
+        data (Sequence[FetchPart]): imaplib LIST response items
+    Returns:
+        dict[str, str | None]: unquoted name → separator
+    """
+    found: dict[str, str | None] = {}
+    for line in data:
+        match = LIST_PATTERN.match(line) if isinstance(line, bytes) else None
+        if match is None:
+            continue
+        raw = match.group("delimiter")
+        found[_unquote(match.group("name"))] = raw.decode() if raw else None
+    return found
+
+
+def _unquote(raw: bytes) -> str:
+    """
+    Decode a LIST folder name, removing its quotes
+
+    Args:
+        raw (bytes): name as listed
+    Returns:
+        str: folder name
+    """
+    name = raw.decode(errors="replace").strip()
+    if name.startswith('"') and name.endswith('"'):
+        name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return name
+
+
 def _list_entries(data: Sequence[FetchPart]) -> list[tuple[bytes, str]]:
     """
     Read a LIST answer into (flags, folder name) pairs (literal names are skipped)
@@ -208,10 +276,7 @@ def _list_entries(data: Sequence[FetchPart]) -> list[tuple[bytes, str]]:
         match = LIST_PATTERN.match(line) if isinstance(line, bytes) else None
         if match is None:
             continue
-        name = match.group("name").decode(errors="replace").strip()
-        if name.startswith('"') and name.endswith('"'):
-            name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-        entries.append((match.group("flags"), name))
+        entries.append((match.group("flags"), _unquote(match.group("name"))))
     return entries
 
 
@@ -232,6 +297,41 @@ def pick_sent_folder(data: Sequence[FetchPart]) -> str | None:
         return flagged
     by_name = {name.lower(): name for _, name in entries}
     return next((by_name[name] for name in SENT_NAMES if name in by_name), None)
+
+
+def pick_extra_folders(data: Sequence[FetchPart]) -> list[ServerFolder]:
+    """
+    List the folders besides the inbox and Sent (unselectable and virtual ones skipped)
+
+    Args:
+        data (Sequence[FetchPart]): imaplib LIST response items
+    Returns:
+        list[ServerFolder]: folders with their separator, in server order
+    """
+    sent = pick_sent_folder(data)
+    delimiters = _delimiters(data)
+    folders: list[ServerFolder] = []
+    for flags, name in _list_entries(data):
+        lowered = {flag.lower() for flag in flags.split()}
+        if name.lower() == INBOX_NAME or name == sent:
+            continue
+        if any(flag in lowered for flag in SKIPPED_FOLDER_FLAGS):
+            continue
+        folders.append(ServerFolder(name, delimiters.get(name)))
+    return folders
+
+
+def list_extra_folders(connection: imaplib.IMAP4) -> list[ServerFolder]:
+    """
+    Ask the server for its folders besides the inbox and Sent
+
+    Args:
+        connection (imaplib.IMAP4): logged-in connection
+    Returns:
+        list[ServerFolder]: folders with their separator
+    """
+    _, data = connection.list()
+    return pick_extra_folders(data)
 
 
 def find_sent_folder(connection: imaplib.IMAP4) -> str | None:
@@ -318,6 +418,141 @@ def fetch_message(login: ServerLogin, folder: str, uid: int) -> bytes:
     if not mails:
         raise MailServerError(f"Message {uid} is no longer in {folder}.")
     return mails[0].raw
+
+
+def find_copy_uid(responses: Sequence[object]) -> int | None:
+    """
+    Read the new UID from a COPYUID answer (UIDPLUS servers)
+
+    Args:
+        responses (Sequence[object]): tagged and untagged response items
+    Returns:
+        int | None: UID in the target folder, None when the server did not say
+    """
+    for item in responses:
+        parts = item if isinstance(item, tuple) else (item,)
+        for part in parts:
+            match = COPYUID_PATTERN.search(part) if isinstance(part, bytes) else None
+            if match is not None:
+                return int(match.group(1))
+    return None
+
+
+def _move_one(connection: imaplib.IMAP4, uid: int, target: str) -> int | None:
+    """
+    Move one message of the selected folder: MOVE, else COPY then delete it
+
+    Args:
+        connection (imaplib.IMAP4): connection with the source folder selected read-write
+        uid (int): message UID
+        target (str): target folder
+    Returns:
+        int | None: UID in the target folder when the server tells it
+    Raises:
+        MailServerError: when the server refuses
+    """
+    capabilities = {cap.upper() for cap in connection.capabilities}
+    command = "MOVE" if "MOVE" in capabilities else "COPY"
+    status, data = connection.uid(command, str(uid), _quote(target))
+    if status != "OK":
+        raise MailServerError(f"{command} to {target} refused: {data!r}")
+    untagged = connection.untagged_responses.pop("OK", [])
+    new_uid = find_copy_uid([*data, *untagged])
+    if command == "COPY":
+        connection.uid("STORE", str(uid), "+FLAGS", f"({DELETED_FLAG})")
+        if "UIDPLUS" in capabilities:
+            connection.uid("EXPUNGE", str(uid))
+    return new_uid
+
+
+def move_messages(
+    login: ServerLogin, folder: str, uids: Sequence[int], target: str
+) -> dict[int, int | None]:
+    """
+    Move messages of one folder into another, in one session
+
+    Args:
+        login (ServerLogin): server
+        folder (str): source folder
+        uids (Sequence[int]): message UIDs
+        target (str): target folder
+    Returns:
+        dict[int, int | None]: moved UID → UID in the target (None = unknown)
+    Raises:
+        MailServerError: when the source folder cannot be opened
+    """
+    moved: dict[int, int | None] = {}
+    with imap_session(login) as connection:
+        status, _ = connection.select(_quote(folder))
+        if status != "OK":
+            raise MailServerError(f"Cannot open folder {folder}.")
+        for uid in uids:
+            try:
+                moved[uid] = _move_one(connection, uid, target)
+            except (MailServerError, imaplib.IMAP4.error) as error:
+                logger.warning("Mail %s of %s not moved: %s", uid, folder, error)
+    return moved
+
+
+def _folder_command(login: ServerLogin, command: str, *names: str) -> None:
+    """
+    Run a folder command (RENAME, DELETE) and require an OK answer
+
+    Args:
+        login (ServerLogin): server
+        command (str): imaplib method name (rename, delete)
+        *names (str): folder names
+    Raises:
+        MailServerError: when the server refuses or fails
+    """
+    with imap_session(login) as connection:
+        status, data = getattr(connection, command)(*(_quote(name) for name in names))
+    if status != "OK":
+        raise MailServerError(f"{command.upper()} refused: {data!r}")
+
+
+def create_folder(login: ServerLogin, name: str) -> None:
+    """
+    Create a folder and subscribe to it (other mail apps then show it)
+
+    Args:
+        login (ServerLogin): server
+        name (str): full folder name
+    Raises:
+        MailServerError: when the server refuses or fails
+    """
+    with imap_session(login) as connection:
+        status, data = connection.create(_quote(name))
+        if status != "OK":
+            raise MailServerError(f"CREATE refused: {data!r}")
+        connection.subscribe(_quote(name))
+
+
+def rename_folder(login: ServerLogin, old: str, new: str) -> None:
+    """
+    Rename a folder (its subfolders follow)
+
+    Args:
+        login (ServerLogin): server
+        old (str): current name
+        new (str): new full name
+    Raises:
+        MailServerError: when the server refuses or fails
+    """
+    _folder_command(login, "rename", old, new)
+
+
+def delete_folder(login: ServerLogin, name: str) -> None:
+    """
+    Delete a folder and the mail in it
+
+    Args:
+        login (ServerLogin): server
+        name (str): folder name
+    Raises:
+        MailServerError: when the server refuses or fails
+    """
+    _folder_command(login, "delete", name)
 
 
 def check_login(login: ServerLogin) -> None:

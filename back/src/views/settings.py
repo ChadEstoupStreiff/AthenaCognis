@@ -49,6 +49,7 @@ default_settings = {
     "groq_api_key": "",
     "anthropic_api_key": "",
     "deepseek_api_key": "",
+    "custom_providers": [],
     "telemetry_enabled": None,
     "telemetry_uuid": "",
     "telemetry_last_sent": "",
@@ -66,8 +67,12 @@ default_settings = {
     "mail_auto_fetch": True,  # sync every account in the background
     "mail_auto_fetch_minutes": 5,  # minutes between two background syncs
     "mail_pinned_first": True,  # pinned mail heads every mailbox list (front-only)
+    "mail_thread_newest_first": True,  # newest message on top of a conversation (front-only)
     "mail_nav_badge": True,  # unread inbox count on the Mail rail entry (front-only)
     "mail_trash_retention_days": 30,  # deleted mail and drafts kept in the Trash  # flags before it count for the day before
+    "work_max_visible_columns": 6,  # board columns sharing the width; more scroll (front-only)
+    "work_card_inline": ["projects", "tags", "people"],  # rendered on cards, others in details (front-only)
+    "home_daily_text_enabled": True,  # daily text at the top of Home (front-only)
     "home_daily_text_kind": "quote",  # greeting | motivation | quote | joke (front-only)
     "home_daily_text_language": "en",  # fr | en (front-only)
     "api_ninjas_api_key": "",  # optional, extra English quotes and motivation

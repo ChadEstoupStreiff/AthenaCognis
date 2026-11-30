@@ -224,3 +224,27 @@ def purge_expired(days: int) -> int:
     purged = purge_before(store.utc_now() - timedelta(days=days))
     uploads.purge_orphans()
     return purged
+
+
+def trash_due(now: datetime | None = None) -> int:
+    """
+    Move to the Trash the mail a folder rule scheduled for now or earlier
+
+    Args:
+        now (datetime | None): current naive UTC time, None = now
+    Returns:
+        int: messages trashed
+    """
+    moment = now or store.utc_now()
+    with store.session_scope() as session:
+        due = session.scalars(
+            select(MailMessage).where(
+                MailMessage.trash_at.isnot(None),
+                MailMessage.trash_at <= moment,
+                MailMessage.trashed_at.is_(None),
+            )
+        ).all()
+        for message in due:
+            message.trashed_at = moment
+            message.trash_at = None
+        return len(due)

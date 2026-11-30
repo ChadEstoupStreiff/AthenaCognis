@@ -1,6 +1,10 @@
 import type { MailDetail } from '@domain/contracts';
 import {
+  replyRecipients,
   activityDayStart,
+  initialsOf,
+  recipientNames,
+  threadBadge,
   isActivityToday,
   forwardBody,
   forwardSubject,
@@ -166,5 +170,49 @@ describe('trashDaysLeft', () => {
 
   it('never goes below zero once the retention is over', () => {
     expect(trashDaysLeft('2026-10-01T00:00:00', 30, now)).toBe(0);
+  });
+});
+
+describe('thread card helpers', () => {
+  it('builds initials from names and addresses', () => {
+    expect(initialsOf('Nougaret Stephanie')).toBe('NS');
+    expect(initialsOf('chad.estoup@x.org')).toBe('CE');
+  });
+
+  it('lists recipient names, addresses when unnamed', () => {
+    expect(recipientNames('"Doe, Ann" <a@x.org>, b@x.org')).toBe('Doe, Ann, b@x.org');
+  });
+});
+
+describe('threadBadge', () => {
+  it('shows the message count of discussions between several people only', () => {
+    expect(threadBadge({ thread_count: 3, thread_participants: 2 })).toBe(3);
+    expect(threadBadge({ thread_count: 3, thread_participants: 1 })).toBeNull();
+    expect(threadBadge({ thread_count: 1, thread_participants: 1 })).toBeNull();
+    expect(threadBadge({})).toBeNull();
+  });
+});
+
+describe('replyRecipients', () => {
+  it('puts the sender and To in To, keeps Cc, and leaves out my addresses', () => {
+    const original = {
+      sender_email: 'ann@x.org',
+      recipients: 'Me <ME@x.org>, "Doe, Bob" <bob@x.org>, ann@x.org',
+      cc: 'carl@x.org, me@x.org, Bob <BOB@x.org>',
+    };
+    expect(replyRecipients(original, ['me@x.org'])).toEqual({
+      to: ['ann@x.org', 'bob@x.org'],
+      cc: ['carl@x.org'],
+    });
+  });
+
+  it('replies to the To of my own sent mail', () => {
+    const sent = { sender_email: 'me@x.org', recipients: 'ann@x.org', cc: '' };
+    expect(replyRecipients(sent, ['me@x.org'])).toEqual({ to: ['ann@x.org'], cc: [] });
+  });
+
+  it('falls back to the sender when I wrote only to myself', () => {
+    const self = { sender_email: 'me@x.org', recipients: 'me@x.org', cc: '' };
+    expect(replyRecipients(self, ['me@x.org']).to).toEqual(['me@x.org']);
   });
 });

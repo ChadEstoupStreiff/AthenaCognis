@@ -21,10 +21,6 @@
     font-size: calc(22px * var(--ac-font-scale));
   }
 
-  input {
-    width: 100%;
-  }
-
   nav {
     display: flex;
     flex-direction: column;
@@ -59,12 +55,29 @@
   font-size: calc(12px * var(--ac-font-scale));
 }
 
+.version {
+  font-size: calc(12px * var(--ac-font-scale));
+
+  code {
+    font-family: monospace;
+  }
+}
+
 .sections {
   min-width: 0;
 
   // Section components only wrap their groups; each group is a full-width card.
   > * {
     display: contents;
+  }
+
+  > .update-banner {
+    display: block;
+    margin-bottom: 20px;
+
+    code {
+      font-size: 0.95em;
+    }
   }
 }
 

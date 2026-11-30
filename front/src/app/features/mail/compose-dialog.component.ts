@@ -20,14 +20,19 @@ import type {
   MailUploadRef,
 } from '@domain/contracts';
 import DOMPurify from 'dompurify';
+import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { DatePickerModule } from 'primeng/datepicker';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
+import { SplitButtonModule } from 'primeng/splitbutton';
 import { MailApi } from '../../core/mail/mail.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { formatBytes } from '../../shared/pipes/bytes.pipe';
 import { MailAddressInputComponent } from './address-input.component';
+import { mentionsAttachment } from './attachment-check';
+import { defaultAccount, readLastAccount, saveLastAccount } from './last-account';
 import {
   attachmentIds,
   type ComposeForm,
@@ -43,16 +48,24 @@ import {
   isHtmlSignature,
   mailTime,
   quoteBody,
+  joinRecipients,
+  replyRecipients,
   replySubject,
   splitAddresses,
 } from './mail-model';
 import { MailRichEditorComponent, type RichContent } from './rich-editor.component';
 import { textToHtml } from './rich-text';
+import { scheduleLabel, sendLaterPresets } from './send-later';
 
 /** Pause in typing after which the draft is saved. */
 const AUTOSAVE_DELAY_MS = 3_000;
 /** Largest message most mail servers accept, 25 MB (also the server's per-file limit). */
 const MAX_ATTACHMENT_BYTES = 26_214_400;
+/**
+ * Dialog style, set once: PrimeNG does not re-apply a changed style while open, so the
+ * account color bar is an element of the header (positioned against this relative box).
+ */
+const DIALOG_STYLE = { width: 'min(760px, 96vw)', position: 'relative' };
 const SIGNATURE_FORBIDDEN_TAGS = ['form', 'input', 'button', 'iframe', 'object', 'embed', 'style'];
 
 /**
@@ -86,11 +99,13 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
   imports: [
     FormsModule,
     ButtonModule,
+    DatePickerModule,
     DialogModule,
     InputTextModule,
     MailAddressInputComponent,
     MailRichEditorComponent,
     SelectModule,
+    SplitButtonModule,
   ],
   template: `
     <p-dialog
@@ -98,9 +113,12 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
       [visible]="visible() && !minimized()"
       (visibleChange)="onVisibleChange($event)"
       [maximizable]="true"
-      [style]="{ width: 'min(760px, 96vw)' }"
+      [style]="dialogStyle"
     >
       <ng-template #header>
+        @if (accountColor(); as color) {
+          <span class="account-bar" [style.background]="color" aria-hidden="true"></span>
+        }
         <span class="header">
           <span class="p-dialog-title">{{ title() }}</span>
           <p-button
@@ -221,6 +239,33 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
             }
           </ul>
         }
+        @if (pickingTime()) {
+          <div class="schedule-row">
+            <span>Send at</span>
+            <p-datepicker
+              [(ngModel)]="customSendAt"
+              [showTime]="true"
+              hourFormat="24"
+              [minDate]="scheduleMin()"
+              [showIcon]="true"
+              appendTo="body"
+              ariaLabel="Send date and time"
+            />
+            <p-button
+              label="Schedule"
+              icon="pi pi-clock"
+              [disabled]="customSendAt === null"
+              (onClick)="scheduleCustom()"
+            />
+            <p-button
+              icon="pi pi-times"
+              severity="secondary"
+              [text]="true"
+              ariaLabel="Cancel scheduling"
+              (onClick)="pickingTime.set(false)"
+            />
+          </div>
+        }
         @if (signatureHtml(); as html) {
           <div class="signature" aria-label="Signature" [innerHTML]="html"></div>
         } @else if (signatureText(); as text) {
@@ -253,7 +298,16 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
           [loading]="saving()"
           (onClick)="saveDraft()"
         />
-        <p-button label="Send" icon="pi pi-send" [loading]="sending()" (onClick)="send()" />
+        <p-splitbutton
+          label="Send"
+          icon="pi pi-send"
+          [model]="sendLaterItems()"
+          [disabled]="sending()"
+          appendTo="body"
+          expandAriaLabel="Send later"
+          (onDropdownClick)="refreshSendMenu()"
+          (onClick)="send()"
+        />
       </ng-template>
     </p-dialog>
     @if (visible() && minimized()) {
@@ -285,6 +339,15 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
     }
   `,
   styles: `
+    .account-bar {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      height: 4px;
+      border-radius: var(--p-dialog-border-radius, 12px) var(--p-dialog-border-radius, 12px) 0 0;
+      transition: background 150ms ease;
+    }
     .header {
       display: flex;
       flex: 1;
@@ -377,6 +440,14 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
     .quote {
       white-space: pre-wrap;
     }
+    .schedule-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: calc(12px * var(--ac-font-scale));
+      color: var(--ac-muted);
+    }
     .footer-start {
       display: flex;
       align-items: center;
@@ -421,6 +492,7 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
 export class MailComposeDialogComponent {
   private readonly mail = inject(MailApi);
   private readonly notify = inject(NotifyService);
+  private readonly confirm = inject(ConfirmationService);
   private readonly sanitizer = inject(DomSanitizer);
 
   /** Visibility (two-way). */
@@ -496,6 +568,35 @@ export class MailComposeDialogComponent {
   protected instruction = '';
   protected readonly drafting = signal(false);
   protected readonly sending = signal(false);
+  protected readonly dialogStyle = DIALOG_STYLE;
+  /** Color of the sending account (top bar of the dialog), null when unknown. */
+  protected readonly accountColor = computed(() => {
+    const accountId = this.form().accountId;
+    return this.accounts().find((account) => account.id === accountId)?.color ?? null;
+  });
+  /** When the Send menu was last opened: its presets are computed from that time. */
+  protected readonly menuOpenedAt = signal(new Date());
+  /** Send-later menu: presets, then a custom date and time. */
+  protected readonly sendLaterItems = computed<MenuItem[]>(() => [
+    ...sendLaterPresets(this.menuOpenedAt()).map((preset) => ({
+      label: preset.label,
+      icon: 'pi pi-clock',
+      command: () => void this.send(preset.at),
+    })),
+    { separator: true },
+    {
+      label: 'Pick date & time…',
+      icon: 'pi pi-calendar',
+      command: () => {
+        this.pickingTime.set(true);
+      },
+    },
+  ]);
+  /** Custom send time row shown. */
+  protected readonly pickingTime = signal(false);
+  /** Earliest pickable send time (refreshed when the menu opens). */
+  protected readonly scheduleMin = computed(() => this.menuOpenedAt());
+  protected customSendAt: Date | null = null;
   protected readonly saving = signal(false);
   /** Names of files being uploaded. */
   protected readonly uploading = signal<readonly string[]>([]);
@@ -674,11 +775,26 @@ export class MailComposeDialogComponent {
     return this.accounts().find((account) => account.id === accountId)?.signature ?? '';
   }
 
-  /** Send and close. */
-  protected async send(): Promise<void> {
+  /** Recompute the send-later presets from the current time. */
+  protected refreshSendMenu(): void {
+    this.menuOpenedAt.set(new Date());
+  }
+
+  /** Schedule at the custom date and time picked. */
+  protected scheduleCustom(): void {
+    if (this.customSendAt !== null) {
+      void this.send(this.customSendAt);
+    }
+  }
+
+  /**
+   * Check the form, ask when an announced attachment is missing, then send.
+   *
+   * @param sendAt - Scheduled time, null = now.
+   */
+  protected async send(sendAt: Date | null = null): Promise<void> {
     const form = this.form();
-    const to = splitAddresses(form.to);
-    if (form.accountId === '' || to.length === 0) {
+    if (form.accountId === '' || splitAddresses(form.to).length === 0) {
       this.notify.warn('Pick an account and at least one recipient.');
       return;
     }
@@ -686,6 +802,26 @@ export class MailComposeDialogComponent {
       this.notify.warn('Wait for the attachments to finish uploading.');
       return;
     }
+    if (form.attachments.length === 0 && mentionsAttachment(form.body)) {
+      this.confirm.confirm({
+        header: 'No attachment',
+        message: 'The message mentions an attachment, but nothing is attached. Send anyway?',
+        acceptButtonProps: { label: sendAt === null ? 'Send anyway' : 'Schedule anyway' },
+        rejectButtonProps: { label: 'Back to message', severity: 'secondary', text: true },
+        accept: () => void this.dispatch(sendAt),
+      });
+      return;
+    }
+    await this.dispatch(sendAt);
+  }
+
+  /**
+   * Queue the message in the Outbox (now or at a time) and close.
+   *
+   * @param sendAt - Scheduled time, null = now.
+   */
+  private async dispatch(sendAt: Date | null): Promise<void> {
+    const form = this.form();
     clearTimeout(this.autosaveTimer);
     this.finished = true;
     this.sending.set(true);
@@ -693,7 +829,7 @@ export class MailComposeDialogComponent {
       await this.saves.idle();
       await this.mail.send({
         account_id: form.accountId,
-        to,
+        to: splitAddresses(form.to),
         cc: splitAddresses(form.cc),
         bcc: splitAddresses(form.bcc),
         subject: form.subject,
@@ -703,8 +839,12 @@ export class MailComposeDialogComponent {
         quote: this.quote(),
         reply_to_id: this.replyToId(),
         draft_id: this.draftId(),
+        send_at: sendAt?.toISOString() ?? null,
       });
-      this.notify.success('Queued in Outbox');
+      saveLastAccount(form.accountId);
+      this.notify.success(
+        sendAt === null ? 'Queued in Outbox' : `Scheduled for ${scheduleLabel(sendAt)}`,
+      );
       this.close();
     } catch (error) {
       this.finished = false;
@@ -813,6 +953,8 @@ export class MailComposeDialogComponent {
     this.minimized.set(false);
     this.instruction = '';
     this.bccOpened.set(false);
+    this.pickingTime.set(false);
+    this.customSendAt = null;
     const draft = this.savedDraft();
     this.draftId.set(draft?.id ?? null);
     this.savedAt.set(draft === null ? null : mailTime(draft.updated));
@@ -832,19 +974,25 @@ export class MailComposeDialogComponent {
   private freshForm(): ComposeForm {
     const original = this.replyTo();
     const forwarded = this.forwardOf();
-    const accountId = original?.account_id ?? forwarded?.account_id ?? this.accounts()[0]?.id ?? '';
+    const accountId =
+      original?.account_id ??
+      forwarded?.account_id ??
+      defaultAccount(this.accounts(), readLastAccount());
     const empty = { bcc: '', body: '', bodyHtml: '', attachments: [] };
     if (forwarded !== null) {
       return { accountId, to: '', cc: '', subject: forwardSubject(forwarded.subject), ...empty };
     }
-    return original === null
-      ? { accountId, to: this.recipient() ?? '', cc: '', subject: '', ...empty }
-      : {
-          accountId,
-          to: original.sender_email,
-          cc: '',
-          subject: replySubject(original.subject),
-          ...empty,
-        };
+    if (original === null) {
+      return { accountId, to: this.recipient() ?? '', cc: '', subject: '', ...empty };
+    }
+    const ownEmails = this.accounts().map((account) => account.email);
+    const { to, cc } = replyRecipients(original, ownEmails);
+    return {
+      accountId,
+      to: joinRecipients(to),
+      cc: joinRecipients(cc),
+      subject: replySubject(original.subject),
+      ...empty,
+    };
   }
 }

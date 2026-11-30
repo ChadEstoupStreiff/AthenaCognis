@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
 import DOMPurify from 'dompurify';
 
@@ -12,8 +20,12 @@ const ALLOWED_IMAGES_CSP =
   "default-src 'none'; img-src data: cid: https: http:; style-src 'unsafe-inline'; font-src data:";
 
 const BASE_STYLE =
+  'html{overflow-y:hidden}' +
   'body{margin:0;padding:4px;font:14px/1.5 system-ui,sans-serif;color:#1f2933;background:#fff;' +
-  'word-break:break-word}img{max-width:100%;height:auto}a{color:#2563eb}';
+  'word-break:break-word;display:flow-root}img{max-width:100%;height:auto}a{color:#2563eb}';
+
+/** Border (top + bottom) added to the measured content height, in px. */
+const FRAME_BORDER_PX = 2;
 
 /**
  * Build the sandboxed document of an HTML mail.
@@ -38,11 +50,15 @@ export function mailDocument(html: string, allowImages: boolean): string {
 /** HTML mail rendered in a script-less sandboxed iframe. */
 @Component({
   selector: 'ac-mail-frame',
+  // allow-same-origin (scripts stay disabled) lets the page read the content height.
   template: `<iframe
+    #frame
     [srcdoc]="document()"
-    sandbox="allow-popups allow-popups-to-escape-sandbox"
+    [style.height]="height()"
+    sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
     referrerpolicy="no-referrer"
     title="Mail content"
+    (load)="fitContent(frame)"
   ></iframe>`,
   styles: `
     :host {
@@ -50,7 +66,7 @@ export function mailDocument(html: string, allowImages: boolean): string {
     }
     iframe {
       width: 100%;
-      height: 60vh;
+      height: 120px;
       border: 1px solid var(--ac-panel-border);
       border-radius: 10px;
       background: #fff;
@@ -65,6 +81,34 @@ export class MailFrameComponent {
   readonly allowImages = input(false);
 
   private readonly sanitizer = inject(DomSanitizer);
+  /** Measured content height (CSS), null = default height until loaded. */
+  protected readonly height = signal<string | null>(null);
+  private observer: ResizeObserver | null = null;
+
+  /** Stop watching the content on destroy. */
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.observer?.disconnect());
+  }
+
+  /**
+   * Size the frame to its content, and again when it grows (late images).
+   *
+   * @param frame - Loaded iframe.
+   */
+  protected fitContent(frame: HTMLIFrameElement): void {
+    // body, not <html>: <html> is never shorter than the frame itself.
+    const content = frame.contentDocument?.body;
+    this.observer?.disconnect();
+    if (content === undefined) {
+      return;
+    }
+    const measure = (): void => {
+      this.height.set(`${content.scrollHeight + FRAME_BORDER_PX}px`);
+    };
+    measure();
+    this.observer = new ResizeObserver(measure);
+    this.observer.observe(content);
+  }
 
   /** Already sanitized by DOMPurify; trusted so Angular keeps the CSP meta and styles. */
   protected readonly document = computed(() =>

@@ -7,6 +7,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { MailApi } from '../../core/mail/mail.api';
 import { mailTime } from './mail-model';
 import { MailOutboxStore } from './outbox.store';
+import { scheduleLabel } from './send-later';
 
 const BODY_PREVIEW_CHARS = 140;
 
@@ -30,6 +31,19 @@ export function bodyPreview(body: string): string {
   return line.length > BODY_PREVIEW_CHARS ? `${line.slice(0, BODY_PREVIEW_CHARS)}…` : line;
 }
 
+/**
+ * Local label of a queued message's scheduled time.
+ *
+ * @param item - Outbox message.
+ * @returns "Scheduled · Mon 2 Dec, 08:00", null when not scheduled.
+ */
+export function scheduledLabel(item: MailOutboxItem): string | null {
+  if (item.state !== 'queued' || item.send_at === null) {
+    return null;
+  }
+  return `Scheduled · ${scheduleLabel(new Date(`${item.send_at}Z`))}`;
+}
+
 /** Outbox: mail waiting to be sent, failed mail with its error, retry and discard. */
 @Component({
   selector: 'ac-mail-outbox',
@@ -43,10 +57,14 @@ export function bodyPreview(body: string): string {
         <li [class.failed]="item.state === 'failed'">
           <div class="head">
             <span class="to">To: {{ item.to.join(', ') }}</span>
-            <p-tag
-              [value]="stateMeta[item.state].label"
-              [severity]="stateMeta[item.state].severity"
-            />
+            @if (scheduledLabel(item); as scheduled) {
+              <p-tag [value]="scheduled" severity="secondary" icon="pi pi-clock" />
+            } @else {
+              <p-tag
+                [value]="stateMeta[item.state].label"
+                [severity]="stateMeta[item.state].severity"
+              />
+            }
             <span class="time ac-muted">{{ mailTime(item.created) }}</span>
           </div>
           <div class="subject">{{ item.subject || '(no subject)' }}</div>
@@ -57,6 +75,15 @@ export function bodyPreview(body: string): string {
               <span class="error">{{ item.error }}</span>
             }
             <span class="actions">
+              @if (scheduledLabel(item)) {
+                <p-button
+                  label="Send now"
+                  icon="pi pi-send"
+                  size="small"
+                  [outlined]="true"
+                  (onClick)="sendNow(item)"
+                />
+              }
               @if (item.state === 'failed') {
                 <p-button
                   label="Retry"
@@ -156,6 +183,7 @@ export class MailOutboxComponent {
   protected readonly stateMeta = STATE_META;
   protected readonly mailTime = mailTime;
   protected readonly bodyPreview = bodyPreview;
+  protected readonly scheduledLabel = scheduledLabel;
   private readonly emails = computed(
     () => new Map(this.accounts().map((account) => [account.id, account.email])),
   );
@@ -177,6 +205,15 @@ export class MailOutboxComponent {
    */
   protected retry(item: MailOutboxItem): void {
     void this.mail.retryOutgoing(item.id);
+  }
+
+  /**
+   * Send a scheduled message without waiting for its time.
+   *
+   * @param item - Outbox message.
+   */
+  protected sendNow(item: MailOutboxItem): void {
+    void this.mail.sendOutgoingNow(item.id);
   }
 
   /**

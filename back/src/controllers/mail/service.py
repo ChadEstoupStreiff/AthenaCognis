@@ -1,14 +1,13 @@
 """Mail client use cases: sync, read state, AI triage, digest, reply and send."""
 
 import logging
-import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from controllers.mail import activity_flags, store, uploads
+from controllers.mail import activity_flags, store, trash, uploads
 from controllers.mail.assistant import (
     MAX_DIGEST_MAILS,
     LlmCall,
@@ -30,8 +29,11 @@ from controllers.mail.parser import (
     parse_raw_message,
 )
 from controllers.mail.smtp_client import OutgoingMail
+from controllers.mail.sync_locks import account_lock
 from controllers.mail.transport import (
+    FOLDER_MAILBOX,
     AccountLink,
+    FetchCursor,
     MailboxKind,
     MailFlag,
     MessageRef,
@@ -40,15 +42,14 @@ from controllers.mail.transport import (
 from db import MailAccount, MailMessage, MailSender
 
 SYNC_LIMIT = 200
+# Longest folder name stored (mail_message.folder, mail_folder.name).
+MAX_FOLDER_NAME_CHARS = 255
 NewMailHook = Callable[[list[str]], None]
 # Set at startup (MailManager.queue_new_mail): new received mail ids after each sync.
 NEW_MAIL_HOOK: NewMailHook | None = None
 MAILBOXES: tuple[MailboxKind, ...] = ("inbox", "sent")
 
 logger = logging.getLogger(__name__)
-# One lock per account: background auto fetch and manual sync never overlap.
-_SYNC_LOCKS: dict[str, threading.Lock] = {}
-_SYNC_LOCKS_GUARD = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ class SyncResult:
 
 
 def _parse_all(
-    fetched: list[FetchedMail], folder: str, mailbox: MailboxKind
+    fetched: list[FetchedMail], folder: str, mailbox: str
 ) -> list[ParsedMail]:
     """
     Parse fetched messages, skipping unreadable ones
@@ -69,7 +70,7 @@ def _parse_all(
     Args:
         fetched (list[FetchedMail]): raw messages
         folder (str): server folder
-        mailbox (MailboxKind): inbox or sent
+        mailbox (str): inbox, sent or folder
     Returns:
         list[ParsedMail]: parsed messages with server flags
     """
@@ -87,19 +88,6 @@ def _parse_all(
     return parsed
 
 
-def _account_lock(account_id: str) -> threading.Lock:
-    """
-    Get the sync lock of an account
-
-    Args:
-        account_id (str): account id
-    Returns:
-        threading.Lock: lock shared by every sync of that account
-    """
-    with _SYNC_LOCKS_GUARD:
-        return _SYNC_LOCKS.setdefault(account_id, threading.Lock())
-
-
 def sync_account(account_id: str, limit: int = SYNC_LIMIT) -> SyncResult:
     """
     Fetch the new received and sent messages of an account
@@ -112,7 +100,7 @@ def sync_account(account_id: str, limit: int = SYNC_LIMIT) -> SyncResult:
     Raises:
         NotFoundError: when the account does not exist
     """
-    with _account_lock(account_id):
+    with account_lock(account_id):
         return _sync_account_locked(account_id, limit)
 
 
@@ -138,7 +126,51 @@ def _sync_account_locked(account_id: str, limit: int) -> SyncResult:
         _record_sync(account_id, str(error))
         return SyncResult(account_id, 0, str(error))
     _record_sync(account_id, None)
+    _sync_folders(link, account_id, limit)
+    trash.trash_due()
     return SyncResult(account_id, count)
+
+
+def _sync_folders(link: AccountLink, account_id: str, limit: int) -> int:
+    """
+    Refresh the folder list of an account and fetch their new mail (best effort, logged)
+
+    Args:
+        link (AccountLink): account servers
+        account_id (str): account id
+        limit (int): maximum messages fetched per folder
+    Returns:
+        int: messages stored (0 when the server failed)
+    """
+    transport = transport_for(link)
+    try:
+        folders = [
+            folder
+            for folder in transport.list_folders()
+            if len(folder.name) <= MAX_FOLDER_NAME_CHARS
+        ]
+    except MailServerError as error:
+        logger.warning("Folders of %s not listed: %s", account_id, error)
+        return 0
+    with store.session_scope() as session:
+        store.replace_folders(session, account_id, folders)
+        cursors: dict[str, FetchCursor] = {
+            folder.name: store.fetch_cursor(
+                session, account_id, FOLDER_MAILBOX, folder.name
+            )
+            for folder in folders
+        }
+    try:
+        batches = transport.fetch_folders(cursors, limit)
+    except MailServerError as error:
+        logger.warning("Folders of %s not fetched: %s", account_id, error)
+        return 0
+    stored = 0
+    for batch in batches:
+        parsed = _parse_all(batch.mails, batch.folder, FOLDER_MAILBOX)
+        with store.session_scope() as session:
+            stored += len(store.save_messages(session, account_id, parsed))
+    return stored
 
 
 def _sync_mailbox(
@@ -163,8 +195,14 @@ def _sync_mailbox(
     parsed = _parse_all(batch.mails, batch.folder, mailbox)
     with store.session_scope() as session:
         ids = store.save_messages(session, account_id, parsed)
-    if mailbox == "inbox" and NEW_MAIL_HOOK is not None:
+    if mailbox != "inbox":
+        return len(ids)
+    if NEW_MAIL_HOOK is not None:
         NEW_MAIL_HOOK(ids)
+    # Imported here: rules → actions → outbox import this module (cycle).
+    from controllers.mail import rules
+
+    rules.queue_routing(ids)
     return len(ids)
 
 
@@ -280,7 +318,7 @@ def attachment(message_id: str, index: int) -> Attachment:
         NotFoundError: when the message or the attachment does not exist
         MailServerError: when the server fails
     """
-    raw = _fetch_raw(message_id)
+    raw = fetch_raw(message_id)
     try:
         return extract_attachment(raw, index)
     except AttachmentNotFoundError as error:
@@ -303,7 +341,7 @@ def repair_inline_images(message_id: str) -> bool:
         markup = store.get_message(session, message_id).body_html
     if not markup or "cid:" not in markup.lower():
         return False
-    _, repaired = extract_bodies(parse_raw_message(_fetch_raw(message_id)))
+    _, repaired = extract_bodies(parse_raw_message(fetch_raw(message_id)))
     if repaired is None or repaired == markup:
         return False
     with store.session_scope() as session:
@@ -323,10 +361,10 @@ def all_attachments(message_id: str) -> list[Attachment]:
         NotFoundError: when the message does not exist
         MailServerError: when the server fails
     """
-    return extract_attachments(_fetch_raw(message_id))
+    return extract_attachments(fetch_raw(message_id))
 
 
-def _fetch_raw(message_id: str) -> bytes:
+def fetch_raw(message_id: str) -> bytes:
     """
     Download the raw source of a stored message from its server
 
