@@ -68,6 +68,42 @@
     color: var(--ac-muted);
   }
 
+  /* Scrollbars: thin and rounded in the app colors, darker while the area is hovered. */
+  :root {
+    --ac-scrollbar-thumb: color-mix(in srgb, var(--p-text-color) 18%, transparent);
+    --ac-scrollbar-thumb-hover: color-mix(in srgb, var(--p-primary-color) 55%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ac-scrollbar-thumb) transparent;
+  }
+
+  *:hover {
+    scrollbar-color: var(--ac-scrollbar-thumb-hover) transparent;
+  }
+
+  /* Browsers without scrollbar-color (older Safari). */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--ac-scrollbar-thumb) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ac-scrollbar-thumb-hover) padding-box;
+  }
+
   .ac-visually-hidden {
     position: absolute;
     width: 1px;

@@ -339,12 +339,13 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
     }
   `,
   styles: `
+    /* Over the dialog's 1px border: no line between the color and the dialog edge. */
     .account-bar {
       position: absolute;
-      top: 0;
-      right: 0;
-      left: 0;
-      height: 4px;
+      top: -1px;
+      right: -1px;
+      left: -1px;
+      height: 5px;
       border-radius: var(--p-dialog-border-radius, 12px) var(--p-dialog-border-radius, 12px) 0 0;
       transition: background 150ms ease;
     }

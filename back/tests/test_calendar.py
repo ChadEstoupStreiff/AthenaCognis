@@ -112,6 +112,38 @@ def test_bad_links_are_rejected(client: TestClient) -> None:
     assert search(client) == []
 
 
+def test_malformed_date_is_a_bad_request(client: TestClient) -> None:
+    """
+    Answer 400, not a database error, when the day is not an ISO date
+
+    Args:
+        client (TestClient): client
+    Returns:
+        None
+    """
+    params = {"date": "19/11/2026", "time_spent": "1", "title": "Work"}
+    response = client.post(
+        "/calendar/record", params={**params, "projects": json.dumps(["Alpha"])}
+    )
+    assert response.status_code == 400
+    assert search(client) == []
+
+
+def test_search_includes_the_whole_end_day(client: TestClient) -> None:
+    """
+    Find records timed later than midnight on the last searched day; refuse bad days
+
+    Args:
+        client (TestClient): client
+    Returns:
+        None
+    """
+    create(client, projects=json.dumps(["Alpha"]), date=f"{DAY}T17:30:00")
+    assert len(search(client)) == 1
+    bad = client.get("/calendar/search", params={"start_date": "tomorrow"})
+    assert bad.status_code == 400
+
+
 def test_delete_removes_the_record(client: TestClient) -> None:
     record_id = create(client, projects=json.dumps(["Alpha"]))
     assert client.delete(f"/calendar/record/{record_id}").status_code == 200

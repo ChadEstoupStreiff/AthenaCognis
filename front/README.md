@@ -28,11 +28,11 @@ docker compose up -d --build front
 
 Open `http://localhost:${FRONT_PORT}` (default `8401`). Environment used by the container:
 
-| Variable                                          | Purpose                                                          |
-| ------------------------------------------------- | ---------------------------------------------------------------- |
-| `FRONT_PORT`                                      | Host port (default `8401`)                                       |
-| `DATA_PATH`                                       | Its `shared/` folder is mounted read-only at `/shared`           |
-| `BACKEND_HOST`, `GROBID_HOST`                     | Image defaults `back:80`, `grobid:8070`                          |
+| Variable                      | Purpose                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `FRONT_PORT`                  | Host port (default `8401`)                             |
+| `DATA_PATH`                   | Its `shared/` folder is mounted read-only at `/shared` |
+| `BACKEND_HOST`, `GROBID_HOST` | Image defaults `back:80`, `grobid:8070`                |
 
 ## Develop
 

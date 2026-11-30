@@ -293,9 +293,9 @@ def test_prompt_rules_follow_auto_flags() -> None:
     """
     auto = build_prompt(TreeParams(), 1, 9, ["Methods"])
     fixed = build_prompt(TreeParams(auto_depth=False, auto_sections=False, max_sections=4), 1, 9, ["Methods"])
-    assert "one per distinct idea" in auto and "empty JSON array" in auto
-    assert "2 to 4 consecutive sections" in fixed and "empty JSON array" not in fixed
-    assert "empty JSON array" not in build_prompt(TreeParams(), 1, 9, [])
+    assert "one per distinct idea" in auto and "answer [] (empty array)" in auto
+    assert "2 to 4 consecutive sections" in fixed and "answer [] (empty array)" not in fixed
+    assert "answer [] (empty array)" not in build_prompt(TreeParams(), 1, 9, [])
 
 
 def test_fixed_sections_cap_extra_answers() -> None:

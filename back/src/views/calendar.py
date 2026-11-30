@@ -232,7 +232,8 @@ def create_calendar_record(
         if not project_names:
             raise ValueError("A time entry needs at least one project.")
         record = CalendarRecord(
-            date=date,
+            # Parsed here: a malformed date is a 400, not a database error.
+            date=datetime.datetime.fromisoformat(date),
             start_time=datetime.datetime.strptime(start_time, START_TIME_FORMAT)
             if start_time
             else None,
@@ -326,6 +327,23 @@ def delete_calendar_record(record_id: str) -> JsonDict:
     return {"message": "Record deleted successfully"}
 
 
+def parse_day(value: str) -> datetime.datetime:
+    """
+    Read a day filter of the search
+
+    Args:
+        value (str): "YYYY-MM-DD"
+    Returns:
+        datetime.datetime: midnight of that day
+    Raises:
+        HTTPException: 400 when it is not an ISO date
+    """
+    try:
+        return datetime.datetime.fromisoformat(value)
+    except ValueError as error:
+        raise HTTPException(HTTP_BAD_REQUEST, f"Invalid day {value!r}.") from error
+
+
 @router.get("/search")
 def search_calendar_records(
     query: Optional[str] = None,
@@ -351,9 +369,10 @@ def search_calendar_records(
         if query:
             statement = statement.filter(CalendarRecord.title.ilike(f"%{query}%"))
         if start_date:
-            statement = statement.filter(CalendarRecord.date >= start_date)
+            statement = statement.filter(CalendarRecord.date >= parse_day(start_date))
         if end_date:
-            statement = statement.filter(CalendarRecord.date <= end_date)
+            next_day = parse_day(end_date) + datetime.timedelta(days=1)
+            statement = statement.filter(CalendarRecord.date < next_day)
         if project:
             statement = statement.join(
                 CalendarProject, CalendarProject.calendar_id == CalendarRecord.id

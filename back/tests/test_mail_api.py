@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, event, select, text
 from httpx import Response
+from sqlalchemy import Engine, create_engine, event, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -1561,6 +1561,7 @@ def test_opening_old_mail_embeds_its_inline_images(
     body = client.get(f"/mail/messages/{message_id}").json()["body_html"]
     assert "data:image/gif;base64,R0lGODlh" in body
 
+
 def test_large_sync_batch_is_inserted_in_chunks(factory: SessionFactory) -> None:
     """
     Split a batch of heavy messages into several INSERTs (regression: one INSERT
@@ -1588,7 +1589,8 @@ def test_large_sync_batch_is_inserted_in_chunks(factory: SessionFactory) -> None
     assert len(inserts) == 3
     with store.session_scope() as session:
         assert session.query(MailMessage).count() == len(mails)
-=======
+
+
 def test_thread_gathers_conversation_oldest_first(client: TestClient) -> None:
     """
     Return the opened message with its ancestors, replies and Sent answers

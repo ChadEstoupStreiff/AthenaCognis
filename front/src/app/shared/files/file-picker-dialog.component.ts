@@ -186,6 +186,7 @@ export class FilePickerDialogComponent {
 
   /**
    * Select or deselect every selectable result, keeping other selections.
+   *
    * @param checked True to select all, false to clear them.
    */
   protected toggleAll(checked: boolean): void {
