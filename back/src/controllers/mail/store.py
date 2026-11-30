@@ -19,6 +19,8 @@ from db import Contact, MailAccount, MailFolder, MailMessage, MailSender, get_db
 DEFAULT_FLAG = "normal"
 MUTED_FLAG = "muted"
 MAX_PAGE = 200
+# Byte budget of one INSERT, well under MariaDB's default 16 MiB max_allowed_packet
+MAX_INSERT_BYTES = 4 * 1024 * 1024
 
 MailView = Literal[
     "sent",
@@ -570,9 +572,48 @@ def save_messages(
         )
         for mail in mails
     ]
-    session.add_all(rows)
-    session.flush()
+    for chunk in _insert_chunks(rows, MAX_INSERT_BYTES):
+        session.add_all(chunk)
+        session.flush()
     return [row.id for row in rows]
+
+
+def _row_size(row: MailMessage) -> int:
+    """
+    Estimate the bytes a message row sends to the database
+
+    Args:
+        row (MailMessage): row
+    Returns:
+        int: size of its large text columns
+    """
+    texts = (row.body_text, row.body_html, row.attachments, row.recipients, row.cc)
+    return sum(len(text.encode()) for text in texts if text)
+
+
+def _insert_chunks(
+    rows: list[MailMessage], max_bytes: int
+) -> Iterator[list[MailMessage]]:
+    """
+    Split rows into groups whose estimated size stays under a byte budget
+
+    Args:
+        rows (list[MailMessage]): rows to insert
+        max_bytes (int): budget of one group (a larger row goes alone)
+    Returns:
+        Iterator[list[MailMessage]]: groups, in order
+    """
+    chunk: list[MailMessage] = []
+    chunk_bytes = 0
+    for row in rows:
+        size = _row_size(row)
+        if chunk and chunk_bytes + size > max_bytes:
+            yield chunk
+            chunk, chunk_bytes = [], 0
+        chunk.append(row)
+        chunk_bytes += size
+    if chunk:
+        yield chunk
 
 
 def _message_row(account_id: str, mail: ParsedMail, force_read: bool) -> MailMessage:
