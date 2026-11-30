@@ -23,7 +23,10 @@ from controllers.mail import (
     address_book,
     batch,
     drafts,
+    folders,
     outbox,
+    rule_log,
+    rules,
     service,
     store,
     threads,
@@ -70,14 +73,19 @@ def http_errors() -> Iterator[None]:
     Returns:
         Iterator[None]: guarded block
     Raises:
-        HTTPException: 404 (not found), 422 (AI answer, no unsubscribe link),
+        HTTPException: 404 (not found), 422 (AI answer, no unsubscribe link, bad rule),
             502 (mail server, AI provider, list server)
     """
     try:
         yield
     except store.NotFoundError as error:
         raise HTTPException(status_code=HTTP_NOT_FOUND, detail=str(error)) from error
-    except (AssistantError, unsubscribe.NoUnsubscribeError) as error:
+    except (
+        AssistantError,
+        unsubscribe.NoUnsubscribeError,
+        rules.InvalidRuleError,
+        folders.FolderError,
+    ) as error:
         raise HTTPException(
             status_code=HTTP_UNPROCESSABLE, detail=str(error)
         ) from error
@@ -368,12 +376,13 @@ def list_messages(
     offset: int = 0,
     filters: store.MessageFilters = MESSAGE_FILTERS,
     pinned_first: bool = True,
+    folder: str | None = None,
 ) -> list[JsonDict]:
     """
     List the messages of a mailbox view, newest first
 
     Args:
-        view (str): inbox, priority, others, unread, flagged, needs_reply, blocked,
+        view (str): inbox, priority, others, unread, flagged, blocked,
             all, sent, pinned
         account_ids (str | None): only these accounts (comma-separated)
         search (str | None): text in subject, sender or preview
@@ -383,6 +392,7 @@ def list_messages(
         offset (int): page start
         filters (store.MessageFilters): search filters (see message_filters)
         pinned_first (bool): list pinned mail before the others
+        folder (str | None): only mail of this server folder (replaces the view)
     Returns:
         list[JsonDict]: message summaries
     Raises:
@@ -404,9 +414,24 @@ def list_messages(
         contact_id,
         filters,
         pinned_first,
+        folder,
     )
     with store.session_scope() as session:
         return store.list_messages(session, query)
+
+
+@router.get("/folders")
+def list_folders(account_ids: str | None = None) -> list[JsonDict]:
+    """
+    List the server folders (besides the inbox and Sent) found at the last sync
+
+    Args:
+        account_ids (str | None): only these accounts (comma-separated)
+    Returns:
+        list[JsonDict]: account_id, name, unread, total
+    """
+    with store.session_scope() as session:
+        return store.list_folders(session, split_ids(account_ids))
 
 
 @router.get("/counts")
@@ -438,7 +463,8 @@ def get_message(message_id: str) -> JsonDict:
     with http_errors():
         repair_images(message_id)
     with http_errors(), store.session_scope() as session:
-        return store.message_detail(session, store.get_message(session, message_id))
+        detail = store.message_detail(session, store.get_message(session, message_id))
+        return {**detail, "rule_activity": rule_log.latest_for(session, message_id)}
 
 
 def repair_images(message_id: str) -> None:
@@ -620,6 +646,97 @@ def batch_action(body: BatchBody) -> JsonDict:
         JsonDict: messages processed (read/flag changes reach the server afterwards)
     """
     return {"changed": batch.apply_batch(body.ids, body.action)}
+
+
+class MoveBody(BaseModel):
+    """Messages to move and the target folder ("INBOX" for the inbox)."""
+
+    ids: list[str] = Field(..., min_items=1, max_items=MAX_PAGE)
+    folder: str = Field(..., min_length=1, max_length=255)
+
+
+@router.post("/messages/move")
+def move_messages(body: MoveBody) -> JsonDict:
+    """
+    Move messages into a server folder of their account, on the server then locally
+
+    Args:
+        body (MoveBody): ids and folder
+    Returns:
+        JsonDict: messages moved (refused or unknown folder: left in place)
+    """
+    return {"moved": len(folders.move_messages(body.ids, body.folder))}
+
+
+class FolderRef(BaseModel):
+    """One server folder of an account."""
+
+    account_id: str
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class FolderRenameBody(FolderRef):
+    """Folder and its new last level (its parent stays)."""
+
+    new_name: str = Field(..., min_length=1, max_length=255)
+
+
+class FolderCreateBody(BaseModel):
+    """New folder: its own name and optional parent."""
+
+    account_id: str
+    parent: str | None = Field(None, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+@router.post("/folders/create")
+def create_folder(body: FolderCreateBody) -> JsonDict:
+    """
+    Create a server folder (top level or below a parent)
+
+    Args:
+        body (FolderCreateBody): account, parent and name
+    Returns:
+        JsonDict: full name
+    Raises:
+        HTTPException: 404 unknown parent, 422 bad or used name, 502 server refusal
+    """
+    with http_errors():
+        return {"name": folders.create_folder(body.account_id, body.parent, body.name)}
+
+
+@router.post("/folders/rename")
+def rename_folder(body: FolderRenameBody) -> JsonDict:
+    """
+    Rename a server folder (subfolders, mail and rules follow)
+
+    Args:
+        body (FolderRenameBody): folder and new last level
+    Returns:
+        JsonDict: new full name
+    Raises:
+        HTTPException: 404 unknown folder, 422 bad or used name, 502 server refusal
+    """
+    with http_errors():
+        return {
+            "name": folders.rename_folder(body.account_id, body.name, body.new_name)
+        }
+
+
+@router.post("/folders/delete")
+def delete_folder(body: FolderRef) -> JsonDict:
+    """
+    Delete a server folder with its subfolders and mail (on the server too)
+
+    Args:
+        body (FolderRef): folder
+    Returns:
+        JsonDict: folders removed
+    Raises:
+        HTTPException: 404 unknown folder, 502 server refusal
+    """
+    with http_errors():
+        return {"deleted": folders.delete_folder(body.account_id, body.name)}
 
 
 @router.post("/messages/{message_id}/unsubscribe")
@@ -1172,3 +1289,180 @@ def link_contact(email: str) -> JsonDict:
     """
     with store.session_scope() as session:
         return {"contact_id": store.link_contact(session, email)}
+
+
+# MARK: folder rules
+
+
+class RuleBody(BaseModel):
+    """Folder rule form: accounts, condition tree and actions (checked by the controller)."""
+
+    # Accounts the rule runs on; account_id alone is the older single-account form.
+    account_ids: list[str] = Field(default_factory=list)
+    account_id: str | None = None
+    name: str = Field("", max_length=128)
+    enabled: bool = True
+    # {"op": "all"|"any", "items": [...]} groups of conditions ({"type": ...}).
+    conditions: dict[str, object]
+    # [{"type": "move"|"ai_folder"|"reply"|"forward"|"trash_after", ...}]
+    actions: list[dict[str, object]]
+
+    def to_input(self) -> rules.RuleInput:
+        """
+        Convert to the controller input (accounts deduplicated, in order)
+
+        Returns:
+            rules.RuleInput: rule fields
+        """
+        ids = list(dict.fromkeys(self.account_ids))
+        if not ids and self.account_id:
+            ids = [self.account_id]
+        return rules.RuleInput(
+            account_ids=ids,
+            name=self.name.strip(),
+            conditions=self.conditions,
+            actions=self.actions,
+            enabled=self.enabled,
+        )
+
+
+@router.get("/rules")
+def list_rules() -> list[JsonDict]:
+    """
+    List the folder rules in run order
+
+    Returns:
+        list[JsonDict]: rules
+    """
+    return rules.list_rules()
+
+
+@router.post("/rules")
+def create_rule(body: RuleBody) -> JsonDict:
+    """
+    Add a folder rule (runs last)
+
+    Args:
+        body (RuleBody): rule
+    Returns:
+        JsonDict: saved rule
+    Raises:
+        HTTPException: 404 unknown account, 422 bad regex, field or folder
+    """
+    with http_errors():
+        return rules.save_rule(body.to_input())
+
+
+@router.put("/rules/{rule_id}")
+def update_rule(rule_id: str, body: RuleBody) -> JsonDict:
+    """
+    Edit a folder rule
+
+    Args:
+        rule_id (str): rule id
+        body (RuleBody): rule
+    Returns:
+        JsonDict: saved rule
+    Raises:
+        HTTPException: 404 unknown rule or account, 422 bad regex, field or folder
+    """
+    with http_errors():
+        return rules.save_rule(body.to_input(), rule_id)
+
+
+@router.delete("/rules/{rule_id}")
+def delete_rule(rule_id: str) -> JsonDict:
+    """
+    Remove a folder rule
+
+    Args:
+        rule_id (str): rule id
+    Returns:
+        JsonDict: removed id
+    Raises:
+        HTTPException: 404 unknown rule
+    """
+    with http_errors():
+        rules.delete_rule(rule_id)
+    return {"deleted": rule_id}
+
+
+class RuleOrderBody(BaseModel):
+    """Rule ids in run order."""
+
+    ids: list[str] = Field(default_factory=list)
+
+
+@router.put("/rules-order")
+def reorder_rules(body: RuleOrderBody) -> list[JsonDict]:
+    """
+    Set the run order of the folder rules (first match wins)
+
+    Args:
+        body (RuleOrderBody): ids, first runs first
+    Returns:
+        list[JsonDict]: rules in the new order
+    """
+    return rules.reorder_rules(body.ids)
+
+
+@router.post("/rules/apply")
+def apply_rules(body: DigestBody) -> JsonDict:
+    """
+    Queue the received mail already stored for folder routing (runs in the background)
+
+    Args:
+        body (DigestBody): accounts (empty = all)
+    Returns:
+        JsonDict: messages queued
+    """
+    return {"queued": rules.apply_to_inbox(body.account_ids)}
+
+
+@router.post("/rules/test")
+def test_rule(body: RuleBody) -> list[JsonDict]:
+    """
+    List the recent received mail a rule would catch (nothing is done)
+
+    Args:
+        body (RuleBody): rule, saved or not
+    Returns:
+        list[JsonDict]: caught mail with its target folder
+    Raises:
+        HTTPException: 404 unknown account, 422 bad condition or action
+    """
+    with http_errors():
+        return rules.test_rule(body.to_input())
+
+
+@router.get("/rules/activity")
+def rule_activity(
+    limit: int = Query(rule_log.DEFAULT_LOG_LIMIT, ge=1, le=MAX_PAGE),
+    rule_id: str | None = None,
+) -> list[JsonDict]:
+    """
+    List what the folder rules did, newest first
+
+    Args:
+        limit (int): maximum entries
+        rule_id (str | None): only this rule's activity
+    Returns:
+        list[JsonDict]: rule activity
+    """
+    return rule_log.list_log(limit, rule_id)
+
+
+@router.post("/rules/activity/{log_id}/undo")
+def undo_rule_activity(log_id: str) -> JsonDict:
+    """
+    Undo what a rule did to a mail (sent replies and forwards cannot come back)
+
+    Args:
+        log_id (str): activity entry id
+    Returns:
+        JsonDict: problems met, empty when fully undone
+    Raises:
+        HTTPException: 404 unknown or already undone entry
+    """
+    with http_errors():
+        return {"problems": rule_log.undo_entry(log_id)}

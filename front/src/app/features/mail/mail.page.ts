@@ -11,13 +11,15 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { Location } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import type {
   MailBatchAction,
   MailDetail,
   MailDraft,
+  MailFolder,
+  MailRuleActivity,
   MailStateChange,
   MailSummary,
   MailUnsubscribeResult,
@@ -28,8 +30,11 @@ import { ButtonModule } from 'primeng/button';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
+import { ConfirmationService, type MenuItem } from 'primeng/api';
+import { type Menu, MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { PopoverModule } from 'primeng/popover';
+import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
@@ -58,6 +63,7 @@ import { PreviewIconComponent } from './preview-icon.component';
 import {
   type AvatarColors,
   avatarColorsOf,
+  BLOCKED_VIEW,
   FLAG_META,
   initialsOf,
   isActivityToday,
@@ -69,10 +75,25 @@ import {
   senderLabel,
   VIEW_META,
 } from './mail-model';
+import {
+  asTreeFolder,
+  commonFolders,
+  type FolderRow,
+  folderLabel,
+  folderRows,
+  folderSections,
+  isWithin,
+  moveTargets,
+  type MoveTarget,
+  type SharedFolder,
+  sharedFolders,
+} from './folder-tree';
 import { LongPressTracker } from './long-press';
 import { pruned, toggled, withRange } from './mail-selection';
 import { MailOutboxComponent } from './outbox-panel.component';
 import { MailOutboxStore } from './outbox.store';
+import { activitySummary } from './rule-history.component';
+import { MailRulesComponent } from './rules-panel.component';
 import { MailTrashComponent } from './trash-panel.component';
 import { MailTrashStore } from './trash.store';
 import { SendersPanelComponent } from './senders-panel.component';
@@ -90,9 +111,10 @@ const SEARCH_DEBOUNCE_MS = 250;
 const AUTO_REFRESH_MS = 60_000;
 const NOTE_ROWS = 3;
 const PREVIEW_POLL_MS = 4_000;
-const SIDE_WIDTH_KEY = 'ac.mail.sideWidth';
-const DEFAULT_SIDE_WIDTH = 220;
-const SIDE_MIN_WIDTH = 180;
+// v2: the default grew 30%; a new key drops the width remembered at the old default.
+const SIDE_WIDTH_KEY = 'ac.mail.sideWidth.v2';
+const DEFAULT_SIDE_WIDTH = 286;
+const SIDE_MIN_WIDTH = 234;
 const MAIN_MIN_WIDTH = 420;
 const CONTACT_WIDTH_KEY = 'ac.mail.contactWidth';
 const CONTACT_MIN_WIDTH = 200;
@@ -100,6 +122,10 @@ const SENDER_MIN_WIDTH = 280;
 /** Avatar sizes (px), matching `.avatar` and `.avatar.large` in the stylesheet. */
 const AVATAR_SIZE = 34;
 const LARGE_AVATAR_SIZE = 42;
+/** Indent of each folder level in the Folders panel (px). */
+const FOLDER_INDENT = 14;
+/** Drag payload type of mail rows (ids as JSON). */
+const MAIL_DRAG_TYPE = 'application/x-ac-mail-ids';
 
 /** What the compose dialog opens with. */
 interface ComposeRequest {
@@ -146,12 +172,13 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
   selector: 'ac-mail-page',
   imports: [
     FormsModule,
+    NgTemplateOutlet,
     RouterLink,
     ButtonModule,
     IconFieldModule,
     InputIconModule,
     InputTextModule,
-    MultiSelectModule,
+    SelectModule,
     SelectButtonModule,
     TextareaModule,
     TooltipModule,
@@ -165,7 +192,10 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
     MailAddressesComponent,
     MailThreadComponent,
     MailFiltersPanelComponent,
+    MenuModule,
+    MultiSelectModule,
     PopoverModule,
+    MailRulesComponent,
     PreviewIconComponent,
     SendersPanelComponent,
     MailOutboxComponent,
@@ -188,6 +218,7 @@ export class MailPage {
   protected readonly trash = inject(MailTrashStore);
   private readonly sync = inject(DataSync);
   private readonly notify = inject(NotifyService);
+  private readonly confirm = inject(ConfirmationService);
   protected readonly settings = inject(SettingsStore);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
@@ -200,7 +231,9 @@ export class MailPage {
   /** Query parameter: message to open (links from People and Activity). */
   readonly open = input<string | undefined>(undefined);
 
-  protected readonly views = VIEW_META;
+  /** Mailbox views of the middle panel (Blocked sits in the bottom panel). */
+  protected readonly views = VIEW_META.filter((meta) => meta !== BLOCKED_VIEW);
+  protected readonly blockedView = BLOCKED_VIEW;
   protected readonly bulkActions = BULK_ACTIONS;
   /** Listed messages ticked for a bulk action. */
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
@@ -233,9 +266,35 @@ export class MailPage {
   protected readonly mailTime = mailTime;
   protected readonly mailDateTime = mailDateTime;
 
-  protected readonly mode = signal<'mail' | 'senders' | 'drafts' | 'outbox' | 'trash'>('mail');
+  protected readonly mode = signal<'mail' | 'senders' | 'drafts' | 'outbox' | 'trash' | 'rules'>(
+    'mail',
+  );
+  protected readonly folderIndent = FOLDER_INDENT;
+  protected readonly folderLabel = folderLabel;
+  /** Folder categories folded in the Folders panel. */
+  protected readonly collapsedFolders = signal<ReadonlySet<string>>(new Set());
+  /** Mail being dragged onto a folder (empty when no drag). */
+  private dragIds: readonly string[] = [];
+  /** Folder row under the dragged mail. */
+  protected readonly dropKey = signal<string | null>(null);
+  /** Add-folder form of the Folders panel, null when closed. */
+  protected readonly newFolder = signal<{
+    readonly accountIds: readonly string[];
+    readonly parent: string | null;
+    readonly name: string;
+  } | null>(null);
+  /** Folders a new folder can go inside (those of the form's account). */
+  protected readonly parentOptions = computed(() =>
+    commonFolders(this.folderList(), this.newFolder()?.accountIds ?? []),
+  );
+  /** The open folder's title is being edited. */
+  protected readonly renamingFolder = signal(false);
+  /** New last level typed for the folder being renamed. */
+  protected readonly renameText = signal('');
+  /** Mail the Move menu acts on. */
+  private readonly moveIds = signal<readonly string[]>([]);
   protected readonly view = signal<MailView>('priority');
-  /** Shown accounts, empty for all. */
+  /** Shown accounts, empty for all (the sidebar picks one at a time). */
   protected readonly accountIds = signal<readonly string[]>([]);
   protected readonly query = signal('');
   /** Search filters (Filters panel next to the search). */
@@ -244,6 +303,10 @@ export class MailPage {
   protected readonly emptyFilters = EMPTY_FILTERS;
   private readonly debouncedQuery = signal('');
   protected readonly senderFilter = signal<string | null>(null);
+  /** Open server folder (replaces the view), null = a mailbox view. */
+  protected readonly folder = signal<MailFolder | null>(null);
+  /** Open merged folder (same name in several accounts), null when none. */
+  protected readonly sharedFolder = signal<SharedFolder | null>(null);
   protected readonly limit = signal(PAGE_SIZE);
   /** Open message: the `open` query parameter (browser Back returns to the list). */
   protected readonly selectedId = computed(() => this.open() ?? null);
@@ -301,12 +364,76 @@ export class MailPage {
         : undefined,
     loader: ({ params }) => this.mail.counts(params.accounts),
   });
+  protected readonly folders = resource({
+    params: () =>
+      this.hasAccounts()
+        ? { accounts: this.accountIds(), version: this.sync.version('mail')() }
+        : undefined,
+    loader: ({ params }) => this.mail.folders(params.accounts),
+  });
+  /** Server folders of the shown accounts (empty until loaded or on error). */
+  protected readonly folderList = latestValue(this.folders, []);
+  /** Lines of the Folders panel: categories, then their subfolders. */
+  protected readonly sharedTree = computed(() =>
+    folderRows(sharedFolders(this.folderList()).map(asTreeFolder), this.collapsedFolders()),
+  );
+  /** Merged folders by name. */
+  private readonly sharedByName = computed(
+    () => new Map(sharedFolders(this.folderList()).map((folder) => [folder.name, folder])),
+  );
+  /** Each account's folder tree, accounts in sidebar order. */
+  protected readonly folderSections = computed(() =>
+    folderSections(
+      this.folderList(),
+      this.accountList().map((account) => account.id),
+    ).map((section) => ({
+      accountId: section.accountId,
+      rows: folderRows(section.folders, this.collapsedFolders()),
+    })),
+  );
+  /** Full path of the open folder, null in a mailbox view. */
+  protected readonly openFolderLabel = computed(() => {
+    const open = this.folder();
+    return open === null ? null : folderLabel(open);
+  });
+  /** Ticked rows, as a list. */
+  protected readonly selectedIds = computed(() => [...this.selected()]);
+  /** Move menu: the inbox and the folders shared by the accounts of the mail. */
+  protected readonly moveItems = computed<MenuItem[]>(() => {
+    const ids = this.moveIds();
+    const targets = moveTargets(this.folderList(), this.accountsOf(ids));
+    return targets.map((target) => ({
+      label: target.label,
+      icon: target.name === 'INBOX' ? 'pi pi-inbox' : 'pi pi-folder',
+      command: () => void this.moveTo(ids, target),
+    }));
+  });
+  /** Several accounts are shown: folders carry their account color. */
+  protected readonly mixedFolders = computed(
+    () => this.accountList().length > 1 && this.accountIds().length !== 1,
+  );
+  /** Text of an empty list. */
+  protected readonly emptyHint = computed(() =>
+    this.folder() === null
+      ? `Nothing here. ${this.currentView().hint}.`
+      : 'No mail in this folder (fetched with each sync).',
+  );
+  /** Accounts of the list: the open folder's account, else the shown accounts. */
+  private readonly listAccounts = computed(() => {
+    const open = this.folder();
+    const merged = this.sharedFolder();
+    if (merged !== null) {
+      return merged.accountIds;
+    }
+    return open === null ? this.accountIds() : [open.account_id];
+  });
   protected readonly list = resource({
     params: () =>
       this.hasAccounts()
         ? {
             view: this.view(),
-            accountIds: this.accountIds(),
+            accountIds: this.listAccounts(),
+            folder: this.sharedFolder()?.name ?? this.folder()?.name ?? null,
             search: this.debouncedQuery(),
             sender: this.senderFilter(),
             filters: filterParams(this.filters()),
@@ -360,12 +487,6 @@ export class MailPage {
   private readonly accountColors = computed(
     () => new Map(this.accountList().map((account) => [account.id, account.color])),
   );
-  /** Legend: selected accounts, all of them when none is picked. */
-  protected readonly legendAccounts = computed(() => {
-    const picked = new Set(this.accountIds());
-    const accounts = this.accountList();
-    return picked.size === 0 ? accounts : accounts.filter((account) => picked.has(account.id));
-  });
   protected readonly currentView = computed(
     () => VIEW_META.find((meta) => meta.view === this.view()) ?? PRIORITY_VIEW,
   );
@@ -483,9 +604,416 @@ export class MailPage {
     this.mode.set('mail');
     this.view.set(view);
     this.senderFilter.set(null);
+    this.folder.set(null);
+    this.sharedFolder.set(null);
     this.limit.set(PAGE_SIZE);
     this.clearSelection();
     this.closeMessage();
+  }
+
+  /**
+   * List the mail of a server folder.
+   *
+   * @param folder - Folder.
+   */
+  protected openFolder(folder: MailFolder): void {
+    this.renamingFolder.set(false);
+    this.mode.set('mail');
+    this.folder.set(folder);
+    this.sharedFolder.set(null);
+    this.senderFilter.set(null);
+    this.limit.set(PAGE_SIZE);
+    this.clearSelection();
+    this.closeMessage();
+  }
+
+  /**
+   * Whether this folder's mail is listed.
+   *
+   * @param folder - Folder.
+   * @returns True when open.
+   */
+  protected isOpenFolder(folder: MailFolder): boolean {
+    const open = this.folder();
+    return (
+      this.mode() === 'mail' &&
+      open !== null &&
+      open.account_id === folder.account_id &&
+      open.name === folder.name
+    );
+  }
+
+  /**
+   * Unread count of a view (sidebar badge).
+   *
+   * @param view - View.
+   * @returns Count, undefined until loaded.
+   */
+  protected unreadOf(view: MailView): number | undefined {
+    return this.unreadCounts()[view];
+  }
+
+  /**
+   * One-line summary of what a rule did to a mail.
+   *
+   * @param activity - Rule activity.
+   * @returns e.g. "move Archive · forward to a@b.org".
+   */
+  protected ruleSummary(activity: MailRuleActivity): string {
+    return activitySummary(activity);
+  }
+
+  /**
+   * Undo what a rule did to the open mail.
+   *
+   * @param activity - Rule activity.
+   */
+  protected async undoRule(activity: MailRuleActivity): Promise<void> {
+    const problems = await this.mail.undoRuleActivity(activity.id);
+    if (problems.length > 0) {
+      this.notify.warn('Partly undone', problems.join(' '));
+    } else {
+      this.notify.success('Undone');
+    }
+  }
+
+  /** Open the add-folder form (shown account, else the first one; inside the open folder). */
+  protected startNewFolder(): void {
+    const merged = this.sharedFolder();
+    const open = this.folder();
+    this.newFolder.set({
+      accountIds: merged?.accountIds ?? this.defaultFolderAccounts(open),
+      parent: merged?.name ?? open?.name ?? null,
+      name: '',
+    });
+  }
+
+  /**
+   * Accounts a new folder goes to by default: the open folder's, else the shown one.
+   *
+   * @param open - Open single-account folder.
+   * @returns Account ids (one).
+   */
+  private defaultFolderAccounts(open: MailFolder | null): string[] {
+    if (open !== null) {
+      return [open.account_id];
+    }
+    const first = this.accountIds()[0] ?? this.accountList()[0]?.id;
+    return first === undefined ? [] : [first];
+  }
+
+  /** Create the folder of the form on the server (it shows in the panel after reload). */
+  protected async createFolder(): Promise<void> {
+    const draft = this.newFolder();
+    if (draft === null || draft.name.trim() === '') {
+      return;
+    }
+    const created: string[] = [];
+    for (const accountId of draft.accountIds) {
+      created.push(await this.mail.createFolder(accountId, draft.parent, draft.name.trim()));
+    }
+    this.newFolder.set(null);
+    const where = created.length > 1 ? ` in ${String(created.length)} accounts` : '';
+    this.notify.success(`Created ${created[0] ?? draft.name}${where}`);
+  }
+
+  /**
+   * Edit the open folder's name in the list title.
+   *
+   * @param folder - Open folder.
+   */
+  protected startRename(folder: MailFolder): void {
+    this.renameText.set(folder.path.at(-1) ?? folder.name);
+    this.renamingFolder.set(true);
+  }
+
+  /**
+   * Rename a folder on the server; the open folder follows its new name.
+   *
+   * @param folder - Folder.
+   */
+  protected async confirmRename(folder: MailFolder): Promise<void> {
+    const leaf = this.renameText().trim();
+    this.renamingFolder.set(false);
+    if (leaf === '' || leaf === folder.path.at(-1)) {
+      return;
+    }
+    const name = await this.mail.renameFolder(folder.account_id, folder.name, leaf);
+    const open = this.folder();
+    if (open !== null && isWithin(open, folder)) {
+      this.folder.set(
+        open.name === folder.name
+          ? { ...open, name, path: [...folder.path.slice(0, -1), leaf] }
+          : null,
+      );
+    }
+    this.notify.success(`Renamed to ${leaf}`);
+  }
+
+  /**
+   * Ask, then delete a folder with its subfolders and mail on the server.
+   *
+   * @param folder - Folder.
+   */
+  protected confirmDeleteFolder(folder: MailFolder): void {
+    this.confirm.confirm({
+      header: 'Delete folder',
+      message: `Delete "${folderLabel(folder)}", its subfolders and their mail (${String(folder.total)} here) on the server? This cannot be undone.`,
+      acceptButtonProps: { label: 'Delete', severity: 'danger' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => void this.deleteFolder(folder),
+    });
+  }
+
+  /**
+   * Delete a folder; leave it when its mail is listed.
+   *
+   * @param folder - Folder.
+   */
+  private async deleteFolder(folder: MailFolder): Promise<void> {
+    await this.mail.deleteFolder(folder.account_id, folder.name);
+    const open = this.folder();
+    if (open !== null && isWithin(open, folder)) {
+      this.openView(this.view());
+    }
+    this.notify.info(`Deleted ${folderLabel(folder)}`);
+  }
+
+  /**
+   * Fold or unfold a folder category.
+   *
+   * @param key - Category row key.
+   */
+  protected toggleFolderGroup(key: string): void {
+    this.collapsedFolders.update((set) => toggled(set, key));
+  }
+
+  /**
+   * Accounts of listed or open messages.
+   *
+   * @param ids - Message ids.
+   * @returns Distinct account ids.
+   */
+  private accountsOf(ids: readonly string[]): string[] {
+    const wanted = new Set(ids);
+    const opened = this.openMessage();
+    const known: MailSummary[] = opened === null ? this.rows() : [...this.rows(), opened];
+    const accounts = known.filter((mail) => wanted.has(mail.id)).map((mail) => mail.account_id);
+    return [...new Set(accounts)];
+  }
+
+  /**
+   * Open the Move menu for some messages.
+   *
+   * @param ids - Message ids.
+   * @param menu - Popup menu.
+   * @param event - Click (positions the menu).
+   */
+  protected openMoveMenu(ids: readonly string[], menu: Menu, event: Event): void {
+    this.moveIds.set(ids);
+    menu.toggle(event);
+  }
+
+  /**
+   * Move messages to a folder on the server, then leave the open message if it moved.
+   *
+   * @param ids - Message ids.
+   * @param target - Folder.
+   */
+  protected async moveTo(ids: readonly string[], target: MoveTarget): Promise<void> {
+    const moved = await this.mail.moveMessages(ids, target.name);
+    this.clearSelection();
+    const summary = `${String(moved)} of ${String(ids.length)} moved to ${target.label}`;
+    if (moved < ids.length) {
+      this.notify.warn(summary);
+    } else {
+      this.notify.info(`${String(moved)} moved to ${target.label}`);
+    }
+    const open = this.selectedId();
+    if (open !== null && ids.includes(open)) {
+      this.backToList();
+    }
+  }
+
+  /**
+   * Start dragging a row: the selection when the row is in it, else the row alone.
+   *
+   * @param row - Dragged message.
+   * @param event - Drag start.
+   */
+  protected onRowDragStart(row: MailSummary, event: DragEvent): void {
+    this.longPress.cancel();
+    const selection = this.selected();
+    this.dragIds = selection.has(row.id) ? [...selection] : [row.id];
+    if (event.dataTransfer) {
+      event.dataTransfer.setData(MAIL_DRAG_TYPE, JSON.stringify(this.dragIds));
+      event.dataTransfer.effectAllowed = 'move';
+    }
+  }
+
+  /** Drag over (dropped or cancelled). */
+  protected onRowDragEnd(): void {
+    this.dragIds = [];
+    this.dropKey.set(null);
+  }
+
+  /**
+   * Accept dragged mail over a folder of its account.
+   *
+   * @param folder - Folder under the pointer.
+   * @param key - Folder row key.
+   * @param event - Drag over (default prevented to allow the drop).
+   */
+  protected onFolderDragOver(folder: MailFolder, key: string, event: DragEvent): void {
+    const accounts = this.accountsOf(this.dragIds);
+    if (accounts.length !== 1 || accounts[0] !== folder.account_id) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    this.dropKey.set(key);
+  }
+
+  /**
+   * Clear the drop highlight when the pointer leaves a folder.
+   *
+   * @param key - Folder row key.
+   */
+  protected onFolderDragLeave(key: string): void {
+    if (this.dropKey() === key) {
+      this.dropKey.set(null);
+    }
+  }
+
+  /**
+   * Move the dragged mail into the folder row it was dropped on (merged: each mail's own).
+   *
+   * @param row - Folder row.
+   * @param event - Drop.
+   */
+  protected onRowDrop(row: FolderRow, event: DragEvent): void {
+    event.preventDefault();
+    const ids = this.dragIds;
+    this.onRowDragEnd();
+    if (ids.length > 0 && row.folder !== null) {
+      void this.moveTo(ids, { name: row.folder.name, label: folderLabel(row.folder) });
+    }
+  }
+
+  /**
+   * Accept dragged mail over a folder row: its account's mail, or for a merged folder,
+   * mail of accounts that all have it.
+   *
+   * @param row - Folder row.
+   * @param shared - Row of the merged section.
+   * @param event - Drag over.
+   */
+  protected onRowDragOver(row: FolderRow, shared: boolean, event: DragEvent): void {
+    if (row.folder === null) {
+      return;
+    }
+    if (!shared) {
+      this.onFolderDragOver(row.folder, row.key, event);
+      return;
+    }
+    const owners = new Set(this.sharedByName().get(row.folder.name)?.accountIds ?? []);
+    const accounts = this.accountsOf(this.dragIds);
+    if (accounts.length === 0 || !accounts.every((accountId) => owners.has(accountId))) {
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'move';
+    }
+    this.dropKey.set(row.key);
+  }
+
+  /**
+   * Whether a folder row's mail is listed.
+   *
+   * @param row - Folder row.
+   * @param shared - Row of the merged section.
+   * @returns True when open.
+   */
+  protected isRowOpen(row: FolderRow, shared: boolean): boolean {
+    if (row.folder === null || this.mode() !== 'mail') {
+      return false;
+    }
+    return shared ? this.sharedFolder()?.name === row.folder.name : this.isOpenFolder(row.folder);
+  }
+
+  /**
+   * Open a folder row: one account's folder, or the merged folder of every account.
+   *
+   * @param row - Folder row.
+   * @param shared - Row of the merged section.
+   */
+  protected openRow(row: FolderRow, shared: boolean): void {
+    if (row.folder === null) {
+      return;
+    }
+    const merged = shared ? this.sharedByName().get(row.folder.name) : undefined;
+    if (merged === undefined) {
+      this.openFolder(row.folder);
+      return;
+    }
+    this.openFolder(row.folder);
+    this.folder.set(null);
+    this.sharedFolder.set(merged);
+  }
+
+  /**
+   * Tooltip of a folder row.
+   *
+   * @param row - Folder row.
+   * @param shared - Row of the merged section.
+   * @returns Path and mail count (and accounts for merged folders).
+   */
+  protected rowTooltip(row: FolderRow, shared: boolean): string {
+    if (row.folder === null) {
+      return row.label;
+    }
+    const base = `${folderLabel(row.folder)} · ${String(row.folder.total)} mails`;
+    const accounts = this.sharedByName().get(row.folder.name)?.accountIds.length ?? 0;
+    return shared ? `${base} in ${String(accounts)} accounts` : base;
+  }
+
+  /**
+   * Address of an account.
+   *
+   * @param accountId - Account id.
+   * @returns Email, empty when unknown.
+   */
+  protected accountEmail(accountId: string): string {
+    return this.accountList().find((account) => account.id === accountId)?.email ?? '';
+  }
+
+  /**
+   * Whether the list shows only this account.
+   *
+   * @param accountId - Account id.
+   * @returns True when it is the one account filtered on.
+   */
+  protected isOnlyAccount(accountId: string): boolean {
+    const ids = this.accountIds();
+    return ids.length === 1 && ids[0] === accountId;
+  }
+
+  /**
+   * Show only one account's mail; clicking the shown account again shows all of them.
+   *
+   * @param accountId - Account id.
+   */
+  protected toggleAccount(accountId: string): void {
+    this.accountIds.set(this.isOnlyAccount(accountId) ? [] : [accountId]);
+    if (this.folder()?.account_id !== accountId) {
+      this.folder.set(null);
+      this.sharedFolder.set(null);
+      this.sharedFolder.set(null);
+    }
+    this.limit.set(PAGE_SIZE);
   }
 
   /**
@@ -704,6 +1232,8 @@ export class MailPage {
     this.mode.set('mail');
     this.view.set('all');
     this.senderFilter.set(email);
+    this.folder.set(null);
+    this.sharedFolder.set(null);
     this.closeMessage();
   }
 

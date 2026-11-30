@@ -11,10 +11,10 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
-from controllers.mail.imap_client import ServerLogin
+from controllers.mail.imap_client import ServerFolder, ServerLogin
 from controllers.mail.parser import ParsedMail, thread_root_of
-from controllers.mail.transport import AccountLink, FetchCursor
-from db import Contact, MailAccount, MailMessage, MailSender, get_db
+from controllers.mail.transport import FOLDER_MAILBOX, AccountLink, FetchCursor
+from db import Contact, MailAccount, MailFolder, MailMessage, MailSender, get_db
 
 DEFAULT_FLAG = "normal"
 MUTED_FLAG = "muted"
@@ -28,7 +28,6 @@ MailView = Literal[
     "others",
     "unread",
     "flagged",
-    "needs_reply",
     "blocked",
     "all",
 ]
@@ -403,41 +402,149 @@ def link_contact(session: Session, email: str) -> str:
 # MARK: messages
 
 
-def last_uid(session: Session, account_id: str, mailbox: str) -> int:
+def _in_mailbox(
+    account_id: str, mailbox: str, folder: str | None
+) -> list[ColumnElement[bool]]:
     """
-    Highest stored UID of a mailbox
+    Conditions selecting the stored mail of a mailbox (and one server folder)
+
+    Args:
+        account_id (str): account id
+        mailbox (str): inbox, sent or folder
+        folder (str | None): server folder, None = any
+    Returns:
+        list[ColumnElement[bool]]: conditions
+    """
+    conditions = [MailMessage.account_id == account_id, MailMessage.mailbox == mailbox]
+    if folder is not None:
+        conditions.append(MailMessage.folder == folder)
+    return conditions
+
+
+def last_uid(
+    session: Session, account_id: str, mailbox: str, folder: str | None = None
+) -> int:
+    """
+    Highest stored UID of a mailbox (or of one of its server folders)
 
     Args:
         session (Session): session
         account_id (str): account id
-        mailbox (str): inbox or sent
+        mailbox (str): inbox, sent or folder
+        folder (str | None): server folder, None = any
     Returns:
         int: UID, 0 when the mailbox is empty
     """
     query = select(func.max(MailMessage.uid)).where(
-        MailMessage.account_id == account_id, MailMessage.mailbox == mailbox
+        *_in_mailbox(account_id, mailbox, folder)
     )
     return int(session.scalar(query) or 0)
 
 
-def fetch_cursor(session: Session, account_id: str, mailbox: str) -> FetchCursor:
+def fetch_cursor(
+    session: Session, account_id: str, mailbox: str, folder: str | None = None
+) -> FetchCursor:
     """
     Describe what is stored for a mailbox (last UID, last date, known remote ids)
 
     Args:
         session (Session): session
         account_id (str): account id
-        mailbox (str): inbox or sent
+        mailbox (str): inbox, sent or folder
+        folder (str | None): server folder, None = any
     Returns:
         FetchCursor: cursor
     """
-    in_folder = (MailMessage.account_id == account_id, MailMessage.mailbox == mailbox)
+    in_folder = _in_mailbox(account_id, mailbox, folder)
     last_date = session.scalar(select(func.max(MailMessage.date)).where(*in_folder))
     remote_ids = select(MailMessage.remote_id).where(
         *in_folder, MailMessage.remote_id.isnot(None)
     )
     known = {remote_id for remote_id in session.scalars(remote_ids) if remote_id}
-    return FetchCursor(last_uid(session, account_id, mailbox), last_date, known)
+    return FetchCursor(last_uid(session, account_id, mailbox, folder), last_date, known)
+
+
+def replace_folders(
+    session: Session, account_id: str, folders: Sequence[ServerFolder]
+) -> None:
+    """
+    Store the server folders of an account (gone ones removed, their mail kept)
+
+    Args:
+        session (Session): session
+        account_id (str): account id
+        folders (Sequence[ServerFolder]): folders with their separator, in server order
+    """
+    existing = {
+        folder.name: folder
+        for folder in session.scalars(
+            select(MailFolder).where(MailFolder.account_id == account_id)
+        )
+    }
+    listed = {folder.name for folder in folders}
+    for name, gone in existing.items():
+        if name not in listed:
+            session.delete(gone)
+    for position, folder in enumerate(folders):
+        known = existing.get(folder.name)
+        if known is None:
+            known = MailFolder(account_id=account_id, name=folder.name)
+            session.add(known)
+        known.position = position
+        known.delimiter = folder.delimiter
+
+
+def folder_names(session: Session, account_id: str) -> set[str]:
+    """
+    Names of the stored server folders of an account
+
+    Args:
+        session (Session): session
+        account_id (str): account id
+    Returns:
+        set[str]: folder names
+    """
+    return set(
+        session.scalars(
+            select(MailFolder.name).where(MailFolder.account_id == account_id)
+        )
+    )
+
+
+def list_folders(session: Session, account_ids: Sequence[str]) -> list[JsonDict]:
+    """
+    List the server folders with their unread and total stored mail
+
+    Args:
+        session (Session): session
+        account_ids (Sequence[str]): only these accounts, empty for all
+    Returns:
+        list[JsonDict]: account_id, name, path (hierarchy levels), unread, total
+    """
+    unread = func.sum(case((MailMessage.is_read.is_(False), 1), else_=0))
+    stats = select(
+        MailMessage.account_id, MailMessage.folder, func.count(MailMessage.id), unread
+    ).where(MailMessage.mailbox == FOLDER_MAILBOX, not_trashed())
+    folders = select(MailFolder).order_by(MailFolder.account_id, MailFolder.position)
+    if account_ids:
+        stats = stats.where(MailMessage.account_id.in_(account_ids))
+        folders = folders.where(MailFolder.account_id.in_(account_ids))
+    counts = {
+        (account_id, name): (int(total), int(unread_count or 0))
+        for account_id, name, total, unread_count in session.execute(
+            stats.group_by(MailMessage.account_id, MailMessage.folder)
+        )
+    }
+    return [
+        {
+            "account_id": folder.account_id,
+            "name": folder.name,
+            "path": ServerFolder(folder.name, folder.delimiter).path(),
+            "total": counts.get((folder.account_id, folder.name), (0, 0))[0],
+            "unread": counts.get((folder.account_id, folder.name), (0, 0))[1],
+        }
+        for folder in session.scalars(folders)
+    ]
 
 
 def save_messages(
@@ -501,6 +608,8 @@ def _message_row(account_id: str, mail: ParsedMail, force_read: bool) -> MailMes
         category=mail.category,
         is_read=mail.is_read or force_read,
         is_flagged=mail.is_flagged,
+        headers=json.dumps(mail.headers) if mail.headers else None,
+        attachment_bytes=mail.attachment_bytes,
     )
 
 
@@ -549,6 +658,22 @@ def view_filter(view: str, priority: ColumnElement[str]) -> ColumnElement[bool]:
     return not_trashed() & _view_condition(view, priority)
 
 
+def folder_filter(folder: str) -> ColumnElement[bool]:
+    """
+    Condition selecting the mail fetched from one server folder (never trashed ones)
+
+    Args:
+        folder (str): server folder name
+    Returns:
+        ColumnElement[bool]: condition
+    """
+    return (
+        not_trashed()
+        & (MailMessage.mailbox == FOLDER_MAILBOX)
+        & (MailMessage.folder == folder)
+    )
+
+
 def _view_condition(view: str, priority: ColumnElement[str]) -> ColumnElement[bool]:
     """
     Condition of a mailbox view, Trash aside
@@ -570,7 +695,6 @@ def _view_condition(view: str, priority: ColumnElement[str]) -> ColumnElement[bo
         "others": priority == "low",
         "unread": visible & MailMessage.is_read.is_(False),
         "flagged": MailMessage.is_flagged.is_(True),
-        "needs_reply": visible & MailMessage.needs_reply.is_(True),
         "blocked": priority == "hidden",
     }
     received = MailMessage.mailbox == "inbox"
@@ -668,6 +792,8 @@ class MessageQuery:
     contact_id: str | None = None
     filters: MessageFilters = field(default_factory=MessageFilters)
     pinned_first: bool = True
+    # Server folder (mailbox "folder"): replaces the view when set.
+    folder: str | None = None
 
 
 def account_filter(account_ids: Sequence[str]) -> ColumnElement[bool]:
@@ -738,7 +864,11 @@ def list_messages(session: Session, query: MessageQuery) -> list[JsonDict]:
             contact_column(),
         )
         .outerjoin(MailSender, MailSender.email == MailMessage.sender_email)
-        .where(view_filter(query.view, priority))
+        .where(
+            folder_filter(query.folder)
+            if query.folder is not None
+            else view_filter(query.view, priority)
+        )
         .order_by(*_list_order(query.pinned_first))
         .limit(min(query.limit, MAX_PAGE))
         .offset(query.offset)
@@ -961,7 +1091,7 @@ def _optional_str(value: object) -> str | None:
 
 def view_counts(session: Session, account_ids: Sequence[str]) -> dict[str, int]:
     """
-    Count unread messages per view (flagged, needs_reply, blocked, pinned count all)
+    Count unread messages per view (flagged, blocked, pinned count all)
 
     Args:
         session (Session): session
@@ -977,7 +1107,7 @@ def view_counts(session: Session, account_ids: Sequence[str]) -> dict[str, int]:
             .outerjoin(MailSender, MailSender.email == MailMessage.sender_email)
             .where(view_filter(view, priority))
         )
-        if view not in ("flagged", "needs_reply", "blocked", "pinned"):
+        if view not in ("flagged", "blocked", "pinned"):
             statement = statement.where(MailMessage.is_read.is_(False))
         if account_ids:
             statement = statement.where(account_filter(account_ids))

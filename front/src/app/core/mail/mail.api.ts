@@ -8,9 +8,14 @@ import type {
   MailDetail,
   MailDraft,
   MailDraftInput,
+  MailFolder,
   MailOutboxItem,
   MailOutgoing,
   MailProvider,
+  MailRule,
+  MailRuleActivity,
+  MailRuleInput,
+  MailRuleTestHit,
   MailSender,
   MailStateChange,
   MailSummary,
@@ -40,6 +45,8 @@ export interface MailListQuery {
   readonly filters?: Readonly<Record<string, string | boolean | null>>;
   /** List pinned mail before the others (backend default: true). */
   readonly pinnedFirst?: boolean;
+  /** Only mail of this server folder (replaces the view). */
+  readonly folder?: string | null;
 }
 
 /**
@@ -181,6 +188,7 @@ export class MailApi {
         contact_id: query.contactId ?? null,
         ...query.filters,
         pinned_first: query.pinnedFirst ?? null,
+        folder: query.folder ?? null,
         limit: query.limit,
       },
     });
@@ -195,6 +203,19 @@ export class MailApi {
   counts(accountIds: readonly string[]): Promise<Partial<Record<MailView, number>>> {
     return this.api.get(backendUrl('/mail/counts'), {
       params: { account_ids: idsParam(accountIds) },
+    });
+  }
+
+  /**
+   * Server folders found at the last sync, with their unread and total mail.
+   *
+   * @param accountIds - Only these accounts, empty for all.
+   * @returns Folders, per account in server order.
+   */
+  folders(accountIds: readonly string[]): Promise<MailFolder[]> {
+    return this.api.get<MailFolder[]>(backendUrl('/mail/folders'), {
+      params: { account_ids: idsParam(accountIds) },
+      silent: true,
     });
   }
 
@@ -245,6 +266,164 @@ export class MailApi {
     });
     this.sync.invalidate('mail', 'mail-trash');
     return result.changed;
+  }
+
+  /**
+   * Move messages into a server folder of their account.
+   *
+   * @param ids - Message ids.
+   * @param folder - Folder name, `INBOX` for the inbox.
+   * @returns Messages moved.
+   */
+  async moveMessages(ids: readonly string[], folder: string): Promise<number> {
+    const result = await this.api.post<{ moved: number }>(backendUrl('/mail/messages/move'), {
+      ids,
+      folder,
+    });
+    this.sync.invalidate('mail');
+    return result.moved;
+  }
+
+  /**
+   * Folder rules in run order.
+   *
+   * @returns Rules.
+   */
+  rules(): Promise<MailRule[]> {
+    return this.api.get<MailRule[]>(backendUrl('/mail/rules'), { silent: true });
+  }
+
+  /**
+   * Create or overwrite a folder rule.
+   *
+   * @param rule - Rule fields.
+   * @param id - Rule to overwrite, null for a new one.
+   * @returns Saved rule.
+   */
+  async saveRule(rule: MailRuleInput, id: string | null): Promise<MailRule> {
+    const saved =
+      id === null
+        ? await this.api.post<MailRule>(backendUrl('/mail/rules'), rule)
+        : await this.api.put<MailRule>(backendUrl(`/mail/rules/${encodeURIComponent(id)}`), rule);
+    this.sync.invalidate('mail-rules');
+    return saved;
+  }
+
+  /**
+   * Recent received mail a rule would catch (nothing is done).
+   *
+   * @param rule - Rule fields, saved or not.
+   * @returns Caught mail with its target folder.
+   */
+  testRule(rule: MailRuleInput): Promise<MailRuleTestHit[]> {
+    return this.api.post<MailRuleTestHit[]>(backendUrl('/mail/rules/test'), rule);
+  }
+
+  /**
+   * What the folder rules did, newest first.
+   *
+   * @param ruleId - Only this rule's activity, null for every rule.
+   * @returns Rule activity.
+   */
+  ruleActivity(ruleId: string | null = null): Promise<MailRuleActivity[]> {
+    return this.api.get<MailRuleActivity[]>(backendUrl('/mail/rules/activity'), {
+      params: { rule_id: ruleId },
+      silent: true,
+    });
+  }
+
+  /**
+   * Undo what a rule did to a mail.
+   *
+   * @param id - Activity entry id.
+   * @returns Problems met (sent replies cannot come back), empty when fully undone.
+   */
+  async undoRuleActivity(id: string): Promise<string[]> {
+    const result = await this.api.post<{ problems: string[] }>(
+      backendUrl(`/mail/rules/activity/${encodeURIComponent(id)}/undo`),
+    );
+    this.sync.invalidate('mail', 'mail-rules');
+    return result.problems;
+  }
+
+  /**
+   * Remove a folder rule.
+   *
+   * @param id - Rule id.
+   */
+  async deleteRule(id: string): Promise<void> {
+    await this.api.delete(backendUrl(`/mail/rules/${encodeURIComponent(id)}`));
+    this.sync.invalidate('mail-rules');
+  }
+
+  /**
+   * Set the run order of the folder rules.
+   *
+   * @param ids - Rule ids, first runs first.
+   */
+  async reorderRules(ids: readonly string[]): Promise<void> {
+    await this.api.put(backendUrl('/mail/rules-order'), { ids });
+    this.sync.invalidate('mail-rules');
+  }
+
+  /**
+   * Queue the received mail already stored for folder routing (runs in the background).
+   *
+   * @param accountIds - Only these accounts, empty for all.
+   * @returns Messages queued.
+   */
+  async applyRules(accountIds: readonly string[]): Promise<number> {
+    const result = await this.api.post<{ queued: number }>(backendUrl('/mail/rules/apply'), {
+      account_ids: accountIds,
+    });
+    return result.queued;
+  }
+
+  /**
+   * Create a server folder (top level or below a parent).
+   *
+   * @param accountId - Account id.
+   * @param parent - Parent folder name, null for top level.
+   * @param name - New folder's own name.
+   * @returns Full name.
+   */
+  async createFolder(accountId: string, parent: string | null, name: string): Promise<string> {
+    const result = await this.api.post<{ name: string }>(backendUrl('/mail/folders/create'), {
+      account_id: accountId,
+      parent,
+      name,
+    });
+    this.sync.invalidate('mail');
+    return result.name;
+  }
+
+  /**
+   * Rename the last level of a server folder (subfolders, mail and rules follow).
+   *
+   * @param accountId - Account id.
+   * @param name - Current full name.
+   * @param newName - New last level.
+   * @returns New full name.
+   */
+  async renameFolder(accountId: string, name: string, newName: string): Promise<string> {
+    const result = await this.api.post<{ name: string }>(backendUrl('/mail/folders/rename'), {
+      account_id: accountId,
+      name,
+      new_name: newName,
+    });
+    this.sync.invalidate('mail');
+    return result.name;
+  }
+
+  /**
+   * Delete a server folder with its subfolders and mail (on the server too).
+   *
+   * @param accountId - Account id.
+   * @param name - Folder name.
+   */
+  async deleteFolder(accountId: string, name: string): Promise<void> {
+    await this.api.post(backendUrl('/mail/folders/delete'), { account_id: accountId, name });
+    this.sync.invalidate('mail');
   }
 
   /**

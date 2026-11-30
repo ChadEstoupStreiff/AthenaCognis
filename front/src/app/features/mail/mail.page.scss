@@ -112,8 +112,17 @@
 .list-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+
+  // Rename / delete of the open folder, right after its title.
+  .title-actions {
+    display: flex;
+    flex: none;
+  }
+
+  .list-actions {
+    margin-left: auto;
+  }
 
   h2 {
     margin: 0;
@@ -313,46 +322,115 @@
   border-radius: 2px;
 }
 
-.account-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.account-option .account-bar {
-  height: 18px;
-}
-
 .account-email {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.account-legend {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8rem;
-  color: var(--p-text-muted-color);
+// Sidebar = separate panels at full height; the whole sidebar scrolls when too tall.
+.side {
+  // Room for the panel shadows, which the scroll box would clip.
+  padding: 2px;
+  overflow-y: auto;
+}
 
-  li {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+.side-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+nav.side-panel {
+  gap: 2px;
+  padding: 8px;
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+
+  .view {
+    flex: 1;
+    min-width: 0;
+  }
+
+  // Drop target while mail is dragged over the folder.
+  .view.drop-target {
+    background: color-mix(in srgb, var(--p-primary-color) 22%, transparent);
+    box-shadow: inset 0 0 0 1px var(--p-primary-color);
+  }
+
+  // Category the server only implies: not a folder, nothing to open.
+  .view.category {
+    cursor: default;
+
+    &:hover {
+      background: none;
+    }
+  }
+}
+
+.rename {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+
+  input {
+    flex: 1;
     min-width: 0;
   }
 }
 
-.legend-swatch {
+.twisty {
+  display: inline-flex;
   flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ac-muted);
+  cursor: pointer;
+
+  i {
+    font-size: 10px;
+  }
+}
+
+span.twisty {
+  cursor: default;
+}
+
+.folders .folder-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accounts {
+  font-size: 0.85rem;
+
+  // Beats `.view span:first-of-type { flex: 1 }`: the bar keeps its size, the email grows.
+  .view .legend-swatch {
+    flex: none;
+    width: 4px;
+    height: 18px;
+    border-radius: 2px;
+  }
+
+  .view .account-email {
+    flex: 1;
+    min-width: 0;
+  }
 }
 
 .avatar {
@@ -617,4 +695,77 @@
   .senders {
     grid-column: auto;
   }
+}
+
+// "Handled by rule X" line of the reader, with its Undo.
+.rule-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: calc(13px * var(--ac-font-scale));
+
+  i {
+    color: var(--p-primary-color);
+  }
+
+  span {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+// Add-folder form at the top of the Folders panel.
+.new-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 8px;
+  border-bottom: 1px solid var(--ac-panel-border);
+  margin-bottom: 4px;
+}
+
+.new-folder-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.view.add-folder {
+  color: var(--p-primary-color);
+
+  i {
+    color: inherit;
+  }
+}
+
+// Section titles of the Folders panel: merged folders, then each account.
+.folder-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 4px 2px;
+  color: var(--ac-muted);
+  font-size: calc(11px * var(--ac-font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+
+  span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-transform: none;
+  }
+}
+
+.section-bar {
+  flex: none;
+  width: 4px;
+  height: 14px;
+  border-radius: 2px;
+}
+
+.merged-note {
+  flex: none;
+  font-size: calc(12px * var(--ac-font-scale));
 }

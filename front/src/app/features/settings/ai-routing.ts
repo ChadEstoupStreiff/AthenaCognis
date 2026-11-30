@@ -47,6 +47,13 @@ export const AI_TASKS: readonly AiTask[] = [
     fallbackKey: 'mail',
   },
   {
+    key: 'mail_routing',
+    label: 'Folder routing',
+    hint: 'AI folder rules: which folder each new mail belongs to; uses Mail assistant until set',
+    kind: 'text',
+    fallbackKey: 'mail',
+  },
+  {
     key: 'summarization',
     label: 'Summaries',
     hint: 'Summary and keywords of every file',

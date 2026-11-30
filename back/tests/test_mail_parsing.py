@@ -15,6 +15,7 @@ from controllers.mail.imap_client import (
     FetchPart,
     ServerLogin,
     parse_fetch,
+    pick_extra_folders,
     pick_sent_folder,
 )
 from controllers.mail.parser import (
@@ -409,3 +410,26 @@ def test_unknown_cid_is_left_as_is() -> None:
     parsed_mail = parse_message(mail.as_bytes(), 1, "INBOX")
     assert parsed_mail.body_html is not None
     assert 'src="cid:other@x.org"' in parsed_mail.body_html
+
+
+def test_pick_extra_folders_skips_inbox_sent_and_virtual_folders() -> None:
+    """
+    Offer user folders only: no inbox, Sent, unselectable or Gmail virtual folders
+
+    Returns:
+        None
+    """
+    listing = [
+        b'(\\HasNoChildren) "/" "INBOX"',
+        b'(\\HasChildren \\Noselect) "/" "[Gmail]"',
+        b'(\\All \\HasNoChildren) "/" "[Gmail]/All Mail"',
+        b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Sent Mail"',
+        b'(\\Flagged \\HasNoChildren) "/" "[Gmail]/Starred"',
+        b'(\\HasNoChildren \\Trash) "/" "[Gmail]/Trash"',
+        b'(\\HasNoChildren) "/" "Projects/ACME"',
+    ]
+    folders = pick_extra_folders(listing)
+    assert [folder.name for folder in folders] == ["[Gmail]/Trash", "Projects/ACME"]
+    assert folders[1].path() == ["Projects", "ACME"]
+    dotted = pick_extra_folders([b'(\\HasNoChildren) "." INBOX.Work.Q4'])
+    assert dotted[0].path() == ["INBOX", "Work", "Q4"]

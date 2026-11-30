@@ -1,5 +1,7 @@
 # Global instructions
 
+- Never commit or push by yourself.
+
 ## Graphify
 
 If `graphify-out/graph.json` exists: query graph first for codebase navigation, structure, dependencies. No grep, no full-file reads for discovery. Graph missing or stale → suggest `/graphify` rebuild. Cite nodes/edges from graph when explaining code relationships.

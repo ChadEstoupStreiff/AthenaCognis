@@ -28,6 +28,11 @@ HTML_BREAK = re.compile(r"<\s*(br|/p|/div|/tr|/h\d|/li)[^>]*>", re.IGNORECASE)
 HTML_TAG = re.compile(r"<[^>]+>")
 BLANK_LINES = re.compile(r"\n\s*\n\s*\n+")
 MESSAGE_ID = re.compile(r"<[^<>\s]+>")
+# Headers stored for folder rules: transport traces and signatures are left out.
+SKIPPED_HEADERS = ("received", "dkim-signature", "authentication-results", "x-received")
+SKIPPED_HEADER_PREFIXES = ("arc-", "x-ms-exchange-", "x-google-", "x-gm-")
+MAX_HEADER_VALUE_CHARS = 500
+MAX_KEPT_HEADER_CHARS = 8_000
 SPACES = re.compile(r"[ \t ]+")
 
 
@@ -54,6 +59,9 @@ class ParsedMail:
     is_flagged: bool = False
     remote_id: str | None = None
     mailbox: str = "inbox"
+    # Lowercase header name → value (trimmed, for folder rules).
+    headers: dict[str, str] = field(default_factory=dict)
+    attachment_bytes: int = 0
 
 
 def thread_root_of(message_id: str | None, thread_refs: str | None) -> str | None:
@@ -276,6 +284,44 @@ def attachment_parts(message: EmailMessage) -> list[EmailMessage]:
     ]
 
 
+def attachments_size(message: EmailMessage) -> int:
+    """
+    Total decoded size of the attachments of a message
+
+    Args:
+        message (EmailMessage): parsed message
+    Returns:
+        int: bytes
+    """
+    total = 0
+    for part in attachment_parts(message):
+        payload = part.get_payload(decode=True)
+        total += len(payload) if isinstance(payload, bytes) else 0
+    return total
+
+
+def kept_headers(headers: dict[str, str]) -> dict[str, str]:
+    """
+    Headers kept for folder rules: transport traces dropped, values and total size capped
+
+    Args:
+        headers (dict[str, str]): lowercase name → value
+    Returns:
+        dict[str, str]: kept headers
+    """
+    kept: dict[str, str] = {}
+    budget = MAX_KEPT_HEADER_CHARS
+    for name, value in headers.items():
+        if name in SKIPPED_HEADERS or name.startswith(SKIPPED_HEADER_PREFIXES):
+            continue
+        text = value.strip()[:MAX_HEADER_VALUE_CHARS]
+        budget -= len(name) + len(text)
+        if budget < 0:
+            break
+        kept[name] = text
+    return kept
+
+
 def attachment_names(message: EmailMessage) -> list[str]:
     """
     List the attachment file names of a message
@@ -381,6 +427,8 @@ def parse_message(raw: bytes, uid: int, folder: str) -> ParsedMail:
         body_html=markup,
         category=classify_category(sender_email, headers),
         attachments=attachment_names(message),
+        headers=kept_headers(headers),
+        attachment_bytes=attachments_size(message),
     )
 
 

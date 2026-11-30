@@ -259,6 +259,20 @@ def test_fetch_numbers_new_items_oldest_first(monkeypatch: pytest.MonkeyPatch) -
     assert "datetime_received__gte" in inbox.filters[0]
 
 
+def test_fetch_skips_calendar_items(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Skip meetings and other non-mail items of a folder (they have no read flag)
+
+    Returns:
+        None
+    """
+    meeting = SimpleNamespace(id="m", subject="Standup")
+    inbox = FakeInbox([item("b"), meeting, item("a")])
+    use_inbox(monkeypatch, inbox)
+    batch = ews_client.EwsTransport(LINK).fetch("inbox", FetchCursor(0, None), 50)
+    assert [(mail.remote_id, mail.uid) for mail in batch.mails] == [("a", 1), ("b", 2)]
+
+
 def test_set_read_saves_item_and_keeps_flags_local(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

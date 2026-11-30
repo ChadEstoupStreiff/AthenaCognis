@@ -57,3 +57,18 @@ def fresh_queues() -> None:
         manager.queue = queue.Queue()
         manager.in_progress_file = None
         pending.extend(manager.__subclasses__())
+
+
+@pytest.fixture(autouse=True)
+def no_background_routing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Keep folder rules from starting their background thread (tests route inline)
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    from controllers.mail import rules
+
+    monkeypatch.setattr(rules, "queue_routing", lambda message_ids: None)

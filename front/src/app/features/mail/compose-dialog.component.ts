@@ -32,6 +32,7 @@ import { NotifyService } from '../../core/notify/notify.service';
 import { formatBytes } from '../../shared/pipes/bytes.pipe';
 import { MailAddressInputComponent } from './address-input.component';
 import { mentionsAttachment } from './attachment-check';
+import { defaultAccount, readLastAccount, saveLastAccount } from './last-account';
 import {
   attachmentIds,
   type ComposeForm,
@@ -47,6 +48,8 @@ import {
   isHtmlSignature,
   mailTime,
   quoteBody,
+  joinRecipients,
+  replyRecipients,
   replySubject,
   splitAddresses,
 } from './mail-model';
@@ -58,6 +61,11 @@ import { scheduleLabel, sendLaterPresets } from './send-later';
 const AUTOSAVE_DELAY_MS = 3_000;
 /** Largest message most mail servers accept, 25 MB (also the server's per-file limit). */
 const MAX_ATTACHMENT_BYTES = 26_214_400;
+/**
+ * Dialog style, set once: PrimeNG does not re-apply a changed style while open, so the
+ * account color bar is an element of the header (positioned against this relative box).
+ */
+const DIALOG_STYLE = { width: 'min(760px, 96vw)', position: 'relative' };
 const SIGNATURE_FORBIDDEN_TAGS = ['form', 'input', 'button', 'iframe', 'object', 'embed', 'style'];
 
 /**
@@ -105,9 +113,12 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
       [visible]="visible() && !minimized()"
       (visibleChange)="onVisibleChange($event)"
       [maximizable]="true"
-      [style]="{ width: 'min(760px, 96vw)' }"
+      [style]="dialogStyle"
     >
       <ng-template #header>
+        @if (accountColor(); as color) {
+          <span class="account-bar" [style.background]="color" aria-hidden="true"></span>
+        }
         <span class="header">
           <span class="p-dialog-title">{{ title() }}</span>
           <p-button
@@ -328,6 +339,15 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
     }
   `,
   styles: `
+    .account-bar {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      height: 4px;
+      border-radius: var(--p-dialog-border-radius, 12px) var(--p-dialog-border-radius, 12px) 0 0;
+      transition: background 150ms ease;
+    }
     .header {
       display: flex;
       flex: 1;
@@ -548,6 +568,12 @@ export class MailComposeDialogComponent {
   protected instruction = '';
   protected readonly drafting = signal(false);
   protected readonly sending = signal(false);
+  protected readonly dialogStyle = DIALOG_STYLE;
+  /** Color of the sending account (top bar of the dialog), null when unknown. */
+  protected readonly accountColor = computed(() => {
+    const accountId = this.form().accountId;
+    return this.accounts().find((account) => account.id === accountId)?.color ?? null;
+  });
   /** When the Send menu was last opened: its presets are computed from that time. */
   protected readonly menuOpenedAt = signal(new Date());
   /** Send-later menu: presets, then a custom date and time. */
@@ -815,6 +841,7 @@ export class MailComposeDialogComponent {
         draft_id: this.draftId(),
         send_at: sendAt?.toISOString() ?? null,
       });
+      saveLastAccount(form.accountId);
       this.notify.success(
         sendAt === null ? 'Queued in Outbox' : `Scheduled for ${scheduleLabel(sendAt)}`,
       );
@@ -947,19 +974,25 @@ export class MailComposeDialogComponent {
   private freshForm(): ComposeForm {
     const original = this.replyTo();
     const forwarded = this.forwardOf();
-    const accountId = original?.account_id ?? forwarded?.account_id ?? this.accounts()[0]?.id ?? '';
+    const accountId =
+      original?.account_id ??
+      forwarded?.account_id ??
+      defaultAccount(this.accounts(), readLastAccount());
     const empty = { bcc: '', body: '', bodyHtml: '', attachments: [] };
     if (forwarded !== null) {
       return { accountId, to: '', cc: '', subject: forwardSubject(forwarded.subject), ...empty };
     }
-    return original === null
-      ? { accountId, to: this.recipient() ?? '', cc: '', subject: '', ...empty }
-      : {
-          accountId,
-          to: original.sender_email,
-          cc: '',
-          subject: replySubject(original.subject),
-          ...empty,
-        };
+    if (original === null) {
+      return { accountId, to: this.recipient() ?? '', cc: '', subject: '', ...empty };
+    }
+    const ownEmails = this.accounts().map((account) => account.email);
+    const { to, cc } = replyRecipients(original, ownEmails);
+    return {
+      accountId,
+      to: joinRecipients(to),
+      cc: joinRecipients(cc),
+      subject: replySubject(original.subject),
+      ...empty,
+    };
   }
 }

@@ -1,89 +1,42 @@
 @if (hasAccounts()) {
   <div class="mail" [style.--mail-side-width.px]="sideWidth()">
-    <aside class="side ac-panel">
-      <p-button
-        label="Compose"
-        icon="pi pi-pencil"
-        [fluid]="true"
-        (onClick)="compose.set({ replyTo: null, to: null })"
-      />
-      @if (accountList().length > 1) {
-        <p-multiselect
-          [options]="accountList()"
-          optionLabel="email"
-          optionValue="id"
-          [ngModel]="accountIds()"
-          (ngModelChange)="accountIds.set($event ?? [])"
-          placeholder="All accounts"
-          [showToggleAll]="true"
-          [filter]="false"
+    <aside class="side">
+      <div class="side-panel ac-panel">
+        <p-button
+          label="Compose"
+          icon="pi pi-pencil"
           [fluid]="true"
-          size="small"
-          appendTo="body"
-          ariaLabel="Accounts"
-        >
-          <ng-template #item let-account>
-            <span class="account-option">
-              <span
-                class="account-bar"
-                [style.background]="account.color"
-                aria-hidden="true"
-              ></span>
-              <span class="account-email">{{ account.email }}</span>
-            </span>
-          </ng-template>
-        </p-multiselect>
-        <ul class="account-legend" aria-label="Account colors">
-          @for (account of legendAccounts(); track account.id) {
-            <li>
-              <span
-                class="legend-swatch"
-                [style.background]="account.color"
-                aria-hidden="true"
-              ></span>
-              <span class="account-email">{{ account.email }}</span>
-            </li>
-          }
-        </ul>
-      }
-      <nav class="views" aria-label="Mailbox views">
-        @for (meta of views; track meta.view) {
-          <button
-            type="button"
-            class="view"
-            [class.active]="mode() === 'mail' && view() === meta.view && !senderFilter()"
-            [pTooltip]="meta.hint"
-            tooltipPosition="right"
-            (click)="openView(meta.view)"
-          >
-            <i [class]="meta.icon"></i>
-            <span>{{ meta.label }}</span>
-            @if (unreadCounts()[meta.view]; as count) {
-              <span class="count">{{ count }}</span>
+          (onClick)="compose.set({ replyTo: null, to: null })"
+        />
+        @if (accountList().length > 1) {
+          <nav class="views accounts" aria-label="Accounts">
+            @for (account of accountList(); track account.id) {
+              <button
+                type="button"
+                class="view"
+                [class.active]="isOnlyAccount(account.id)"
+                [attr.aria-pressed]="isOnlyAccount(account.id)"
+                [pTooltip]="
+                  isOnlyAccount(account.id) ? 'Click again for all accounts' : 'Only this account'
+                "
+                tooltipPosition="right"
+                (click)="toggleAccount(account.id)"
+              >
+                <span
+                  class="legend-swatch"
+                  [style.background]="account.color"
+                  aria-hidden="true"
+                ></span>
+                <span class="account-email">{{ account.email }}</span>
+              </button>
             }
-          </button>
+          </nav>
         }
-        <button
-          type="button"
-          class="view"
-          [class.active]="mode() === 'senders'"
-          (click)="mode.set('senders')"
-        >
-          <i class="pi pi-users"></i><span>Senders</span>
-        </button>
-        <button
-          type="button"
-          class="view"
-          [class.active]="mode() === 'drafts'"
-          pTooltip="Saved, not sent yet"
-          tooltipPosition="right"
-          (click)="mode.set('drafts')"
-        >
-          <i class="pi pi-file-edit"></i><span>Drafts</span>
-          @if (drafts.count(); as count) {
-            <span class="count">{{ count }}</span>
-          }
-        </button>
+      </div>
+      <nav class="views side-panel ac-panel" aria-label="Mailbox views">
+        @for (meta of views; track meta.view) {
+          <ng-container *ngTemplateOutlet="viewButton; context: { $implicit: meta }" />
+        }
         <button
           type="button"
           class="view"
@@ -111,6 +64,212 @@
           }
         </button>
       </nav>
+      <nav class="views side-panel ac-panel" aria-label="Senders and drafts">
+        <ng-container *ngTemplateOutlet="viewButton; context: { $implicit: blockedView }" />
+        <button
+          type="button"
+          class="view"
+          [class.active]="mode() === 'senders'"
+          (click)="mode.set('senders')"
+        >
+          <i class="pi pi-users"></i><span>Senders</span>
+        </button>
+        <button
+          type="button"
+          class="view"
+          [class.active]="mode() === 'drafts'"
+          pTooltip="Saved, not sent yet"
+          tooltipPosition="right"
+          (click)="mode.set('drafts')"
+        >
+          <i class="pi pi-file-edit"></i><span>Drafts</span>
+          @if (drafts.count(); as count) {
+            <span class="count">{{ count }}</span>
+          }
+        </button>
+        <button
+          type="button"
+          class="view"
+          [class.active]="mode() === 'rules'"
+          pTooltip="Move incoming mail into folders automatically"
+          tooltipPosition="right"
+          (click)="mode.set('rules')"
+        >
+          <i class="pi pi-sitemap"></i><span>Folder rules</span>
+        </button>
+      </nav>
+      <nav class="views folders side-panel ac-panel" aria-label="Folders">
+        @if (newFolder(); as draft) {
+          <form class="new-folder" (ngSubmit)="createFolder()">
+            @if (accountList().length > 1) {
+              <p-multiselect
+                [options]="accountList()"
+                optionLabel="email"
+                optionValue="id"
+                [ngModel]="draft.accountIds"
+                (ngModelChange)="
+                  newFolder.set({ accountIds: $event ?? [], parent: null, name: draft.name })
+                "
+                name="accounts"
+                placeholder="Accounts"
+                [showToggleAll]="true"
+                [filter]="false"
+                appendTo="body"
+                size="small"
+                [fluid]="true"
+                ariaLabel="Create in accounts"
+              />
+            }
+            <p-select
+              [options]="parentOptions()"
+              optionLabel="label"
+              optionValue="name"
+              [ngModel]="draft.parent"
+              (ngModelChange)="
+                newFolder.set({ accountIds: draft.accountIds, parent: $event, name: draft.name })
+              "
+              name="parent"
+              placeholder="Top level"
+              [showClear]="true"
+              [filter]="true"
+              appendTo="body"
+              size="small"
+              [fluid]="true"
+              ariaLabel="Inside folder (only folders every picked account has)"
+            />
+            <input
+              pInputText
+              pSize="small"
+              name="folderName"
+              placeholder="Folder name"
+              [ngModel]="draft.name"
+              (ngModelChange)="
+                newFolder.set({ accountIds: draft.accountIds, parent: draft.parent, name: $event })
+              "
+              (keydown.escape)="newFolder.set(null); $event.stopPropagation()"
+              aria-label="Folder name"
+            />
+            <span class="new-folder-actions">
+              <p-button
+                type="submit"
+                [label]="
+                  draft.accountIds.length > 1 ? 'Create in ' + draft.accountIds.length : 'Create'
+                "
+                icon="pi pi-check"
+                size="small"
+                [disabled]="draft.name.trim() === '' || draft.accountIds.length === 0"
+              />
+              <p-button
+                label="Cancel"
+                size="small"
+                severity="secondary"
+                [text]="true"
+                (onClick)="newFolder.set(null)"
+              />
+            </span>
+          </form>
+        } @else {
+          <button type="button" class="view add-folder" (click)="startNewFolder()">
+            <i class="pi pi-plus"></i><span>Add folder</span>
+          </button>
+        }
+        @if (sharedTree().length > 0) {
+          <div class="folder-section" title="Folders with the same name in several accounts">
+            <i class="pi pi-clone" aria-hidden="true"></i><span>All accounts</span>
+          </div>
+          @for (row of sharedTree(); track row.key) {
+            <ng-container
+              *ngTemplateOutlet="folderRow; context: { $implicit: row, shared: true }"
+            />
+          }
+        }
+        @for (section of folderSections(); track section.accountId) {
+          @if (mixedFolders()) {
+            <div class="folder-section">
+              <span
+                class="section-bar"
+                [style.background]="colorOf(section.accountId)"
+                aria-hidden="true"
+              ></span>
+              <span>{{ accountEmail(section.accountId) }}</span>
+            </div>
+          }
+          @for (row of section.rows; track row.key) {
+            <ng-container
+              *ngTemplateOutlet="folderRow; context: { $implicit: row, shared: false }"
+            />
+          }
+        }
+      </nav>
+      <ng-template #folderRow let-row let-shared="shared">
+        <div class="folder-row" [style.padding-left.px]="row.depth * folderIndent">
+          @if (row.hasChildren) {
+            <button
+              type="button"
+              class="twisty"
+              [attr.aria-expanded]="!collapsedFolders().has(row.key)"
+              [attr.aria-label]="
+                (collapsedFolders().has(row.key) ? 'Expand ' : 'Collapse ') + row.label
+              "
+              (click)="toggleFolderGroup(row.key)"
+            >
+              <i
+                [class]="
+                  collapsedFolders().has(row.key) ? 'pi pi-chevron-right' : 'pi pi-chevron-down'
+                "
+              ></i>
+            </button>
+          } @else {
+            <span class="twisty" aria-hidden="true"></span>
+          }
+          @if (row.folder) {
+            <button
+              type="button"
+              class="view"
+              [class.active]="isRowOpen(row, shared)"
+              [class.drop-target]="dropKey() === row.key"
+              [pTooltip]="rowTooltip(row, shared)"
+              tooltipPosition="right"
+              (click)="openRow(row, shared)"
+              (dragover)="onRowDragOver(row, shared, $event)"
+              (dragleave)="onFolderDragLeave(row.key)"
+              (drop)="onRowDrop(row, $event)"
+            >
+              <i
+                [class]="shared ? 'pi pi-clone' : 'pi pi-folder'"
+                [style.color]="!shared && mixedFolders() ? colorOf(row.accountId) : null"
+              ></i>
+              <span class="folder-name">{{ row.label }}</span>
+              @if (row.folder.unread) {
+                <span class="count">{{ row.folder.unread }}</span>
+              }
+            </button>
+          } @else {
+            <span class="view category">
+              <i class="pi pi-folder-open"></i>
+              <span class="folder-name">{{ row.label }}</span>
+            </span>
+          }
+        </div>
+      </ng-template>
+      <ng-template #viewButton let-meta>
+        <button
+          type="button"
+          class="view"
+          [class.active]="
+            mode() === 'mail' && view() === meta.view && !senderFilter() && folder() === null
+          "
+          [pTooltip]="meta.hint"
+          tooltipPosition="right"
+          (click)="openView(meta.view)"
+        >
+          <i [class]="meta.icon"></i>
+          <span>{{ meta.label }}</span>
+          @if (unreadOf(meta.view); as count) {
+            <span class="count">{{ count }}</span>
+          }
+        </button>
+      </ng-template>
     </aside>
     <ac-resize-handle
       class="splitter"
@@ -150,6 +309,15 @@
         </p>
         <ac-mail-outbox [accounts]="accountList()" />
       </section>
+    } @else if (mode() === 'rules') {
+      <section class="senders ac-panel">
+        <h2>Folder rules</h2>
+        <p class="ac-muted">
+          Each new mail in the inbox is checked against the enabled rules, top to bottom; the first
+          match moves it to its folder on the server.
+        </p>
+        <ac-mail-rules [accounts]="accountList()" />
+      </section>
     } @else if (mode() === 'trash') {
       <section class="senders ac-panel">
         <h2>Trash</h2>
@@ -187,6 +355,15 @@
                   />
                 }
                 <p-button
+                  icon="pi pi-folder-open"
+                  [text]="true"
+                  size="small"
+                  severity="secondary"
+                  pTooltip="Move to folder"
+                  ariaLabel="Move to folder"
+                  (onClick)="openMoveMenu(selectedIds(), moveMenu, $event)"
+                />
+                <p-button
                   icon="pi pi-times"
                   [text]="true"
                   size="small"
@@ -197,7 +374,63 @@
                 />
               </div>
             } @else {
-              <h2>{{ senderFilter() ?? currentView().label }}</h2>
+              @if (folder(); as open) {
+                @if (renamingFolder()) {
+                  <span class="rename">
+                    <input
+                      pInputText
+                      pSize="small"
+                      [ngModel]="renameText()"
+                      (ngModelChange)="renameText.set($event)"
+                      (keydown.enter)="confirmRename(open)"
+                      (keydown.escape)="renamingFolder.set(false); $event.stopPropagation()"
+                      aria-label="New folder name"
+                    />
+                    <p-button
+                      icon="pi pi-check"
+                      [text]="true"
+                      size="small"
+                      ariaLabel="Save name"
+                      (onClick)="confirmRename(open)"
+                    />
+                    <p-button
+                      icon="pi pi-times"
+                      [text]="true"
+                      size="small"
+                      severity="secondary"
+                      ariaLabel="Cancel rename"
+                      (onClick)="renamingFolder.set(false)"
+                    />
+                  </span>
+                } @else {
+                  <h2>{{ openFolderLabel() }}</h2>
+                  <span class="title-actions">
+                    <p-button
+                      icon="pi pi-pencil"
+                      [text]="true"
+                      size="small"
+                      severity="secondary"
+                      pTooltip="Rename folder"
+                      ariaLabel="Rename folder"
+                      (onClick)="startRename(open)"
+                    />
+                    <p-button
+                      icon="pi pi-trash"
+                      [text]="true"
+                      size="small"
+                      severity="danger"
+                      pTooltip="Delete folder"
+                      ariaLabel="Delete folder"
+                      (onClick)="confirmDeleteFolder(open)"
+                    />
+                  </span>
+                }
+              } @else if (sharedFolder(); as merged) {
+                <h2>{{ folderLabel(merged) }}</h2>
+                <span class="ac-muted merged-note">all accounts</span>
+              } @else {
+                <h2>{{ senderFilter() ?? currentView().label }}</h2>
+              }
               <div class="list-actions">
                 <p-button
                   icon="pi pi-refresh"
@@ -226,14 +459,16 @@
                   ariaLabel="Generate Mail Previews"
                   (onClick)="previewList()"
                 />
-                <p-button
-                  icon="pi pi-check-square"
-                  [text]="true"
-                  size="small"
-                  pTooltip="Mark all read"
-                  ariaLabel="Mark all read"
-                  (onClick)="markAllRead()"
-                />
+                @if (folder() === null) {
+                  <p-button
+                    icon="pi pi-check-square"
+                    [text]="true"
+                    size="small"
+                    pTooltip="Mark all read"
+                    ariaLabel="Mark all read"
+                    (onClick)="markAllRead()"
+                  />
+                }
               </div>
             }
           </div>
@@ -315,6 +550,9 @@
                 (click)="onRowClick($index, $event)"
                 (keydown.enter)="onRowClick($index, $event)"
                 (keydown.space)="onRowSpace($index, $event)"
+                draggable="true"
+                (dragstart)="onRowDragStart(row, $event)"
+                (dragend)="onRowDragEnd()"
               >
                 <span
                   class="account-bar"
@@ -399,7 +637,7 @@
             }
           } @empty {
             <li class="ac-muted empty">
-              {{ list.isLoading() ? 'Loading…' : 'Nothing here. ' + currentView().hint + '.' }}
+              {{ list.isLoading() ? 'Loading…' : emptyHint() }}
             </li>
           }
           @if (rows().length >= limit()) {
@@ -490,6 +728,15 @@
                 [pTooltip]="mail.is_flagged ? 'Unflag' : 'Flag'"
                 [ariaLabel]="mail.is_flagged ? 'Unflag' : 'Flag'"
                 (onClick)="setState(mail, { is_flagged: !mail.is_flagged })"
+              />
+              <p-button
+                icon="pi pi-folder-open"
+                size="small"
+                severity="secondary"
+                [text]="true"
+                pTooltip="Move to folder"
+                ariaLabel="Move to folder"
+                (onClick)="openMoveMenu([mail.id], moveMenu, $event)"
               />
               <p-button
                 icon="pi pi-eye-slash"
@@ -648,6 +895,24 @@
             </div>
           }
 
+          @if (mail.rule_activity; as activity) {
+            @if (activity.undone_at === null) {
+              <div class="rule-note ac-panel">
+                <i class="pi pi-sitemap" aria-hidden="true"></i>
+                <span
+                  >Handled by rule <strong>{{ activity.rule_name || 'Rule' }}</strong
+                  >: {{ ruleSummary(activity) }}</span
+                >
+                <p-button
+                  label="Undo"
+                  icon="pi pi-undo"
+                  size="small"
+                  [text]="true"
+                  (onClick)="undoRule(activity)"
+                />
+              </div>
+            }
+          }
           @if (hasHtml()) {
             @if (!allowImages()) {
               <div class="body-toggles">
@@ -709,3 +974,5 @@
     (visibleChange)="$event || attachmentPreview.set(null)"
   />
 }
+
+<p-menu #moveMenu [model]="moveItems()" [popup]="true" appendTo="body" />
