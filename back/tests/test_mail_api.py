@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, create_engine, select, text
+from sqlalchemy import Engine, create_engine, event, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -1494,3 +1495,32 @@ def test_opening_old_mail_embeds_its_inline_images(
     )
     body = client.get(f"/mail/messages/{message_id}").json()["body_html"]
     assert "data:image/gif;base64,R0lGODlh" in body
+
+
+def test_large_sync_batch_is_inserted_in_chunks(factory: SessionFactory) -> None:
+    """
+    Split a batch of heavy messages into several INSERTs (regression: one INSERT
+    of 200 HTML mails exceeded MariaDB max_allowed_packet and broke every sync)
+
+    Args:
+        factory (SessionFactory): database fixture
+    """
+    heavy_body = "x" * (store.MAX_INSERT_BYTES // 3)
+    mails = [
+        replace(parsed(uid, "a@x.org"), body_html=heavy_body) for uid in range(1, 6)
+    ]
+    inserts: list[str] = []
+
+    def record(conn: object, cursor: object, statement: str, *args: object) -> None:
+        if statement.startswith("INSERT INTO mail_message "):
+            inserts.append(statement)
+
+    engine = factory().get_bind()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        seed(mails)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert len(inserts) == 3
+    with store.session_scope() as session:
+        assert session.query(MailMessage).count() == len(mails)

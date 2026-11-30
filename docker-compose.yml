@@ -2,6 +2,7 @@ services:
   back_db:
     image: mariadb:10.6
     container_name: back_db
+    command: --max-allowed-packet=128M
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${DATABASE_PASSWORD}
