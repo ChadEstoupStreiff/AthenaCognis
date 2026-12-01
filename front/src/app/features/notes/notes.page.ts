@@ -69,6 +69,7 @@ import { filterNotes, groupNotesByDay, splitPinned } from './note-list';
 import { fileMarkdown } from './note-references';
 import { NoteRelations } from './note-relations';
 import { NoteScrollSync } from './note-scroll-sync';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 /** Editor layouts. */
 type NotesLayout = 'split' | 'edit' | 'preview';
@@ -142,6 +143,7 @@ function messageOf(error: unknown): string | undefined {
 @Component({
   selector: 'ac-notes-page',
   imports: [
+    SearchHistoryDirective,
     NgTemplateOutlet,
     FormsModule,
     ButtonModule,

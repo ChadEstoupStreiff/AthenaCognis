@@ -36,6 +36,7 @@ import { formatLocalDate } from '@domain/time';
 import { BrainIconComponent } from '../../shared/ui/brain-icon.component';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { type SearchMode, SearchStore } from './search.store';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 const MIN_YEAR = 1900;
 
@@ -43,6 +44,7 @@ const MIN_YEAR = 1900;
 @Component({
   selector: 'ac-research-search',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     RouterLink,
     ButtonModule,

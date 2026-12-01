@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { SelectModule } from 'primeng/select';
@@ -92,6 +93,7 @@ export class MapPanelComponent {
   protected readonly store = inject(ResearchStore);
   protected readonly peek = inject(PeekService);
   protected readonly relations = inject(MapRelations);
+  private readonly confirm = inject(ConfirmationService);
 
   protected readonly modes: { value: MapMode; label: string }[] = [
     { value: 'citations', label: 'Citations' },
@@ -262,5 +264,25 @@ export class MapPanelComponent {
     }
     const work = externals.find((item) => item.openalexId === id);
     return work === undefined ? null : { kind: 'external', work, connections };
+  }
+
+  /** Confirm then start the AI relation search (token-heavy). */
+  protected confirmFind(): void {
+    if (this.relations.running()) {
+      return;
+    }
+    const sources = this.aiSources();
+    const papers = this.store.papers();
+    const minForce = this.minForce();
+    this.confirm.confirm({
+      header: 'Find AI relations',
+      message: `Compare ${String(sources.length)} paper(s) with ${String(papers.length - 1)} other(s) using the AI? This uses a lot of tokens.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptButtonProps: { label: 'Find relations', severity: 'warn' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => {
+        this.relations.find(sources, papers, minForce);
+      },
+    });
   }
 }

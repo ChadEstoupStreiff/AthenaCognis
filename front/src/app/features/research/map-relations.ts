@@ -1,8 +1,11 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import type { Paper } from '@domain/sota';
 import { FileDetailsApi } from '../../core/files/file-details.api';
 import { JobsStore } from '../../core/jobs/jobs.store';
 import { SotaStorage } from '../../core/sota/sota-storage';
+
+/** Job kind of the AI relation search. */
+export const AI_LINKS_KIND = 'sota-ai-links';
 
 /** AI relation search between library papers (background job). */
 @Injectable({ providedIn: 'root' })
@@ -14,16 +17,27 @@ export class MapRelations {
   /** Bumped when relations change (reloads the map). */
   readonly version = signal(0);
 
+  /** Whether a relation search runs in this tab. */
+  readonly running = computed(() =>
+    this.jobs
+      .operations()
+      .some((operation) => operation.kind === AI_LINKS_KIND && operation.status === 'running'),
+  );
+
   /**
    * Ask the AI for relations between sources and the other papers, keep strong ones.
+   * Ignored while a search already runs.
    *
    * @param sources - Papers to analyze.
    * @param papers - Candidate related papers.
    * @param minForce - Minimum strength kept (0–3).
    */
   find(sources: readonly Paper[], papers: readonly Paper[], minForce: number): void {
+    if (this.running()) {
+      return;
+    }
     this.jobs.track(
-      'sota-ai-links',
+      AI_LINKS_KIND,
       `AI relations of ${String(sources.length)} paper(s)`,
       async (progress) => {
         const linked = new Set(

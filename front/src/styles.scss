@@ -457,4 +457,59 @@
   .p-autocomplete-list-container {
     max-height: min(420px, 60vh) !important;
   }
+
+  /* Recent searches under a search bar (acSearchHistory). */
+  .ac-search-history {
+    position: fixed;
+    z-index: 3000;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    max-height: min(360px, 50vh);
+    overflow-y: auto;
+    background: var(--ac-panel-background);
+    border: 1px solid var(--ac-panel-border);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      color: var(--p-text-color);
+
+      &.active {
+        background: color-mix(in srgb, var(--p-primary-color) 10%, transparent);
+      }
+    }
+
+    .pi-history {
+      color: var(--ac-muted);
+    }
+
+    .label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .remove {
+      border: 0;
+      background: none;
+      padding: 2px;
+      font-size: 0.75rem;
+      color: var(--ac-muted);
+      cursor: pointer;
+      visibility: hidden;
+    }
+
+    li.active .remove {
+      visibility: visible;
+    }
+  }
 }

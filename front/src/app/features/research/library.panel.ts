@@ -31,11 +31,13 @@ import { RelationChipsComponent } from '../../shared/ui/relation-chips.component
 import { PeekService } from '../../core/files/peek.service';
 import { paperDetails, STATUS_ICONS } from './paper-labels';
 import { ResearchStore } from './research.store';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 /** Library tab: progress, filters, bulk actions and paper rows. */
 @Component({
   selector: 'ac-research-library',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     ButtonModule,
     CheckboxModule,

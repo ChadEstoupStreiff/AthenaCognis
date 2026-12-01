@@ -8,13 +8,13 @@
       severity="secondary"
       [outlined]="true"
       [loading]="models.loading()"
-      pTooltip="Ask each provider (and Ollama) which models your keys can use. AI routing lists them until the page is reloaded."
+      pTooltip="Ask each provider (and Ollama) again which models your keys can use. Lists load by themselves when a key changes."
       (onClick)="models.reload()"
     />
   </div>
   <p class="ac-muted intro">
-    Keys are stored in the backend database. “Check” calls the provider from this browser. “Reload
-    models” asks the providers through the backend, then AI routing lists their models.
+    Keys are stored in the backend database. “Check” calls the provider from this browser. AI
+    routing offers a provider only once its key is set, with the models the provider reports.
   </p>
   @if (models.error(); as error) {
     <p-tag severity="danger" [value]="'Model reload failed: ' + error" />
@@ -67,7 +67,7 @@
           @if (live.error === null) {
             <p-tag severity="info" [value]="modelCount(live) + ' models'" icon="pi pi-list" />
           } @else if (text(item.key) !== '') {
-            <p-tag severity="warn" [value]="live.error + ' · built-in list'" />
+            <p-tag severity="warn" [value]="live.error" />
           }
         }
       </div>

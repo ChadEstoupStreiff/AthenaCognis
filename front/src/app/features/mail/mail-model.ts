@@ -27,23 +27,23 @@ export const BLOCKED_VIEW: ViewMeta = {
 
 /** Every mailbox view, in sidebar order. */
 export const VIEW_META: readonly ViewMeta[] = [
-  PRIORITY_VIEW,
-  { view: 'pinned', label: 'Pinned', icon: 'pi pi-thumbtack', hint: 'Mail you pinned' },
-  { view: 'inbox', label: 'People', icon: 'pi pi-inbox', hint: 'Mail written by people' },
-  { view: 'unread', label: 'Unread', icon: 'pi pi-circle-fill', hint: 'Everything unread' },
-  { view: 'flagged', label: 'Flagged', icon: 'pi pi-flag', hint: 'Flagged on the server' },
-  {
-    view: 'others',
-    label: 'Low priority',
-    icon: 'pi pi-megaphone',
-    hint: 'Newsletters, notifications, muted senders',
-  },
   {
     view: 'all',
     label: 'All mail',
     icon: 'pi pi-envelope',
     hint: 'Everything received but blocked',
   },
+  { view: 'pinned', label: 'Pinned', icon: 'pi pi-thumbtack', hint: 'Mail you pinned' },
+  PRIORITY_VIEW,
+  { view: 'inbox', label: 'People', icon: 'pi pi-inbox', hint: 'Mail written by people' },
+  {
+    view: 'others',
+    label: 'Low priority',
+    icon: 'pi pi-megaphone',
+    hint: 'Newsletters, notifications, muted senders',
+  },
+  { view: 'unread', label: 'Unread', icon: 'pi pi-circle-fill', hint: 'Everything unread' },
+  { view: 'flagged', label: 'Flagged', icon: 'pi pi-flag', hint: 'Flagged on the server' },
   { view: 'sent', label: 'Sent', icon: 'pi pi-send', hint: 'Mail you sent' },
   BLOCKED_VIEW,
 ];

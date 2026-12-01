@@ -10,6 +10,7 @@
           name="text"
           class="search-input"
           placeholder="Search files, notes, OCR, summaries…"
+          acSearchHistory="files"
           [ngModel]="state.text"
           (ngModelChange)="patch({ text: $event })"
           aria-label="Search text"

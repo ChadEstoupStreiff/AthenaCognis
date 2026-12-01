@@ -2,6 +2,7 @@ import {
   AI_TASKS,
   type AiTask,
   modelCount,
+  keySettingOf,
   modelsFor,
   parseRemoteCatalog,
   parseTokenLimit,
@@ -31,36 +32,56 @@ describe('AI routing', () => {
   });
 
   it('offers local engines for vision tasks', () => {
-    expect(providersFor(task('ocr'))[0]).toEqual({ value: 'paddle', label: 'Local PaddleOCR' });
-    expect(providersFor(task('chat')).map((provider) => provider.value)).toContain('Claude');
-    expect(providersFor(task('chat')).map((provider) => provider.value)).toContain('DeepSeek');
-    expect(providersFor(task('blip')).map((provider) => provider.value)).not.toContain('DeepSeek');
-    expect(providersFor(task('chat')).map((provider) => provider.value)).toContain('Groq');
-    expect(providersFor(task('ocr')).map((provider) => provider.value)).not.toContain('Groq');
+    const allKeys = new Set(['anthropic_api_key', 'deepseek_api_key', 'groq_api_key']);
+    const values = (key: string): string[] =>
+      providersFor(task(key), allKeys).map((provider) => provider.value);
+    expect(providersFor(task('ocr'), new Set())[0]).toEqual({
+      value: 'paddle',
+      label: 'Local PaddleOCR',
+    });
+    expect(values('chat')).toContain('Claude');
+    expect(values('chat')).toContain('DeepSeek');
+    expect(values('blip')).not.toContain('DeepSeek');
+    expect(values('chat')).toContain('Groq');
+    expect(values('ocr')).not.toContain('Groq');
+  });
+
+  it('hides cloud providers without an API key', () => {
+    const values = (key: string, keys: string[]): string[] =>
+      providersFor(task(key), new Set(keys)).map((provider) => provider.value);
+    expect(values('chat', [])).toEqual(['llama']);
+    expect(values('ocr', [])).toEqual(['paddle', 'llama']);
+    expect(values('transcription', [])).toEqual(['local', 'qwen_asr']);
+    expect(values('chat', ['mistral_api_key'])).toEqual(['llama', 'Mistral']);
+    expect(values('transcription', ['groq_api_key'])).toEqual(['local', 'qwen_asr', 'groq']);
+    expect(keySettingOf('ChatGPT')).toBe('openai_api_key');
+    expect(keySettingOf('openai')).toBe('openai_api_key');
+    expect(keySettingOf('llama')).toBeUndefined();
   });
 
   it('lists models per provider', () => {
     expect(modelsFor(task('chat'), 'llama', ['llama3.2:1b'])).toEqual(['llama3.2:1b']);
     expect(modelsFor(task('blip'), 'llama', ['llama3.2:1b', 'llava:7b'])).toEqual(['llava:7b']);
     expect(modelsFor(task('ocr'), 'paddle', [])).toEqual([]);
-    expect(modelsFor(task('transcription'), 'groq', [])).toContain('whisper-large-v3-turbo');
+    expect(modelsFor(task('transcription'), 'local', [])).toContain('large-v3');
     expect(modelsFor(task('transcription'), 'qwen_asr', [])).toEqual([
       'Qwen/Qwen3-ASR-0.6B',
       'Qwen/Qwen3-ASR-1.7B',
     ]);
   });
 
-  it('prefers live lists and falls back to built-in ones', () => {
+  it('lists cloud models from live lists only, no built-in prelist', () => {
     const remote = parseRemoteCatalog({
       Claude: { text: ['claude-new'], vision: ['claude-new'], transcription: [], error: null },
-      Mistral: { text: [], vision: [], transcription: [], error: 'No API key' },
+      Mistral: { text: [], vision: [], transcription: [], error: 'Key rejected' },
       groq: { text: [], vision: [], transcription: ['whisper-x'], error: null },
-      ChatGPT: { text: [], vision: [], transcription: [], error: null },
     });
     expect(modelsFor(task('chat'), 'Claude', [], remote)).toEqual(['claude-new']);
-    expect(modelsFor(task('chat'), 'Mistral', [], remote)).toContain('mistral-small-latest');
-    expect(modelsFor(task('chat'), 'ChatGPT', [], remote)).toContain('gpt-4o');
+    expect(modelsFor(task('chat'), 'Mistral', [], remote)).toEqual([]);
+    expect(modelsFor(task('chat'), 'ChatGPT', [], remote)).toEqual([]);
+    expect(modelsFor(task('chat'), 'Gemini', [])).toEqual([]);
     expect(modelsFor(task('transcription'), 'groq', [], remote)).toEqual(['whisper-x']);
+    expect(modelsFor(task('transcription'), 'openai', [])).toEqual([]);
     expect(modelsFor(task('chat'), 'llama', ['llama3.2:1b'], remote)).toEqual(['llama3.2:1b']);
   });
 

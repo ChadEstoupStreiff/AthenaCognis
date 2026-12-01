@@ -120,8 +120,9 @@
           [label]="'Find relations for ' + aiSources().length + ' paper(s)'"
           icon="pi pi-sparkles"
           size="small"
-          [disabled]="store.papers().length < 2"
-          (onClick)="relations.find(aiSources(), store.papers(), minForce())"
+          [disabled]="store.papers().length < 2 || relations.running()"
+          [loading]="relations.running()"
+          (onClick)="confirmFind()"
         />
       </div>
       <p class="ac-muted hint">

@@ -16,6 +16,9 @@ import { SettingsStore } from '../../../core/settings/settings.store';
 import {
   AI_TASKS,
   type AiTask,
+  allProvidersFor,
+  API_KEYS,
+  keySettingOf,
   modelsFor,
   parseTokenLimit,
   type ProviderOption,
@@ -45,6 +48,10 @@ interface RoutingRow {
   readonly providers: ProviderOption[];
   readonly models: string[];
   readonly isCustom: boolean;
+  /** Models come from a live list (cloud or custom provider): any name can be typed. */
+  readonly isRemote: boolean;
+  /** Shown in the model picker while it has no model. */
+  readonly modelHint: string;
   /** Settings prefix the routing is read from (the fallback task while this one is unset). */
   readonly source: string;
   /** Request size cap in tokens, `null` = no cap. */
@@ -64,11 +71,11 @@ const TOKEN_LIMIT_STEP = 1000;
     <section class="group" id="ai">
       <h2>AI routing</h2>
       <p class="ac-muted intro">
-        Pick the engine of each task. Cloud providers need an API key (Providers below). Ollama
-        models must be installed first. Model lists are built in until you press “Reload models”
-        under Providers. Custom providers list theirs automatically; you can also type a model name.
-        Max tokens refuses any request of the task larger than that size (prompt and context, images
-        estimated), to avoid big unattended bills; empty = no limit.
+        Pick the engine of each task. Cloud providers appear once their API key is set (Providers
+        below); their models are asked live to the provider and kept for the session (“Reload
+        models” refreshes them). Ollama models must be installed first. You can also type a model
+        name. Max tokens refuses any request of the task larger than that size (prompt and context,
+        images estimated), to avoid big unattended bills; empty = no limit.
       </p>
       <div class="matrix">
         @for (row of rows(); track row.task.key) {
@@ -86,13 +93,14 @@ const TOKEN_LIMIT_STEP = 1000;
               appendTo="body"
               [ariaLabel]="row.task.label + ' provider'"
             />
-            @if (row.models.length > 0 || row.isCustom) {
+            @if (row.models.length > 0 || row.isRemote) {
               <p-select
                 [options]="row.models"
                 [ngModel]="row.model"
                 (ngModelChange)="setModel(row, $event)"
                 [filter]="row.models.length > 8"
-                [editable]="row.provider === 'llama' || row.isCustom"
+                [editable]="row.provider === 'llama' || row.isRemote"
+                [placeholder]="row.modelHint"
                 appendTo="body"
                 [ariaLabel]="row.task.label + ' model'"
               />
@@ -157,15 +165,31 @@ export class AiSectionComponent extends SettingsSection {
     (this.ollama.value() ?? []).map((model) => model.name),
   );
 
-  /** One row per task, recomputed only when settings or installed models change. */
+  /** Stored API keys per key setting (empty ones left out). */
+  private readonly apiKeys = computed(() => {
+    const values = this.settings.values();
+    return API_KEYS.map((item) => [item.key, values[item.key]] as const).filter(
+      (entry): entry is readonly [string, string] =>
+        typeof entry[1] === 'string' && entry[1].trim() !== '',
+    );
+  });
+  private readonly configuredKeys = computed(
+    () => new Set(this.apiKeys().map(([setting]) => setting)),
+  );
+
+  /** One row per task, recomputed only when settings or model lists change. */
   protected readonly rows = computed<readonly RoutingRow[]>(() => {
     const custom = parseCustomProviders(this.settings.values()[CUSTOM_PROVIDERS_KEY]);
     return AI_TASKS.map((task) => this.rowOf(task, this.installed(), custom));
   });
 
-  /** Load the model lists of custom providers, which have no built-in list. */
+  /** Load the live model lists: once per set of API keys, and for new custom providers. */
   constructor() {
     super();
+    effect(() => {
+      const keys = JSON.stringify(this.apiKeys());
+      untracked(() => void this.models.ensureLoaded(keys));
+    });
     effect(() => {
       const custom = parseCustomProviders(this.settings.values()[CUSTOM_PROVIDERS_KEY]);
       untracked(() => void this.models.ensureListed(custom.map((provider) => provider.id)));
@@ -173,21 +197,24 @@ export class AiSectionComponent extends SettingsSection {
   }
 
   /**
-   * Change provider and pick its first model (a custom provider's list is loaded first).
+   * Change provider and pick its first model (waits for the provider's live list).
    *
    * @param task - Task.
    * @param provider - Provider.
    */
   protected async setProvider(task: AiTask, provider: string): Promise<void> {
     this.save(`${task.key}_type`, provider, true);
-    if (isCustomProvider(provider)) {
-      await this.models.ensureListed([provider]);
+    const isRemote = isCustomProvider(provider) || keySettingOf(provider) !== undefined;
+    if (isRemote) {
+      await (isCustomProvider(provider)
+        ? this.models.ensureListed([provider])
+        : this.models.settled());
       if (this.text(`${task.key}_type`) !== provider) {
         return;
       }
     }
     const first = modelsFor(task, provider, this.installed(), this.models.catalog())[0];
-    if (first !== undefined || isCustomProvider(provider)) {
+    if (first !== undefined || isRemote) {
       this.save(`${task.key}_model`, first ?? '', true);
     }
   }
@@ -242,13 +269,58 @@ export class AiSectionComponent extends SettingsSection {
     const model = this.text(`${source}_model`);
     const list = modelsFor(task, provider, installed, this.models.catalog());
     const isCustom = isCustomProvider(provider);
-    const isUnlisted = model !== '' && !list.includes(model) && (list.length > 0 || isCustom);
+    const isRemote = isCustom || keySettingOf(provider) !== undefined;
+    const isUnlisted = model !== '' && !list.includes(model) && (list.length > 0 || isRemote);
     const models = isUnlisted ? [model, ...list] : [...list];
-    const providers = [...providersFor(task, custom)];
-    if (isCustom && !providers.some((option) => option.value === provider)) {
-      providers.push({ value: provider, label: 'Removed provider' });
-    }
+    const providers = this.providerOptions(task, provider, custom);
+    const modelHint = this.modelHint(provider);
     const maxTokens = parseTokenLimit(this.writer.value(`${source}${TOKEN_LIMIT_SUFFIX}`));
-    return { task, provider, model, providers, models, isCustom, source, maxTokens };
+    return {
+      task,
+      provider,
+      model,
+      providers,
+      models,
+      isCustom,
+      isRemote,
+      modelHint,
+      source,
+      maxTokens,
+    };
+  }
+
+  /**
+   * Providers offered for a task; the current one stays listed (flagged) when no longer usable.
+   *
+   * @param task - Task.
+   * @param provider - Current provider.
+   * @param custom - User-defined providers.
+   * @returns Options.
+   */
+  private providerOptions(
+    task: AiTask,
+    provider: string,
+    custom: readonly CustomProvider[],
+  ): ProviderOption[] {
+    const options = [...providersFor(task, this.configuredKeys(), custom)];
+    if (provider === '' || options.some((option) => option.value === provider)) {
+      return options;
+    }
+    const known = allProvidersFor(task, custom).find((option) => option.value === provider);
+    const label = known === undefined ? 'Removed provider' : `${known.label} (no API key)`;
+    return [...options, { value: provider, label }];
+  }
+
+  /**
+   * Status shown in an empty model picker.
+   *
+   * @param provider - Provider.
+   * @returns Loading state or why the provider's list is unknown.
+   */
+  private modelHint(provider: string): string {
+    if (this.models.loading()) {
+      return 'Loading models…';
+    }
+    return this.models.catalog()[provider]?.error ?? 'Type a model name';
   }
 }

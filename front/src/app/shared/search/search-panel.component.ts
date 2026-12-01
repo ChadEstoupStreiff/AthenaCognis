@@ -37,6 +37,7 @@ type ListKey = 'categories' | 'projects' | 'tags';
 
 /** Sidebar column, or a full-width bar with collapsible filters. */
 export type SearchPanelLayout = 'stack' | 'wide';
+import { SearchHistoryDirective } from './search-history.directive';
 
 /**
  * Number of active filters (each picked value counts, plus a non-default date range).
@@ -54,6 +55,7 @@ export function activeFilterCount(state: SearchFormState): number {
 @Component({
   selector: 'ac-search-panel',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     ButtonModule,
     CheckboxModule,

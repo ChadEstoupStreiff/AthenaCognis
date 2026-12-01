@@ -34,6 +34,7 @@ import { TagChipComponent } from '../../shared/ui/tag-chip.component';
 import { ContactDialogComponent } from './contact-dialog.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { ContactMailsComponent } from '../mail/contact-mails.component';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const AVATAR_SIZE = 72;
@@ -43,6 +44,7 @@ const NOTE_ROWS = 10;
 @Component({
   selector: 'ac-people-page',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     RouterLink,
     ButtonModule,

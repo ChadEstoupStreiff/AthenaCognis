@@ -22,8 +22,8 @@ export function withCustomLists(catalog: RemoteCatalog, custom: RemoteCatalog): 
 /**
  * Live model lists of the providers (kept for the session).
  *
- * Built-in providers are asked only on "Reload models"; custom ones, which have no built-in
- * list, are also asked when shown without a list or after being edited.
+ * Loaded once per set of API keys (see {@link ensureLoaded}) and on "Reload models"; custom
+ * providers are also asked when shown without a list or after being edited.
  */
 @Injectable({ providedIn: 'root' })
 export class ModelCatalogStore {
@@ -38,6 +38,33 @@ export class ModelCatalogStore {
   readonly reloads = signal(0);
   /** Providers already asked for automatically (a failure is not retried in a loop). */
   private readonly requested = new Set<string>();
+  /** API keys the lists were last loaded with (`null` before the first load). */
+  private loadedKeys: string | null = null;
+  /** Load in progress. */
+  private pending: Promise<void> | null = null;
+
+  /**
+   * Load every list unless already loaded with these API keys.
+   *
+   * @param keys - Fingerprint of the stored API keys.
+   */
+  async ensureLoaded(keys: string): Promise<void> {
+    if (keys === this.loadedKeys) {
+      await this.settled();
+      return;
+    }
+    this.loadedKeys = keys;
+    await this.reload();
+  }
+
+  /**
+   * Wait for the load in progress, if any.
+   *
+   * @returns Resolves once no load runs.
+   */
+  settled(): Promise<void> {
+    return this.pending ?? Promise.resolve();
+  }
 
   /**
    * Load the lists once for providers that have none yet.
@@ -65,12 +92,30 @@ export class ModelCatalogStore {
   }
 
   /**
-   * Fetch model lists and merge them into the catalog.
+   * Fetch model lists, tracked as the pending load.
    *
    * @param url - Model list route.
    * @param merge - New catalog from the current one and the fetched lists.
    */
   private async load(
+    url: string,
+    merge: (current: RemoteCatalog, fresh: RemoteCatalog) => RemoteCatalog,
+  ): Promise<void> {
+    const run = this.fetchInto(url, merge);
+    this.pending = run;
+    await run;
+    if (this.pending === run) {
+      this.pending = null;
+    }
+  }
+
+  /**
+   * Fetch model lists and merge them into the catalog, recording loading state and failure.
+   *
+   * @param url - Model list route.
+   * @param merge - New catalog from the current one and the fetched lists.
+   */
+  private async fetchInto(
     url: string,
     merge: (current: RemoteCatalog, fresh: RemoteCatalog) => RemoteCatalog,
   ): Promise<void> {

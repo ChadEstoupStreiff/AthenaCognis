@@ -52,6 +52,7 @@ describe('Custom providers', () => {
     const values = (key: string): string[] =>
       providersFor(
         AI_TASKS.find((task) => task.key === key)!,
+        new Set(),
         custom,
       ).map((item) => item.value);
     expect(values('chat')).toContain('custom:a');

@@ -11,6 +11,9 @@ function hasFiles(event: DragEvent): boolean {
   return [...(event.dataTransfer?.types ?? [])].includes('Files');
 }
 
+/** Window listeners run in the capture phase, before any target handler can stop the event. */
+const LISTEN_CAPTURE = { capture: true } as const;
+
 /** Attribute marking an element that handles file drops itself (e.g. the notes editor). */
 export const OWN_DROP_ATTRIBUTE = 'data-own-drop';
 
@@ -74,37 +77,19 @@ export class DropOverlayComponent {
   /** Listen to window drag events. */
   constructor() {
     const listeners: [keyof WindowEventMap, (event: DragEvent) => void][] = [
-      [
-        'dragenter',
-        (event) => {
-          this.onEnter(event);
-        },
-      ],
-      [
-        'dragleave',
-        () => {
-          this.onLeave();
-        },
-      ],
-      [
-        'dragover',
-        (event) => {
-          this.onOver(event);
-        },
-      ],
-      [
-        'drop',
-        (event) => {
-          this.onDrop(event);
-        },
-      ],
+      ['dragenter', this.onEnter.bind(this)],
+      ['dragleave', this.onLeave.bind(this)],
+      ['dragover', this.onOver.bind(this)],
+      ['drop', this.onDrop.bind(this)],
+      ['dragend', this.reset.bind(this)],
     ];
+    // Capture phase: drop zones calling stopPropagation() must not leave the overlay stuck.
     for (const [type, listener] of listeners) {
-      window.addEventListener(type, listener as EventListener);
+      window.addEventListener(type, listener as EventListener, LISTEN_CAPTURE);
     }
     inject(DestroyRef).onDestroy(() => {
       for (const [type, listener] of listeners) {
-        window.removeEventListener(type, listener as EventListener);
+        window.removeEventListener(type, listener as EventListener, LISTEN_CAPTURE);
       }
     });
   }
@@ -145,6 +130,12 @@ export class DropOverlayComponent {
     }
   }
 
+  /** Hide the overlay and forget the drag. */
+  private reset(): void {
+    this.depth = 0;
+    this.active.set(false);
+  }
+
   /**
    * Open the upload dialog with the dropped files (own drop zones keep theirs).
    *
@@ -152,8 +143,7 @@ export class DropOverlayComponent {
    */
   private onDrop(event: DragEvent): void {
     const wasActive = this.active();
-    this.depth = 0;
-    this.active.set(false);
+    this.reset();
     if (!wasActive || isOwnDropZone(event.target)) {
       return;
     }

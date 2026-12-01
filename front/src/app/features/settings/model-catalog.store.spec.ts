@@ -46,4 +46,27 @@ describe('Model catalog', () => {
     await store.ensureListed(['custom:a']);
     expect(get).toHaveBeenCalledTimes(1);
   });
+
+  it('loads every list once per set of API keys', async () => {
+    const get = vi.fn().mockResolvedValue({ Mistral: LISTED });
+    const store = storeWith(get);
+    await Promise.all([store.ensureLoaded('k1'), store.ensureLoaded('k1')]);
+    await store.ensureLoaded('k1');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(store.catalog()['Mistral']?.text).toEqual(['m']);
+    await store.ensureLoaded('k2');
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets callers wait for the load in progress', async () => {
+    let answer: (body: unknown) => void = () => undefined;
+    const get = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const store = storeWith(get);
+    void store.ensureLoaded('k');
+    const waited = store.settled();
+    expect(store.catalog()).toEqual({});
+    answer({ Groq: LISTED });
+    await waited;
+    expect(store.catalog()['Groq']?.text).toEqual(['m']);
+  });
 });

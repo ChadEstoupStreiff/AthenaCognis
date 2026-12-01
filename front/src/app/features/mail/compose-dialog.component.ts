@@ -132,7 +132,12 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
           />
         </span>
       </ng-template>
-      <div class="form" (dragover)="$event.preventDefault()" (drop)="onDropFiles($event)">
+      <div
+        class="form"
+        data-own-drop
+        (dragover)="$event.preventDefault()"
+        (drop)="onDropFiles($event)"
+      >
         <label class="row">
           <span>From</span>
           <p-select

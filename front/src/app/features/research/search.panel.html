@@ -19,6 +19,7 @@
           type="search"
           name="text"
           placeholder="Keywords, title, author, DOI or arXiv id…"
+          acSearchHistory="research-papers"
           [ngModel]="store.text()"
           (ngModelChange)="store.text.set($event)"
           aria-label="Search papers"

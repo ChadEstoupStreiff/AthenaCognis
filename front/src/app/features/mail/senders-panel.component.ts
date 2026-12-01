@@ -18,6 +18,7 @@ import { MailApi } from '../../core/mail/mail.api';
 import { DataSync } from '../../core/state/data-sync.service';
 import { latestValue } from '../../core/state/latest-value';
 import { FLAG_META, mailTime } from './mail-model';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -25,6 +26,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 @Component({
   selector: 'ac-mail-senders',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     ButtonModule,
     IconFieldModule,
@@ -40,6 +42,7 @@ const SEARCH_DEBOUNCE_MS = 250;
         <input
           pInputText
           placeholder="Search senders…"
+          acSearchHistory="mail-senders"
           [ngModel]="query()"
           (ngModelChange)="search($event)"
           aria-label="Search senders"

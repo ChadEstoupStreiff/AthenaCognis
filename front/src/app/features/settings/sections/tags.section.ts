@@ -41,8 +41,9 @@ import { ProjectsApi } from '../../../core/projects/projects.api';
         @for (tag of catalog.tagList(); track tag.name) {
           <div class="tag-row">
             <p-colorpicker
-              [ngModel]="color(tag)"
-              (ngModelChange)="recolor(tag, $event)"
+              [ngModel]="shownColor(tag)"
+              (ngModelChange)="previewColor(tag, $event)"
+              (onHide)="commitColor(tag)"
               format="hex"
               appendTo="body"
             />
@@ -105,6 +106,8 @@ export class TagsSectionComponent {
   protected newColor = '#7700a7';
   protected draft = '';
   protected readonly renaming = signal<string | null>(null);
+  /** Colors picked but not saved yet (saved when the picker closes), by tag name. */
+  private readonly pendingColors = signal<ReadonlyMap<string, string>>(new Map());
 
   /**
    * Hex color of a tag.
@@ -150,13 +153,40 @@ export class TagsSectionComponent {
   }
 
   /**
-   * Change a tag color.
+   * Color shown in a tag's picker (the one being picked, else the saved one).
    *
    * @param tag - Tag.
-   * @param color - New color.
+   * @returns Hex color.
    */
-  protected async recolor(tag: Tag, color: string): Promise<void> {
-    await this.projects.updateTag(tag.name, { name: tag.name, color });
+  protected shownColor(tag: Tag): string {
+    return this.pendingColors().get(tag.name) ?? this.color(tag);
+  }
+
+  /**
+   * Remember the color being picked (saving each step would reload the tags and close the picker).
+   *
+   * @param tag - Tag.
+   * @param color - Picked color.
+   */
+  protected previewColor(tag: Tag, color: string): void {
+    this.pendingColors.update((pending) => new Map(pending).set(tag.name, color));
+  }
+
+  /**
+   * Save the picked color once the picker closes.
+   *
+   * @param tag - Tag.
+   */
+  protected async commitColor(tag: Tag): Promise<void> {
+    const color = this.pendingColors().get(tag.name);
+    if (color !== undefined && color !== this.color(tag)) {
+      await this.projects.updateTag(tag.name, { name: tag.name, color });
+    }
+    this.pendingColors.update((pending) => {
+      const next = new Map(pending);
+      next.delete(tag.name);
+      return next;
+    });
   }
 
   /**

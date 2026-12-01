@@ -126,6 +126,7 @@ const LARGE_AVATAR_SIZE = 42;
 const FOLDER_INDENT = 14;
 /** Drag payload type of mail rows (ids as JSON). */
 const MAIL_DRAG_TYPE = 'application/x-ac-mail-ids';
+import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 /** What the compose dialog opens with. */
 interface ComposeRequest {
@@ -171,6 +172,7 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
 @Component({
   selector: 'ac-mail-page',
   imports: [
+    SearchHistoryDirective,
     FormsModule,
     NgTemplateOutlet,
     RouterLink,

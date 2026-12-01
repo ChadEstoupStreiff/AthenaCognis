@@ -33,6 +33,7 @@
       pInputText
       type="search"
       placeholder="Filter by title, author, journal…"
+      acSearchHistory="research-library"
       [ngModel]="store.query()"
       (ngModelChange)="store.query.set($event)"
       aria-label="Filter papers"

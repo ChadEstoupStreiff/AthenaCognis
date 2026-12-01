@@ -150,68 +150,13 @@ export const TRANSCRIPTION_PROVIDERS: readonly ProviderOption[] = [
   { value: 'groq', label: 'Groq Whisper' },
 ];
 
-const TEXT_MODELS: Readonly<Record<string, readonly string[]>> = {
-  Mistral: [
-    'ministral-3b-latest',
-    'ministral-8b-latest',
-    'mistral-small-latest',
-    'mistral-medium-latest',
-    'mistral-large-latest',
-    'magistral-small-latest',
-    'magistral-medium-latest',
-  ],
-  ChatGPT: [
-    'gpt-4.1-nano',
-    'gpt-4.1-mini',
-    'gpt-4o-mini',
-    'gpt-3.5-turbo',
-    'gpt-4.1',
-    'gpt-4o',
-    'gpt-4',
-  ],
-  Gemini: [
-    'gemini-2.0-flash-lite',
-    'gemini-2.0-flash',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-2.5-pro',
-  ],
-  Claude: ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8', 'claude-fable-5'],
-  DeepSeek: ['deepseek-chat', 'deepseek-reasoner'],
-  Groq: [
-    'llama-3.3-70b-versatile',
-    'llama-3.1-8b-instant',
-    'meta-llama/llama-4-scout-17b-16e-instruct',
-    'meta-llama/llama-4-maverick-17b-128e-instruct',
-    'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
-    'moonshotai/kimi-k2-instruct',
-    'qwen/qwen3-32b',
-  ],
-};
-
-const VISION_MODELS: Readonly<Record<string, readonly string[]>> = {
-  Mistral: ['pixtral-12b-2409', 'pixtral-large-2411'],
-  ChatGPT: ['gpt-4o', 'gpt-4o-mini', 'gpt-4-turbo', 'gpt-4.1'],
-  Gemini: ['gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'],
-  Claude: ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8'],
-};
-
-const TRANSCRIPTION_MODELS: Readonly<Record<string, readonly string[]>> = {
+/** Models of the local transcription engines (no live list to ask). */
+const LOCAL_TRANSCRIPTION_MODELS: Readonly<Record<string, readonly string[]>> = {
   local: ['tiny', 'base', 'small', 'medium', 'large-v3'],
   qwen_asr: ['Qwen/Qwen3-ASR-0.6B', 'Qwen/Qwen3-ASR-1.7B'],
-  openai: ['whisper-1'],
-  groq: ['whisper-large-v3', 'whisper-large-v3-turbo'],
 };
 
 const VISION_TAGS = ['llava', 'moondream', 'bakllava', 'minicpm', 'vision'];
-
-/** Built-in model lists, used until the live lists are loaded or when a provider fails. */
-const BUILT_IN_MODELS: Readonly<Record<TaskKind, Readonly<Record<string, readonly string[]>>>> = {
-  text: TEXT_MODELS,
-  vision: VISION_MODELS,
-  transcription: TRANSCRIPTION_MODELS,
-};
 
 /** Live models of one provider (`GET /ai/models`). */
 export interface RemoteModels {
@@ -275,13 +220,13 @@ export function modelCount(models: RemoteModels): number {
 }
 
 /**
- * Providers available for a task.
+ * Every provider of a task, configured or not.
  *
  * @param task - Task.
  * @param custom - User-defined providers (text tasks only).
  * @returns Providers.
  */
-export function providersFor(
+export function allProvidersFor(
   task: AiTask,
   custom: readonly CustomProvider[] = [],
 ): readonly ProviderOption[] {
@@ -298,13 +243,32 @@ export function providersFor(
 }
 
 /**
+ * Providers usable for a task: local and custom ones, cloud ones only with an API key.
+ *
+ * @param task - Task.
+ * @param configuredKeys - API-key settings holding a key.
+ * @param custom - User-defined providers (text tasks only).
+ * @returns Providers.
+ */
+export function providersFor(
+  task: AiTask,
+  configuredKeys: ReadonlySet<string>,
+  custom: readonly CustomProvider[] = [],
+): readonly ProviderOption[] {
+  return allProvidersFor(task, custom).filter((option) => {
+    const setting = keySettingOf(option.value);
+    return setting === undefined || configuredKeys.has(setting);
+  });
+}
+
+/**
  * Models selectable for a task and provider.
  *
  * @param task - Task.
  * @param provider - Provider value.
  * @param installed - Installed Ollama models.
- * @param remote - Live lists (built-in list used when missing, failed or empty).
- * @returns Model names (empty for local vision engines, which have no model choice).
+ * @param remote - Live lists of the cloud and custom providers.
+ * @returns Model names (empty for local vision engines, or while a live list is not loaded).
  */
 export function modelsFor(
   task: AiTask,
@@ -319,8 +283,10 @@ export function modelsFor(
   if (provider === task.localKey) {
     return [];
   }
-  const live = liveModels(remote[provider], task.kind);
-  return live.length > 0 ? live : (BUILT_IN_MODELS[task.kind][provider] ?? []);
+  if (task.kind === 'transcription' && provider in LOCAL_TRANSCRIPTION_MODELS) {
+    return LOCAL_TRANSCRIPTION_MODELS[provider] ?? [];
+  }
+  return liveModels(remote[provider], task.kind);
 }
 
 /**
@@ -388,3 +354,19 @@ export const API_KEYS: readonly {
     provider: 'DeepSeek',
   },
 ];
+
+/** Transcription provider values sharing a text provider's key. */
+const TRANSCRIPTION_KEYS: Readonly<Record<string, string>> = {
+  openai: 'openai_api_key',
+  groq: 'groq_api_key',
+};
+
+/**
+ * API-key setting a cloud provider needs.
+ *
+ * @param provider - Provider value.
+ * @returns Key setting, `undefined` for local and custom providers.
+ */
+export function keySettingOf(provider: string): string | undefined {
+  return API_KEYS.find((item) => item.provider === provider)?.key ?? TRANSCRIPTION_KEYS[provider];
+}
