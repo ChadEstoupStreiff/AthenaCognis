@@ -156,12 +156,16 @@ signatures. Senders are triaged into people, newsletters and notifications; mark
 blocked. Folder rules (conditions + actions, or a plain description the AI matches) sort new mail,
 mailing lists unsubscribe in one click, and the AI summarises threads, writes digests and drafts replies.
 
+<img src="screenshots/11-mail-thread-view-light.png" alt="Mail thread with sender triage, AI preview and folders" width="1000">
+
 ### 11. Let the day write itself
 
 **Activity** gathers what you did from your data sources: ActivityWatch, calendars (ICS), GitHub,
 Overleaf, files changed on your disk, mail, and AthenaCognis itself (library, research, tasks, time,
 manual entries). On a schedule it writes daily, weekly and monthly summary notes and proposes the day's
 time entries, skipping weekends, holidays and off days.
+
+<img src="screenshots/12-activity-daily-summary-light.png" alt="Activity: data sources, daily summary, proposed time entries and generation schedule" width="1000">
 
 ### 12. Move fast, tune everything
 
