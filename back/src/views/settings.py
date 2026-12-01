@@ -68,6 +68,7 @@ default_settings = {
     "mail_auto_fetch_minutes": 5,  # minutes between two background syncs
     "mail_pinned_first": True,  # pinned mail heads every mailbox list (front-only)
     "mail_thread_newest_first": True,  # newest message on top of a conversation (front-only)
+    "mail_collapse_signature": False,  # signatures behind the quote "•••" button (front-only)
     "mail_nav_badge": True,  # unread inbox count on the Mail rail entry (front-only)
     "mail_trash_retention_days": 30,  # deleted mail and drafts kept in the Trash  # flags before it count for the day before
     "work_max_visible_columns": 6,  # board columns sharing the width; more scroll (front-only)

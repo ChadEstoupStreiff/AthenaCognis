@@ -947,6 +947,7 @@
             [openedId]="mail.id"
             [allowImages]="allowImages()"
             [newestFirst]="settings.get('mail_thread_newest_first')"
+            [collapseSignature]="settings.get('mail_collapse_signature')"
             (reply)="compose.set({ replyTo: $event, to: null })"
             (forward)="compose.set({ replyTo: null, forwardOf: $event, to: null })"
             (openAttachment)="openThreadAttachment($event)"

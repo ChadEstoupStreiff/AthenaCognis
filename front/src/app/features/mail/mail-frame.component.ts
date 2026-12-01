@@ -24,9 +24,6 @@ const BASE_STYLE =
   'body{margin:0;padding:4px;font:14px/1.5 system-ui,sans-serif;color:#1f2933;background:#fff;' +
   'word-break:break-word;display:flow-root}img{max-width:100%;height:auto}a{color:#2563eb}';
 
-/** Border (top + bottom) added to the measured content height, in px. */
-const FRAME_BORDER_PX = 2;
-
 /**
  * Build the sandboxed document of an HTML mail.
  *
@@ -47,28 +44,39 @@ export function mailDocument(html: string, allowImages: boolean): string {
   );
 }
 
-/** HTML mail rendered in a script-less sandboxed iframe. */
+/** HTML mail rendered in a script-less sandboxed iframe, projected controls under it in the same box. */
 @Component({
   selector: 'ac-mail-frame',
   // allow-same-origin (scripts stay disabled) lets the page read the content height.
-  template: `<iframe
-    #frame
-    [srcdoc]="document()"
-    [style.height]="height()"
-    sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-    referrerpolicy="no-referrer"
-    title="Mail content"
-    (load)="fitContent(frame)"
-  ></iframe>`,
+  template: `<div class="box">
+    <iframe
+      #frame
+      [srcdoc]="document()"
+      [style.height]="height()"
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      referrerpolicy="no-referrer"
+      title="Mail content"
+      (load)="fitContent(frame)"
+    ></iframe>
+    <ng-content />
+  </div>`,
   styles: `
     :host {
       display: block;
     }
-    iframe {
-      width: 100%;
-      height: 120px;
+    .box {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       border: 1px solid var(--ac-panel-border);
       border-radius: 10px;
+      background: #fff;
+    }
+    iframe {
+      display: block;
+      width: 100%;
+      height: 120px;
+      border: 0;
       background: #fff;
     }
   `,
@@ -103,7 +111,7 @@ export class MailFrameComponent {
       return;
     }
     const measure = (): void => {
-      this.height.set(`${content.scrollHeight + FRAME_BORDER_PX}px`);
+      this.height.set(`${content.scrollHeight}px`);
     };
     measure();
     this.observer = new ResizeObserver(measure);

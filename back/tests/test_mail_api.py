@@ -951,6 +951,33 @@ def test_send_appends_account_signature(client: TestClient, sender: FakeSender) 
     assert sender.sent == ["Hi\n\nMe\nACME\n\n> q"]
 
 
+@pytest.mark.parametrize(("protocol", "expected"), [("ews", "Hi"), ("imap", "Hi\n\n> q")])
+def test_reply_quotes_original_unless_exchange_does(
+    client: TestClient, sender: FakeSender, protocol: str, expected: str
+) -> None:
+    """
+    Drop the reply's own quote on Exchange, which appends the original itself
+
+    Args:
+        client (TestClient): client
+        sender (FakeSender): fake transport
+        protocol (str): account protocol
+        expected (str): sent plain body
+    Returns:
+        None
+    """
+    seed([replace(parsed(1, "ann@x.org"), remote_id="AAMk=1")])
+    with store.session_scope() as session:
+        store.get_account(session, ACCOUNT_ID).protocol = protocol
+        original_id = session.scalars(select(MailMessage.id)).one()
+    payload = {"account_id": ACCOUNT_ID, "to": ["ann@x.org"], "body": "Hi"}
+    payload |= {"quote": "> q", "reply_to_id": original_id}
+    response = client.post("/mail/send", json=payload)
+    assert response.status_code == 200, response.text
+    assert outbox.send_next() is True
+    assert sender.sent == [expected]
+
+
 def test_send_passes_bcc_to_the_transport(
     client: TestClient, sender: FakeSender
 ) -> None:

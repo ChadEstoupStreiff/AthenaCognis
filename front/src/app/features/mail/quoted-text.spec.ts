@@ -1,4 +1,30 @@
-import { isForward, splitQuotedHtml, splitQuotedText } from './quoted-text';
+import { collapseHtml, collapseText } from './mail-body';
+import { isForward } from './quoted-text';
+
+/** Quote hidden, no signature detection. */
+const HIDE_QUOTE = { signature: false, showSignature: false, showQuote: false };
+
+/**
+ * Cut the quoted history of a plain text body.
+ *
+ * @param text - Body.
+ * @returns Shown text and whether a quote was found.
+ */
+function splitQuotedText(text: string): { main: string; hasQuote: boolean } {
+  const { main, hasQuote } = collapseText(text, HIDE_QUOTE);
+  return { main, hasQuote };
+}
+
+/**
+ * Cut the quoted history of an HTML body.
+ *
+ * @param html - Body.
+ * @returns Shown HTML and whether a quote was found.
+ */
+function splitQuotedHtml(html: string): { main: string; hasQuote: boolean } {
+  const { main, hasQuote } = collapseHtml(html, HIDE_QUOTE);
+  return { main, hasQuote };
+}
 
 const SIGNATURE = 'Cordialement.\n\nChad Estoup--Streiff.\nPhD Student at IRCM - PINKCC Lab.';
 
@@ -83,6 +109,22 @@ describe('splitQuotedHtml', () => {
     expect(split.main).toContain('Decidement mon logiciel galere');
     expect(split.main).toContain('Cordialement.');
     expect(split.main).not.toContain('piece jointe');
+    expect(split.main).not.toContain('wrote:');
+  });
+
+  it('cuts a plain text quote block before an Exchange reply header', () => {
+    const html = [
+      '<div><div>Je passerais !</div></div><br>',
+      '<div style="white-space:pre-wrap">On Dec 1, 2026, 2:36 PM, Vincent DEGOIX wrote:<br>',
+      '&gt; Salut,<br>&gt; Je suis dispo jeudi matin si tu peux<br>&gt; '.repeat(20),
+      '</div>',
+      '<hr><div id="divRplyFwdMsg"><b>From:</b> Vincent DEGOIX<br><b>Subject:</b> RE: x</div>',
+      '<div>Salut, je suis dispo</div>',
+    ].join('');
+    const split = splitQuotedHtml(html);
+    expect(split.hasQuote).toBe(true);
+    expect(split.main).toContain('Je passerais');
+    expect(split.main).not.toContain('Salut');
     expect(split.main).not.toContain('wrote:');
   });
 

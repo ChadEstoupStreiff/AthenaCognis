@@ -49,6 +49,11 @@ const THREAD_NEWEST_FIRST = {
   label: 'Newest message first in conversations',
   hint: 'Show the most recent message at the top of an opened conversation. Off: oldest first, newest at the bottom.',
 };
+const COLLAPSE_SIGNATURE = {
+  key: 'mail_collapse_signature',
+  label: 'Collapse signatures',
+  hint: 'Hide the signature after a closing line ("Cordialement,", "Best regards"…) behind the ••• button, like quoted messages.',
+};
 const ACTIVITY_RESET = {
   key: 'mail_activity_reset_time',
   label: 'Activity reset time',
@@ -147,6 +152,17 @@ const DOWNLOAD_IMAGES = {
       </div>
       <div class="row">
         <div class="label">
+          <strong>{{ collapseSignature.label }}</strong
+          ><small class="ac-muted">{{ collapseSignature.hint }}</small>
+        </div>
+        <p-toggleswitch
+          [ngModel]="flag(collapseSignature.key)"
+          (ngModelChange)="save(collapseSignature.key, $event, true)"
+          [ariaLabel]="collapseSignature.label"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
           <strong>Auto-generate Mail Preview</strong
           ><small class="ac-muted"
             >AI title and 40-word summary of new received mail (model: AI routing → Mail
@@ -231,6 +247,7 @@ export class MailSectionComponent extends SettingsSection {
   protected readonly navBadge = NAV_BADGE;
   protected readonly pinnedFirst = PINNED_FIRST;
   protected readonly threadNewestFirst = THREAD_NEWEST_FIRST;
+  protected readonly collapseSignature = COLLAPSE_SIGNATURE;
   protected readonly fetchFrequency = FETCH_FREQUENCY;
   protected readonly activityReset = ACTIVITY_RESET;
   protected readonly trashRetention = TRASH_RETENTION;

@@ -33,16 +33,10 @@ const QUOTE_SELECTORS = [
 ].join(',');
 /** Block elements whose own text may be an attribution or a header block. */
 const BLOCK_SELECTOR = 'p,div,span,font,td,blockquote,section';
+/** HTML line break splitting a block into lines. */
+const LINE_BREAK = /<br\b[^>]*>/i;
 /** Elements removed from the end of the kept HTML when they are left empty. */
 const TRAILING_FILLER = new Set(['BR', 'HR']);
-
-/** Body split into the new text and the quoted history. */
-export interface QuoteSplit {
-  /** Text without the quoted history. */
-  readonly main: string;
-  /** Some history was cut. */
-  readonly hasQuote: boolean;
-}
 
 /**
  * Whether a subject is a forward (its quoted part is the content).
@@ -99,20 +93,29 @@ function startsQuote(lines: readonly string[], index: number): boolean {
 }
 
 /**
- * Cut the quoted history of a plain text body.
+ * Line where the quoted history of a plain text body starts.
  *
- * @param text - Plain text body.
- * @returns New text and whether history was cut (kept whole when nothing is left).
+ * @param lines - Body lines.
+ * @returns Index, -1 when no history (or nothing written before it).
  */
-export function splitQuotedText(text: string): QuoteSplit {
-  const lines = text.split(/\r?\n/);
+export function quoteStartLine(lines: readonly string[]): number {
   const trimmed = lines.map((line) => line.trim());
   const start = trimmed.findIndex((_, index) => startsQuote(trimmed, index));
-  if (start <= 0) {
-    return { main: text, hasQuote: false };
-  }
-  const main = lines.slice(0, start).join('\n').trimEnd();
-  return main.trim() === '' ? { main: text, hasQuote: false } : { main, hasQuote: true };
+  const hasText = trimmed.slice(0, Math.max(start, 0)).some((line) => line !== '');
+  return start > 0 && hasText ? start : -1;
+}
+
+/**
+ * Text of an element before its first `<br>` (plain text quote rendered as HTML lines).
+ *
+ * @param element - Block element.
+ * @returns First line, whitespace collapsed.
+ */
+function firstLine(element: Element): string {
+  const [head] = element.innerHTML.split(LINE_BREAK);
+  const scratch = element.ownerDocument.createElement('div');
+  scratch.innerHTML = head ?? '';
+  return scratch.textContent.replace(/\s+/g, ' ').trim();
 }
 
 /**
@@ -125,18 +128,19 @@ function isQuoteStartBlock(element: Element): boolean {
   const flat = element.textContent.replace(/\s+/g, ' ').trim();
   return (
     ATTRIBUTION.test(flat) ||
+    ATTRIBUTION.test(firstLine(element)) ||
     SEPARATOR.test(flat) ||
     (FROM_HEADER.test(flat) && SUBJECT_ANYWHERE.test(flat))
   );
 }
 
 /**
- * First element where the quoted history starts.
+ * First element where the quoted history starts (any position).
  *
  * @param body - Parsed body.
  * @returns Element, null when none.
  */
-function quoteStart(body: HTMLElement): Element | null {
+function firstQuoteElement(body: HTMLElement): Element | null {
   const container = body.querySelector(QUOTE_SELECTORS);
   const blocks = Array.from(body.querySelectorAll(BLOCK_SELECTOR));
   const block = blocks.find((element) => isQuoteStartBlock(element)) ?? null;
@@ -149,23 +153,30 @@ function quoteStart(body: HTMLElement): Element | null {
 }
 
 /**
- * Remove a node, everything after it, and everything after its ancestors.
+ * Remove everything after a node and everything after its ancestors (the node is kept).
  *
- * @param node - First removed node.
+ * @param node - Last kept node.
  * @param body - Document body (kept).
  */
-function truncateFrom(node: Node, body: HTMLElement): void {
+function truncateAfter(node: Node, body: HTMLElement): void {
   let current: Node | null = node;
   while (current !== null && current !== body) {
     while (current.nextSibling !== null) {
       current.nextSibling.remove();
     }
-    const parent: Node | null = current.parentNode;
-    if (current === node) {
-      current.parentNode?.removeChild(current);
-    }
-    current = parent;
+    current = current.parentNode;
   }
+}
+
+/**
+ * Remove a node, everything after it, and everything after its ancestors.
+ *
+ * @param node - First removed node.
+ * @param body - Document body (kept).
+ */
+export function truncateFrom(node: Node, body: HTMLElement): void {
+  truncateAfter(node, body);
+  node.parentNode?.removeChild(node);
 }
 
 /**
@@ -190,7 +201,7 @@ function isBlankTail(node: ChildNode): boolean {
  *
  * @param parent - Element whose tail is cleaned.
  */
-function trimTrailing(parent: Element): void {
+export function trimTrailing(parent: Element): void {
   let last = parent.lastChild;
   while (last !== null && isBlankTail(last)) {
     last.remove();
@@ -202,24 +213,39 @@ function trimTrailing(parent: Element): void {
 }
 
 /**
- * Cut the quoted history of an HTML body.
+ * Text before a node, whitespace trimmed.
  *
- * @param html - HTML body.
- * @returns New HTML and whether history was cut (kept whole when no text is left).
+ * @param node - Node.
+ * @param body - Document body.
+ * @returns Text from the start of the body to the node.
  */
-export function splitQuotedHtml(html: string): QuoteSplit {
-  const document = new DOMParser().parseFromString(html, 'text/html');
-  const start = quoteStart(document.body);
-  if (start === null) {
-    return { main: html, hasQuote: false };
-  }
-  truncateFrom(start, document.body);
-  trimTrailing(document.body);
-  if (document.body.textContent.trim() === '') {
-    return { main: html, hasQuote: false };
-  }
+export function textBefore(node: Node, body: HTMLElement): string {
+  const range = body.ownerDocument.createRange();
+  range.setStart(body, 0);
+  range.setEndBefore(node);
+  return range.toString().trim();
+}
+
+/**
+ * Element where the quoted history of an HTML body starts.
+ *
+ * @param body - Parsed body.
+ * @returns Element, null when no history (or nothing written before it).
+ */
+export function quoteStart(body: HTMLElement): Element | null {
+  const start = firstQuoteElement(body);
+  return start !== null && textBefore(start, body) !== '' ? start : null;
+}
+
+/**
+ * HTML of a parsed body, its `<style>` elements kept.
+ *
+ * @param document - Parsed mail document.
+ * @returns Styles then body HTML.
+ */
+export function serializeBody(document: Document): string {
   const styles = Array.from(document.head.querySelectorAll('style'))
     .map((style) => style.outerHTML)
     .join('');
-  return { main: styles + document.body.innerHTML, hasQuote: true };
+  return styles + document.body.innerHTML;
 }

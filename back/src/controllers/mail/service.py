@@ -613,6 +613,19 @@ def send(request: SendRequest) -> None:
         set_state(request.reply_to_id, True, None)
 
 
+def server_quotes_original(account: MailAccount, original: MailMessage) -> bool:
+    """
+    Tell whether the server appends the original to a reply (Exchange reply item)
+
+    Args:
+        account (MailAccount): sending account
+        original (MailMessage): message answered
+    Returns:
+        bool: True when the reply must not carry its own quote (else quoted twice)
+    """
+    return account.protocol == "ews" and original.remote_id is not None
+
+
 def _outgoing(
     session: Session, account: MailAccount, request: SendRequest
 ) -> OutgoingMail:
@@ -628,12 +641,13 @@ def _outgoing(
     """
     in_reply_to: str | None = None
     thread_refs: str | None = None
+    quote = request.quote
     if request.reply_to_id:
         original = store.get_message(session, request.reply_to_id)
         in_reply_to, thread_refs = original.message_id, original.thread_refs
-    body = compose_body(
-        request.body, account.signature, request.quote, request.body_html
-    )
+        if server_quotes_original(account, original):
+            quote = ""
+    body = compose_body(request.body, account.signature, quote, request.body_html)
     return OutgoingMail(
         sender_email=account.email,
         sender_name=account.label,

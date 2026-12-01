@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -16,7 +16,8 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
 import { type AttachmentPreviewKind, previewType } from './attachment-preview';
 import { MailFrameComponent } from './mail-frame.component';
-import { isForward, splitQuotedHtml, splitQuotedText } from './quoted-text';
+import { collapseHtml, collapseText, type CollapseOptions } from './mail-body';
+import { isForward } from './quoted-text';
 import {
   avatarColorsOf,
   initialsOf,
@@ -40,30 +41,50 @@ const ATTACHMENT_ICONS: Readonly<Record<AttachmentPreviewKind, string>> = {
   text: 'pi pi-file',
 };
 
-/** Body shown in a card: HTML or plain text, history cut or whole. */
+/** Body shown in a card: HTML or plain text, signature and history cut or whole. */
 export interface ShownBody {
   readonly html: string | null;
   readonly text: string;
-  /** History was cut (the "•••" button shows it). */
+  /** A signature was found (its "•••" button is shown). */
+  readonly hasSignature: boolean;
+  /** A quoted history was found (its "•••" button is shown). */
   readonly hasQuote: boolean;
 }
 
 /**
- * Body of a message without its quoted history (forwards kept whole).
+ * Body of a message with its signature and quoted history hidden unless opened
+ * (forwards kept whole: their quoted part is the content).
  *
  * @param mail - Message.
- * @returns Body to show collapsed.
+ * @param options - Parts to detect and to show.
+ * @returns Body to show.
  */
-export function withoutQuote(mail: MailDetail): ShownBody {
+export function collapsedBody(mail: MailDetail, options: CollapseOptions): ShownBody {
   if (isForward(mail.subject)) {
-    return { html: mail.body_html, text: mail.body_text, hasQuote: false };
+    const html = mail.body_html;
+    return { html, text: mail.body_text, hasSignature: false, hasQuote: false };
   }
   if (mail.body_html !== null) {
-    const split = splitQuotedHtml(mail.body_html);
-    return { html: split.main, text: mail.body_text, hasQuote: split.hasQuote };
+    const { main, ...found } = collapseHtml(mail.body_html, options);
+    return { html: main, text: mail.body_text, ...found };
   }
-  const split = splitQuotedText(mail.body_text);
-  return { html: null, text: split.main, hasQuote: split.hasQuote };
+  const { main, ...found } = collapseText(mail.body_text, options);
+  return { html: null, text: main, ...found };
+}
+
+/**
+ * Set with an id added, or removed when present.
+ *
+ * @param current - Ids.
+ * @param id - Id flipped.
+ * @returns New set.
+ */
+function toggled(current: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(current);
+  if (!next.delete(id)) {
+    next.add(id);
+  }
+  return next;
 }
 
 /**
@@ -120,7 +141,13 @@ export function cardId(id: string): string {
 /** Conversation as a feed of message cards, newest or oldest first (Spark style). */
 @Component({
   selector: 'ac-mail-thread',
-  imports: [ButtonModule, TooltipModule, ContactAvatarComponent, MailFrameComponent],
+  imports: [
+    ButtonModule,
+    TooltipModule,
+    ContactAvatarComponent,
+    MailFrameComponent,
+    NgTemplateOutlet,
+  ],
   template: `
     <ol class="feed" aria-label="Conversation">
       @for (mail of ordered(); track mail.id) {
@@ -176,10 +203,28 @@ export function cardId(id: string): string {
           @if (isExpanded(mail)) {
             <div class="card-body">
               @let shown = shownBody(mail);
+              <ng-template #signatureToggle>
+                @if (shown.hasSignature) {
+                  <button
+                    type="button"
+                    class="quote-toggle signature-toggle"
+                    [class.open]="signatureShown(mail)"
+                    [attr.aria-expanded]="signatureShown(mail)"
+                    [title]="signatureShown(mail) ? 'Hide signature' : 'Show signature'"
+                    aria-label="Toggle signature"
+                    (click)="toggleSignature(mail)"
+                  >
+                    <i class="pi pi-ellipsis-h"></i>
+                  </button>
+                }
+              </ng-template>
               @if (shown.html !== null) {
-                <ac-mail-frame [html]="shown.html" [allowImages]="allowImages()" />
+                <ac-mail-frame [html]="shown.html" [allowImages]="allowImages()">
+                  <ng-container [ngTemplateOutlet]="signatureToggle" />
+                </ac-mail-frame>
               } @else {
                 <pre class="text">{{ shown.text }}</pre>
+                <ng-container [ngTemplateOutlet]="signatureToggle" />
               }
               @if (shown.hasQuote) {
                 <button
@@ -330,6 +375,12 @@ export function cardId(id: string): string {
         color: var(--p-primary-color);
       }
     }
+    .signature-toggle {
+      margin-top: 1.5em;
+    }
+    ac-mail-frame .signature-toggle {
+      margin: 1.5em 0 8px 8px;
+    }
     .attachments {
       display: flex;
       flex-wrap: wrap;
@@ -381,6 +432,8 @@ export class MailThreadComponent {
   readonly allowImages = input(false);
   /** Newest message on top (Settings → Mail), else oldest first. */
   readonly newestFirst = input(true);
+  /** Hide signatures behind the "•••" button (Settings → Mail). */
+  readonly collapseSignature = input(false);
   /** Reply to one message. */
   readonly reply = output<MailDetail>();
   /** Forward one message. */
@@ -403,9 +456,15 @@ export class MailThreadComponent {
     source: this.openedId,
     computation: () => new Set(),
   });
-  /** Bodies without history, parsed once per loaded conversation. */
-  private readonly trimmedBodies = computed(
-    () => new Map(this.messages().map((mail) => [mail.id, withoutQuote(mail)])),
+  /** Messages whose signature is shown, reset for each conversation. */
+  private readonly signaturesShown = linkedSignal<string, ReadonlySet<string>>({
+    source: this.openedId,
+    computation: () => new Set(),
+  });
+  /** Shown bodies, parsed again only when the conversation or a toggle changes. */
+  private readonly shownBodies = computed(
+    () =>
+      new Map(this.messages().map((mail) => [mail.id, collapsedBody(mail, this.optionsOf(mail))])),
   );
   /** Conversation already scrolled to its opened message. */
   private scrolledFor: string | null = null;
@@ -455,17 +514,27 @@ export class MailThreadComponent {
   }
 
   /**
-   * Body shown in a card: without history unless the reader opened it.
+   * Body shown in a card: without signature and history unless the reader opened them.
    *
    * @param mail - Message.
    * @returns Shown body.
    */
   protected shownBody(mail: MailDetail): ShownBody {
-    const trimmed = this.trimmedBodies().get(mail.id) ?? withoutQuote(mail);
-    if (!this.quoteShown(mail)) {
-      return trimmed;
-    }
-    return { html: mail.body_html, text: mail.body_text, hasQuote: trimmed.hasQuote };
+    return this.shownBodies().get(mail.id) ?? collapsedBody(mail, this.optionsOf(mail));
+  }
+
+  /**
+   * Parts of a message to detect and to show.
+   *
+   * @param mail - Message.
+   * @returns Collapse options.
+   */
+  private optionsOf(mail: MailDetail): CollapseOptions {
+    return {
+      signature: this.collapseSignature(),
+      showSignature: this.signatureShown(mail),
+      showQuote: this.quoteShown(mail),
+    };
   }
 
   /**
@@ -479,18 +548,31 @@ export class MailThreadComponent {
   }
 
   /**
+   * Whether the signature of a message is shown.
+   *
+   * @param mail - Message.
+   * @returns True when shown.
+   */
+  protected signatureShown(mail: MailDetail): boolean {
+    return this.signaturesShown().has(mail.id);
+  }
+
+  /**
    * Show or hide the quoted history of a message.
    *
    * @param mail - Message.
    */
   protected toggleQuote(mail: MailDetail): void {
-    this.quotesShown.update((current) => {
-      const next = new Set(current);
-      if (!next.delete(mail.id)) {
-        next.add(mail.id);
-      }
-      return next;
-    });
+    this.quotesShown.update((current) => toggled(current, mail.id));
+  }
+
+  /**
+   * Show or hide the signature of a message.
+   *
+   * @param mail - Message.
+   */
+  protected toggleSignature(mail: MailDetail): void {
+    this.signaturesShown.update((current) => toggled(current, mail.id));
   }
 
   /**
