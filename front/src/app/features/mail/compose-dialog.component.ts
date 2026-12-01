@@ -17,6 +17,7 @@ import type {
   MailDetail,
   MailDraft,
   MailDraftKind,
+  MailMailingList,
   MailUploadRef,
 } from '@domain/contracts';
 import DOMPurify from 'dompurify';
@@ -55,6 +56,7 @@ import {
 } from './mail-model';
 import { MailRichEditorComponent, type RichContent } from './rich-editor.component';
 import { textToHtml } from './rich-text';
+import { sendConfirmation } from './send-checks';
 import { scheduleLabel, sendLaterPresets } from './send-later';
 
 /** Pause in typing after which the draft is saved. */
@@ -794,7 +796,7 @@ export class MailComposeDialogComponent {
   }
 
   /**
-   * Check the form, ask when an announced attachment is missing, then send.
+   * Check the form, ask when sending to a mailing list or an announced attachment is missing, then send.
    *
    * @param sendAt - Scheduled time, null = now.
    */
@@ -808,10 +810,11 @@ export class MailComposeDialogComponent {
       this.notify.warn('Wait for the attachments to finish uploading.');
       return;
     }
-    if (form.attachments.length === 0 && mentionsAttachment(form.body)) {
+    const missingAttachment = form.attachments.length === 0 && mentionsAttachment(form.body);
+    const confirmation = sendConfirmation(await this.mailingLists(), missingAttachment);
+    if (confirmation !== null) {
       this.confirm.confirm({
-        header: 'No attachment',
-        message: 'The message mentions an attachment, but nothing is attached. Send anyway?',
+        ...confirmation,
         acceptButtonProps: { label: sendAt === null ? 'Send anyway' : 'Schedule anyway' },
         rejectButtonProps: { label: 'Back to message', severity: 'secondary', text: true },
         accept: () => void this.dispatch(sendAt),
@@ -819,6 +822,24 @@ export class MailComposeDialogComponent {
       return;
     }
     await this.dispatch(sendAt);
+  }
+
+  /**
+   * Recipients (To, Cc, Bcc) that are mailing lists; none when the check fails.
+   *
+   * @returns Detected lists.
+   */
+  private async mailingLists(): Promise<MailMailingList[]> {
+    const form = this.form();
+    const recipients = [form.to, form.cc, form.bcc].flatMap(splitAddresses);
+    this.sending.set(true);
+    try {
+      return await this.mail.mailingLists(recipients);
+    } catch {
+      return [];
+    } finally {
+      this.sending.set(false);
+    }
   }
 
   /**

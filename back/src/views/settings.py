@@ -83,9 +83,19 @@ default_settings = {
     "research_default_period": "1",  # months back, or "custom"
     "chat_max_concurrent_generations": 3,
     "chat_llm_timeout_seconds": 300,
+    "chat_rag_enabled": True,  # master switch: off = no retrieval anywhere in the assistant
     "chat_rag_enabled_default": False,
+    "chat_rag_auto_index": True,  # index a file for retrieval when its summary finishes
     "chat_rag_top_k": 5,
     "chat_rag_similarity_threshold": 0.4,
+    "chat_tools_enabled": True,  # master switch: off = the assistant never calls tools
+    "chat_tools_allow_write": True,  # offer tools that create tasks, log time, link files
+    "chat_tools_max_rounds": 5,  # tool rounds before the answer is taken as is
+    # Approval per tool, "ask" | "auto" (front-only); unlisted tools ask first.
+    "chat_tools_approval": {"get_chat_context": "auto", "edit_chat_context": "auto"},
+    # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
+    "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
+    "upload_duplicate_check": True,  # ask before uploading a file whose content already exists
     "chat_presets": [
         [
             "📄 Generate Academic Summary",

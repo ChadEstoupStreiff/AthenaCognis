@@ -24,11 +24,13 @@ from controllers.mail import (
     batch,
     drafts,
     folders,
+    mailing_lists,
     outbox,
     rule_log,
     rules,
     service,
     store,
+    sync_progress,
     threads,
     trash,
     unsubscribe,
@@ -290,6 +292,20 @@ def split_ids(raw: str | None) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+@router.get("/sync/progress")
+def sync_progress_steps() -> list[JsonDict]:
+    """
+    List the step each running account sync is at (the front polls it while syncing)
+
+    Returns:
+        list[JsonDict]: per account being synced: its current step
+    """
+    return [
+        {"account_id": step.account_id, "step": step.step}
+        for step in sync_progress.current()
+    ]
+
+
 @router.post("/sync")
 def sync(account_ids: str | None = None) -> list[JsonDict]:
     """
@@ -423,7 +439,7 @@ def list_messages(
 @router.get("/folders")
 def list_folders(account_ids: str | None = None) -> list[JsonDict]:
     """
-    List the server folders (besides the inbox and Sent) found at the last sync
+    List the server folders (besides the inbox and Sent) found at the last reload
 
     Args:
         account_ids (str | None): only these accounts (comma-separated)
@@ -687,6 +703,31 @@ class FolderCreateBody(BaseModel):
     account_id: str
     parent: str | None = Field(None, max_length=255)
     name: str = Field(..., min_length=1, max_length=255)
+
+
+@router.post("/folders/reload")
+def reload_folders(account_ids: str | None = None) -> list[JsonDict]:
+    """
+    Re-list the server folders of some accounts or of all of them (sync only fetches mail)
+
+    Args:
+        account_ids (str | None): only these accounts (comma-separated)
+    Returns:
+        list[JsonDict]: per account: folders stored and error
+    Raises:
+        HTTPException: 404 unknown account
+    """
+    ids = split_ids(account_ids) or service.all_account_ids()
+    with http_errors():
+        results = [service.reload_folders(account_id) for account_id in ids]
+    return [
+        {
+            "account_id": result.account_id,
+            "folders": result.folders,
+            "error": result.error,
+        }
+        for result in results
+    ]
 
 
 @router.post("/folders/create")
@@ -1234,6 +1275,31 @@ def suggest_addresses(
         return [
             seen.view()
             for seen in address_book.suggest_addresses(session, search, limit)
+        ]
+
+
+class RecipientsBody(BaseModel):
+    """Recipients checked before sending (To, Cc and Bcc together)."""
+
+    addresses: list[str] = Field(
+        default_factory=list, max_items=mailing_lists.MAX_CHECKED_ADDRESSES
+    )
+
+
+@router.post("/mailing-lists")
+def detect_mailing_lists(body: RecipientsBody) -> list[JsonDict]:
+    """
+    Find which recipients are mailing lists (stored list headers, list-like names)
+
+    Args:
+        body (RecipientsBody): recipients
+    Returns:
+        list[JsonDict]: lists with name and reason, in recipient order
+    """
+    with store.session_scope() as session:
+        return [
+            found.view()
+            for found in mailing_lists.detect_mailing_lists(session, body.addresses)
         ]
 
 

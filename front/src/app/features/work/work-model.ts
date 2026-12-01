@@ -47,7 +47,7 @@ export const DEFAULT_CARD_INLINE: readonly CardField[] = ['projects', 'tags', 'p
 
 /** Default and bounds of the visible board columns setting. */
 export const DEFAULT_VISIBLE_COLUMNS = 6;
-export const MIN_VISIBLE_COLUMNS = 1;
+export const MIN_VISIBLE_COLUMNS = 4;
 export const MAX_VISIBLE_COLUMNS = 12;
 
 const ISO_DATE_LENGTH = 10;
@@ -287,11 +287,22 @@ export function cardInlineFields(value: SettingValue | undefined): ReadonlySet<C
  *
  * @param setting - Stored `work_max_visible_columns` setting.
  * @param columnCount - Columns of the board.
- * @returns Columns shown at once (the others scroll), at least one.
+ * @returns Slots shown at once (the others scroll), at least `MIN_VISIBLE_COLUMNS`.
  */
 export function visibleColumnCount(setting: number, columnCount: number): number {
   const limit = Number.isFinite(setting)
     ? Math.min(MAX_VISIBLE_COLUMNS, Math.max(MIN_VISIBLE_COLUMNS, Math.round(setting)))
     : DEFAULT_VISIBLE_COLUMNS;
   return Math.max(MIN_VISIBLE_COLUMNS, Math.min(limit, columnCount));
+}
+
+/**
+ * Dotted placeholders filling the slots left empty by a small board (the add button takes the last).
+ *
+ * @param slots - Slots sharing the board width (`visibleColumnCount`).
+ * @param columnCount - Columns of the board.
+ * @returns Placeholder count, zero once the columns reach the add button slot.
+ */
+export function placeholderColumnCount(slots: number, columnCount: number): number {
+  return Math.max(0, slots - columnCount - 1);
 }

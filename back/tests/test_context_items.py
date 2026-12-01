@@ -1,0 +1,140 @@
+"""Items attached to chat messages: search per kind, rendering, prompt building."""
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from conftest import SessionFactory
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import views.chat
+from controllers.assistant import context_items, read_tools
+from controllers.assistant.context_items import (
+    MISSING_ITEM,
+    Attachment,
+    parse_attachments,
+    render_attachment,
+    search_items,
+)
+from controllers.ChatManager import ChatManager
+from db.models import (
+    ChatMessage,
+    ChatSession,
+    Contact,
+    ContactProject,
+    Project,
+    Task,
+    TaskProject,
+)
+
+
+@pytest.fixture
+def data(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """
+    A project, a contact, two tasks and two post-its on the test database
+
+    Args:
+        session_factory (SessionFactory): test database
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        tmp_path (Path): temporary folder
+    Returns:
+        Path: post-it folder
+    """
+    for module in ("controllers.assistant.read_tools", "controllers.assistant.context_items", "controllers.ChatManager"):
+        monkeypatch.setattr(f"{module}.get_db", session_factory)
+    notes = tmp_path / "2026-02-03" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "standup.md").write_text("Budget review with Ada")
+    (notes / "ideas.md").write_text("Nothing here")
+    monkeypatch.setattr(context_items, "walk_files", lambda: [str(path) for path in notes.iterdir()])
+    with session_factory() as db:
+        db.add_all(
+            [
+                Project(name="Alpha", color="#000", description="Grant work", todo='[{"Done": true, "Task": "Draft"}]'),
+                Contact(id="c1", name="Ada Lovelace", email="ada@example.org", notes="Prefers mail"),
+                Task(id="t1", title="Write budget", end_date=datetime(2026, 3, 1)),
+                Task(id="t2", title="Old thing", completed=datetime(2026, 1, 1)),
+            ]
+        )
+        db.flush()
+        db.add_all([TaskProject(task_id="t1", project_name="Alpha"), ContactProject(contact_id="c1", project_name="Alpha")])
+        db.commit()
+    return notes
+
+
+def test_search_lists_open_tasks_first_and_filters(data: Path) -> None:
+    """
+    List open tasks before completed ones; filter by text
+    """
+    assert [item.ref for item in search_items("task", None)] == ["t1", "t2"]
+    assert [item.title for item in search_items("task", "budget")] == ["Write budget"]
+    assert search_items("task", "budget")[0].subtitle == "Alpha"
+
+
+def test_search_notes_by_name_or_content(data: Path) -> None:
+    """
+    Match post-its on their name or their text
+    """
+    assert [item.title for item in search_items("note", "ada")] == ["standup"]
+    assert {item.title for item in search_items("note", "")} == {"standup", "ideas"}
+
+
+def test_search_people_and_projects(data: Path) -> None:
+    """
+    Find people and projects by text
+    """
+    assert search_items("contact", "lovelace")[0].ref == "c1"
+    assert search_items("project", "grant")[0].ref == "Alpha"
+
+
+def test_render_reads_fresh_details_and_survives_deletion(data: Path) -> None:
+    """
+    Render tasks, people and projects with their details; deleted items become a notice
+    """
+    task = render_attachment(Attachment("task", "t1", "Write budget"))
+    assert "Due: 2026-03-01" in task and "Projects: Alpha" in task
+    assert "Prefers mail" in render_attachment(Attachment("contact", "c1", "Ada"))
+    assert "[x] Draft" in render_attachment(Attachment("project", "Alpha", "Alpha"))
+    assert MISSING_ITEM in render_attachment(Attachment("task", "gone", "Gone"))
+
+
+def test_parse_skips_malformed_items() -> None:
+    """
+    Keep only well-formed attachments of known kinds
+    """
+    raw = json.dumps([{"kind": "task", "ref": "t1", "title": "A"}, {"kind": "bogus", "ref": "x"}, {"kind": "mail"}])
+    assert parse_attachments(raw) == [Attachment("task", "t1", "A")]
+    assert parse_attachments("not json") == []
+
+
+def test_attachments_reach_the_prompt(data: Path, session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Send attached items' details to the model with the message
+    """
+    monkeypatch.setattr("controllers.ChatManager.get_model_context_tokens", lambda ai_type, model: 100000)
+    with session_factory() as db:
+        db.add(ChatSession(id="s1", title="t", date=datetime.now()))
+        db.add(
+            ChatMessage(
+                session_id="s1", user="user", content="Status?", date=datetime.now(),
+                attachments=json.dumps([{"kind": "task", "ref": "t1", "title": "Write budget"}]),
+            )
+        )
+        db.commit()
+    messages, _files, _calendars, _query = ChatManager.build_messages("s1")
+    text = " ".join(part["text"] for part in messages[-1]["content"] if part["type"] == "text")
+    assert "--- Task ---" in text and "Write budget" in text
+
+
+def test_search_endpoint_validates_the_kind(data: Path) -> None:
+    """
+    Serve search results and refuse unknown kinds
+    """
+    app = FastAPI()
+    app.include_router(views.chat.router)
+    client = TestClient(app)
+    assert client.get("/chat/context/search", params={"kind": "project"}).json()[0]["ref"] == "Alpha"
+    assert client.get("/chat/context/search", params={"kind": "bogus"}).status_code == 422
+    assert read_tools.contact_rows(None, 5)[0]["name"] == "Ada Lovelace"

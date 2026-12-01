@@ -15,6 +15,39 @@ export interface BackendChatMessage {
   readonly files: string | null;
   readonly calendar: string | null;
   readonly content: string;
+  /** Tool calls of an answer (JSON list), absent or null when no tool ran. */
+  readonly tools?: string | null;
+  /** Attached tasks, mail, people and projects (JSON list), absent or null when none. */
+  readonly attachments?: string | null;
+}
+
+/** Kind of item the attach picker searches (post-its are attached as files). */
+export type ContextKind = 'task' | 'mail' | 'note' | 'contact' | 'project';
+
+/** Search result of the attach picker (`GET /chat/context/search`). */
+export interface ContextItem {
+  readonly kind: ContextKind;
+  /** Task id, mail id, note path, contact id or project name. */
+  readonly ref: string;
+  readonly title: string;
+  readonly subtitle: string | null;
+  /** `YYYY-MM-DD` (due day, mail day, note day), null when none. */
+  readonly date: string | null;
+}
+
+/** Task, mail, person or project attached to a message. */
+export interface ChatAttachment {
+  readonly kind: Exclude<ContextKind, 'note'>;
+  readonly ref: string;
+  readonly title: string;
+}
+
+/** One tool call the assistant made while answering. */
+export interface ChatToolCall {
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
+  readonly ok: boolean;
+  readonly result: string;
 }
 
 /** Calendar record as the chat backend expects it (`ChatMessageRequest.calendars`). */
@@ -28,10 +61,10 @@ export interface ChatCalendar {
   readonly attendees: string | null;
 }
 
-/** File attached to a message (`retrieved` = found by RAG). */
+/** File attached to a message (`retrieved` = found by RAG, `agent` = added by the assistant). */
 export interface ChatFile {
   readonly path: string;
-  readonly source: 'manual' | 'retrieved';
+  readonly source: 'manual' | 'retrieved' | 'agent';
 }
 
 /** Who wrote a message. */
@@ -47,25 +80,75 @@ export interface ChatMessage {
   readonly content: string;
   readonly files: readonly ChatFile[];
   readonly calendars: readonly ChatCalendar[];
+  readonly tools: readonly ChatToolCall[];
+  readonly attachments: readonly ChatAttachment[];
+}
+
+/** Retrieval, tools and approval of one answer (`POST /chat/{id}/regenerate`). */
+export interface ChatGenerationOptions {
+  readonly rag_enabled: boolean;
+  /** Tools picked for this answer (empty: none). */
+  readonly tools: readonly string[];
+  /** Picked tools whose calls wait for the user's approval. */
+  readonly ask: readonly string[];
 }
 
 /** Body of `POST /chat/{id}/message`. */
-export interface ChatMessageRequest {
+export interface ChatMessageRequest extends ChatGenerationOptions {
   readonly user_description?: string;
   readonly content: string;
   readonly files: readonly string[];
   readonly calendars: readonly ChatCalendar[];
-  readonly rag_enabled: boolean;
+  readonly attachments: readonly ChatAttachment[];
+}
+
+/** Tool approval: run calls at once, or wait for the user. */
+export type ToolApproval = 'auto' | 'ask';
+
+/** Tool call waiting for the user's approval. */
+export interface ChatPendingCall {
+  readonly name: string;
+  readonly arguments: Readonly<Record<string, unknown>>;
 }
 
 /** Generation state (`GET /chat/{id}/is_running`). */
 export interface ChatRunState {
   readonly state: 'running' | 'not_running';
   readonly answer?: string;
+  /** Tool calls finished so far. */
+  readonly tools?: readonly ChatToolCall[];
+  /** Tool calls waiting for approval (ask-first mode). */
+  readonly pending?: readonly ChatPendingCall[];
 }
 
 /** Message preset (stored as `[title, message]` in the `chat_presets` setting). */
 export interface ChatPreset {
   readonly title: string;
   readonly message: string;
+}
+
+/** Coverage and build progress of the retrieval (RAG) index (`GET /chat/rag/status`). */
+export interface RagIndexStatus {
+  /** Summarized files with an embedding. */
+  readonly indexed: number;
+  /** Summarized files (only summarized files can be indexed). */
+  readonly indexable: number;
+  readonly running: boolean;
+  /** Files encoded by the current or last build. */
+  readonly done: number;
+  /** Files the current or last build had to encode. */
+  readonly total: number;
+  readonly error: string | null;
+}
+
+/** Assistant tool (`GET /chat/tools`). */
+export interface AssistantTool {
+  readonly name: string;
+  readonly description: string;
+  /** Changes the user's data (create, log, link); gated by "Allow changes". */
+  readonly writes: boolean;
+  /** Popup section. */
+  readonly group: 'search' | 'edit';
+  /** Offered to the model with the current settings. */
+  readonly enabled: boolean;
 }

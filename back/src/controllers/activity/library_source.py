@@ -1,6 +1,5 @@
 """Library data source: files uploaded and processed (summary, transcription, OCR, tree)."""
 
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -14,18 +13,20 @@ from controllers.activity.base import (
 )
 from controllers.activity.common import (
     LIBRARY_ROOT,
+    NO_LABELS,
+    FileLabels,
     ProcessedFile,
     SharedFile,
     days_of,
     excerpt,
+    label_details,
+    labels_by_file,
     library_folders,
     parse_shared,
     processed_files,
     research_files,
     session_scope,
     tag_names,
-    projects_by_file,
-    tags_by_file,
     uploaded_files,
 )
 from controllers.activity.config import ConfigField, SourceConfig, options_of
@@ -88,17 +89,6 @@ def keep_file(
     return not wanted_tags or bool(tags & set(wanted_tags))
 
 
-@dataclass(frozen=True)
-class FileLabels:
-    """Tags and projects of one file."""
-
-    tags: frozenset[str] = frozenset()
-    projects: frozenset[str] = frozenset()
-
-
-NO_LABELS = FileLabels()
-
-
 def file_activity(
     file: SharedFile,
     kind: str,
@@ -118,11 +108,11 @@ def file_activity(
     Returns:
         Activity: normalized activity
     """
-    details = {"folder": file.folder, "event": EVENT_TITLES[kind]}
-    if labels.tags:
-        details["tags"] = ", ".join(sorted(labels.tags))
-    if labels.projects:
-        details["projects"] = ", ".join(sorted(labels.projects))
+    details = {
+        "folder": file.folder,
+        "event": EVENT_TITLES[kind],
+        **label_details(labels),
+    }
     if result is not None and result.keywords:
         details["keywords"] = excerpt(result.keywords, 120)
     return Activity(
@@ -238,14 +228,7 @@ class LibraryDataSource(DataSource):
             results = processed_files(session, (window.start, window.end), events)
             skipped = research_files(session) if config.flag("skip_research") else set()
             paths = [file.path for file, _ in uploads] + [item.file for item in results]
-            tags = tags_by_file(session, paths)
-            projects = projects_by_file(session, paths)
-        labels = {
-            path: FileLabels(
-                frozenset(tags.get(path, set())), frozenset(projects.get(path, set()))
-            )
-            for path in paths
-        }
+            labels = labels_by_file(session, paths)
         events_found: list[tuple[SharedFile, str, datetime, ProcessedFile | None]] = [
             (file, "uploaded", moment, None) for file, moment in uploads
         ]

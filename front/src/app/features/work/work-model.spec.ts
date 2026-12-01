@@ -9,6 +9,7 @@ import {
   dueTone,
   matchesFilters,
   overdueCount,
+  placeholderColumnCount,
   timelineGroups,
   toUpsert,
   visibleColumnCount,
@@ -126,11 +127,20 @@ describe('work model', () => {
   });
 
   it('limits the visible columns', () => {
-    expect(visibleColumnCount(6, 3)).toBe(3);
+    expect(visibleColumnCount(6, 5)).toBe(5);
+    expect(visibleColumnCount(6, 3)).toBe(4);
     expect(visibleColumnCount(4, 9)).toBe(4);
-    expect(visibleColumnCount(0, 9)).toBe(1);
+    expect(visibleColumnCount(0, 9)).toBe(4);
     expect(visibleColumnCount(99, 20)).toBe(12);
     expect(visibleColumnCount(Number.NaN, 9)).toBe(6);
-    expect(visibleColumnCount(6, 0)).toBe(1);
+    expect(visibleColumnCount(6, 0)).toBe(4);
+  });
+
+  it('fills a small board with placeholders up to the add button', () => {
+    expect(placeholderColumnCount(4, 0)).toBe(3);
+    expect(placeholderColumnCount(4, 2)).toBe(1);
+    expect(placeholderColumnCount(4, 3)).toBe(0);
+    expect(placeholderColumnCount(4, 4)).toBe(0);
+    expect(placeholderColumnCount(5, 5)).toBe(0);
   });
 });

@@ -145,6 +145,19 @@ export interface MailSyncResult {
   readonly error: string | null;
 }
 
+/** Outcome of `POST /mail/folders/reload` for one account. */
+export interface MailFolderReload {
+  readonly account_id: string;
+  readonly folders: number;
+  readonly error: string | null;
+}
+
+/** Step a running account sync is at (`GET /mail/sync/progress`). */
+export interface MailSyncStep {
+  readonly account_id: string;
+  readonly step: string;
+}
+
 /** File uploaded with `POST /mail/uploads`, attached to a message being written. */
 export interface MailUploadRef {
   readonly id: string;
@@ -390,6 +403,14 @@ export type MailBatchAction = 'read' | 'unread' | 'flag' | 'unflag' | 'pin' | 'u
 export interface MailUnsubscribeResult {
   readonly method: 'one_click' | 'mailto' | 'link';
   readonly url: string | null;
+}
+
+/** Recipient `POST /mail/mailing-lists` recognized as a mailing list, and how. */
+export interface MailMailingList {
+  readonly email: string;
+  /** List name from its List-Id header, '' when unknown. */
+  readonly name: string;
+  readonly reason: 'list-post' | 'list-id' | 'mailing-list' | 'name';
 }
 
 /** Body of `PUT /mail/senders/{email}` (omitted = unchanged). */

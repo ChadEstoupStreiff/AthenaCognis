@@ -9,6 +9,8 @@ import type {
   MailDraft,
   MailDraftInput,
   MailFolder,
+  MailFolderReload,
+  MailMailingList,
   MailOutboxItem,
   MailOutgoing,
   MailProvider,
@@ -20,6 +22,7 @@ import type {
   MailStateChange,
   MailSummary,
   MailSyncResult,
+  MailSyncStep,
   MailTrash,
   MailUnsubscribeResult,
   MailUploadRef,
@@ -170,6 +173,15 @@ export class MailApi {
     });
     this.sync.invalidate('mail');
     return results;
+  }
+
+  /**
+   * Step each running account sync is at.
+   *
+   * @returns One entry per account being synced.
+   */
+  async syncProgress(): Promise<MailSyncStep[]> {
+    return this.api.get<MailSyncStep[]>(backendUrl('/mail/sync/progress'), { silent: true });
   }
 
   /**
@@ -381,6 +393,22 @@ export class MailApi {
       account_ids: accountIds,
     });
     return result.queued;
+  }
+
+  /**
+   * Re-list the server folders (sync only fetches their mail).
+   *
+   * @param accountIds - Only these accounts, empty for all.
+   * @returns Results per account.
+   */
+  async reloadFolders(accountIds: readonly string[]): Promise<MailFolderReload[]> {
+    const results = await this.api.post<MailFolderReload[]>(
+      backendUrl('/mail/folders/reload'),
+      undefined,
+      { params: { account_ids: idsParam(accountIds) } },
+    );
+    this.sync.invalidate('mail');
+    return results;
   }
 
   /**
@@ -692,6 +720,20 @@ export class MailApi {
       params: { search },
       silent: true,
     });
+  }
+
+  /**
+   * Recipients that are mailing lists (stored list headers, list-like names).
+   *
+   * @param addresses - To, Cc and Bcc recipients.
+   * @returns Lists, in recipient order.
+   */
+  mailingLists(addresses: readonly string[]): Promise<MailMailingList[]> {
+    return this.api.post<MailMailingList[]>(
+      backendUrl('/mail/mailing-lists'),
+      { addresses },
+      { silent: true },
+    );
   }
 
   /**

@@ -1,0 +1,64 @@
+import type { ChatAttachment, ContextKind } from '@domain/contracts';
+
+/** Label and icon of an attachable kind. */
+export interface ContextKindMeta {
+  readonly kind: ContextKind;
+  readonly label: string;
+  readonly icon: string;
+}
+
+/** Attachable kinds, in menu order. */
+export const CONTEXT_KINDS: readonly ContextKindMeta[] = [
+  { kind: 'task', label: 'Tasks', icon: 'pi pi-check-square' },
+  { kind: 'mail', label: 'Mail', icon: 'pi pi-envelope' },
+  { kind: 'note', label: 'Post-its', icon: 'pi pi-pen-to-square' },
+  { kind: 'contact', label: 'People', icon: 'pi pi-users' },
+  { kind: 'project', label: 'Projects', icon: 'pi pi-briefcase' },
+];
+
+/** Where an attachment chip leads. */
+export interface AttachmentLink {
+  readonly commands: readonly string[];
+  readonly queryParams: Readonly<Record<string, string>> | null;
+}
+
+/**
+ * Icon of a kind.
+ *
+ * @param kind - Kind.
+ * @returns PrimeIcons class.
+ */
+export function kindIcon(kind: ContextKind): string {
+  return CONTEXT_KINDS.find((meta) => meta.kind === kind)?.icon ?? 'pi pi-link';
+}
+
+/**
+ * Page showing an attached item.
+ *
+ * @param attachment - Attachment.
+ * @returns Route commands and query parameters.
+ */
+export function attachmentLink(attachment: ChatAttachment): AttachmentLink {
+  switch (attachment.kind) {
+    case 'mail':
+      return { commands: ['/mail'], queryParams: { open: attachment.ref } };
+    case 'contact':
+      return { commands: ['/people', attachment.ref], queryParams: null };
+    case 'project':
+      return { commands: ['/projects', attachment.ref], queryParams: null };
+    case 'task':
+      return { commands: ['/work'], queryParams: null };
+  }
+}
+
+/**
+ * Key identifying an attachment (to avoid duplicates).
+ *
+ * @param item - Kind and ref.
+ * @param item.kind - Kind.
+ * @param item.ref - Id, path or name.
+ * @returns `kind:ref`.
+ */
+export function attachmentKey(item: { readonly kind: ContextKind; readonly ref: string }): string {
+  return `${item.kind}:${item.ref}`;
+}

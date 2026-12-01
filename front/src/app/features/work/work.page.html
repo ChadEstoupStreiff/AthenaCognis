@@ -238,7 +238,15 @@
               />
             </section>
           }
-          <button type="button" class="add-column" (click)="editColumn(null)">
+          @for (slot of placeholders(); track $index) {
+            <div class="column-slot placeholder" aria-hidden="true"></div>
+          }
+          <button
+            type="button"
+            class="add-column"
+            [class.column-slot]="addInSlot()"
+            (click)="editColumn(null)"
+          >
             <i class="pi pi-plus"></i> Add column
           </button>
         </div>

@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { lastValueFrom, tap } from 'rxjs';
+import { ConfirmationService, ConfirmEventType } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { DatePickerModule } from 'primeng/datepicker';
@@ -21,16 +22,29 @@ import { formatLocalDate } from '@domain/time';
 import { toApiProblem } from '../../core/api/api-error';
 import { CaptureService } from '../../core/capture/capture.service';
 import { CatalogStore } from '../../core/catalog/catalog.store';
+import { DuplicateCheck } from '../../core/files/duplicates';
 import { FilesApi } from '../../core/files/files.api';
 import { NotifyService } from '../../core/notify/notify.service';
+import { SettingsStore } from '../../core/settings/settings.store';
 import { viewerCommands } from '../../shared/files/file-row';
 import { BytesPipe } from '../../shared/pipes/bytes.pipe';
 import { TagChipComponent } from '../../shared/ui/tag-chip.component';
-import { numberedName, storedNameHint, type UploadItem, type UploadOverride } from './upload-item';
+import {
+  type DuplicateFound,
+  duplicateQuestion,
+  libraryPath,
+  numberedName,
+  storedNameHint,
+  type UploadItem,
+  type UploadOverride,
+} from './upload-item';
 
 const UPLOAD_FOLDER = 'uploads';
 const PERCENT = 100;
 const MAX_RENAME_ATTEMPTS = 50;
+
+/** Answer to the duplicate question. */
+type DuplicateChoice = 'upload' | 'skip' | 'cancel';
 
 /** Upload dialog: drop files, set date/projects/tags/people, rename, upload with progress. */
 @Component({
@@ -57,6 +71,9 @@ export class UploadDialogComponent {
   private readonly files = inject(FilesApi);
   private readonly notify = inject(NotifyService);
   private readonly router = inject(Router);
+  private readonly duplicates = inject(DuplicateCheck);
+  private readonly settings = inject(SettingsStore);
+  private readonly confirm = inject(ConfirmationService);
   private nextId = 0;
 
   protected readonly items = signal<readonly UploadItem[]>([]);
@@ -172,6 +189,9 @@ export class UploadDialogComponent {
     this.busy.set(true);
     try {
       await this.resolveConflicts();
+      if (!(await this.handleDuplicates())) {
+        return;
+      }
       for (const item of this.items().filter(
         (candidate) => candidate.state === 'ready' || candidate.state === 'error',
       )) {
@@ -246,6 +266,66 @@ export class UploadDialogComponent {
         this.patch(item.id, { name, message: `Renamed: ${entry.storedName} already exists.` });
       }
     }
+  }
+
+  /**
+   * Ask before uploading files already in the library; skip them when asked.
+   *
+   * @returns `false` when the user cancels the upload.
+   */
+  private async handleDuplicates(): Promise<boolean> {
+    if (this.settings.values()['upload_duplicate_check'] === false) {
+      return true;
+    }
+    const pending = this.items().filter((item) => item.state === 'ready' || item.state === 'error');
+    let matches: string[][];
+    try {
+      matches = await this.duplicates.find(pending.map((item) => item.file));
+    } catch {
+      // The check is a convenience: never block an upload because it failed.
+      return true;
+    }
+    const found = pending.flatMap((item, index) => {
+      const paths = matches[index] ?? [];
+      return paths.length === 0 ? [] : [{ item, paths }];
+    });
+    if (found.length === 0) {
+      return true;
+    }
+    for (const { item, paths } of found) {
+      this.patch(item.id, { message: `Already in the library: ${paths.map(libraryPath).join(', ')}` });
+    }
+    const choice = await this.askDuplicates(found.map(({ item, paths }) => ({ name: item.name, paths })));
+    if (choice === 'skip') {
+      const skipped = new Set(found.map(({ item }) => item.id));
+      this.items.update((items) => items.filter((item) => !skipped.has(item.id)));
+      this.notify.info(`${String(skipped.size)} duplicate(s) skipped.`);
+    }
+    return choice !== 'cancel';
+  }
+
+  /**
+   * Ask what to do with duplicates.
+   *
+   * @param found - Duplicates.
+   * @returns Upload anyway, skip them, or cancel (dialog closed).
+   */
+  private askDuplicates(found: readonly DuplicateFound[]): Promise<DuplicateChoice> {
+    return new Promise((resolve) => {
+      this.confirm.confirm({
+        header: 'Already in the library',
+        message: duplicateQuestion(found),
+        icon: 'pi pi-copy',
+        acceptButtonProps: { label: 'Upload anyway' },
+        rejectButtonProps: { label: 'Skip duplicates', severity: 'secondary', outlined: true },
+        accept: () => {
+          resolve('upload');
+        },
+        reject: (type: ConfirmEventType) => {
+          resolve(type === ConfirmEventType.REJECT ? 'skip' : 'cancel');
+        },
+      });
+    });
   }
 
   /**

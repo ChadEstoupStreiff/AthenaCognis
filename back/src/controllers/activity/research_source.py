@@ -18,12 +18,17 @@ from controllers.activity.base import (
 )
 from controllers.activity.common import (
     LIBRARY_ROOT,
+    NO_LABELS,
+    FileLabels,
     SharedFile,
     days_of,
     excerpt,
+    label_details,
+    labels_by_file,
     parse_shared,
     processed_files,
     research_files,
+    research_tag,
     session_scope,
     typed_column,
     uploaded_files,
@@ -53,6 +58,8 @@ RESEARCH_CONTENT = [
     ContentField("journal", "Journal"),
     ContentField("doi", "DOI", default=False),
     ContentField("validated", "Validated", default=False),
+    ContentField("tags", "Tags"),
+    ContentField("projects", "Projects"),
 ]
 
 
@@ -99,6 +106,25 @@ def infos_of(files: list[SharedFile]) -> dict[str, JsonDict]:
         return {keys[key]: paper_info(value) for key, value in rows}
 
 
+def labels_of(files: list[SharedFile]) -> dict[str, FileLabels]:
+    """
+    Load the tags and projects of papers, the research tag left out
+
+    Args:
+        files (list[SharedFile]): papers
+    Returns:
+        dict[str, FileLabels]: labels per path
+    """
+    with session_scope() as session:
+        labels = labels_by_file(session, [file.path for file in files])
+        tag = research_tag(session)
+    hidden = frozenset({tag}) if tag else frozenset()
+    return {
+        path: FileLabels(label.tags - hidden, label.projects)
+        for path, label in labels.items()
+    }
+
+
 def text_of(info: JsonDict, field: str) -> str:
     """
     Text field of metadata
@@ -114,7 +140,12 @@ def text_of(info: JsonDict, field: str) -> str:
 
 
 def paper_activity(
-    file: SharedFile, kind: str, moment: datetime, info: JsonDict, summary: str
+    file: SharedFile,
+    kind: str,
+    moment: datetime,
+    info: JsonDict,
+    summary: str,
+    labels: FileLabels = NO_LABELS,
 ) -> Activity:
     """
     Build the activity of one paper event
@@ -125,6 +156,7 @@ def paper_activity(
         moment (datetime): when it happened
         info (JsonDict): metadata
         summary (str): summary text, empty for an addition
+        labels (FileLabels): tags and projects of the paper
     Returns:
         Activity: normalized activity
     """
@@ -137,6 +169,7 @@ def paper_activity(
         if text_of(info, field)
     }
     details["validated"] = "yes" if info.get("validated") is True else "no"
+    details.update(label_details(labels))
     return Activity(
         id=f"research:{kind}:{file.path}",
         source=RESEARCH_DESCRIPTOR.key,
@@ -245,13 +278,26 @@ class ResearchDataSource(DataSource):
             file for file, _ in summarized if file is not None
         ]
         infos = infos_of(files)
+        labels = labels_of(files)
         activities = [
-            paper_activity(file, "added", moment, infos.get(file.path, {}), "")
+            paper_activity(
+                file,
+                "added",
+                moment,
+                infos.get(file.path, {}),
+                "",
+                labels.get(file.path, NO_LABELS),
+            )
             for file, moment in added
         ]
         activities += [
             paper_activity(
-                file, "summary", item.occurred_at, infos.get(file.path, {}), item.text
+                file,
+                "summary",
+                item.occurred_at,
+                infos.get(file.path, {}),
+                item.text,
+                labels.get(file.path, NO_LABELS),
             )
             for file, item in summarized
             if file is not None

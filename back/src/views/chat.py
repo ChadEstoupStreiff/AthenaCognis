@@ -1,15 +1,88 @@
-from typing import List, Optional
+from dataclasses import asdict
+from typing import Dict, List, Literal, Optional
 
+from controllers.assistant.catalog import tool_summaries
+from controllers.assistant.config import load_config
+from controllers.assistant.context_items import ContextKind, search_items
 from controllers.ChatManager import ChatManager
+from controllers.rag_index import RagIndex
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
 
+@router.get("/rag/status")
+def rag_status() -> Dict[str, object]:
+    """
+    Report how much of the library retrieval can find
+
+    Returns:
+        Dict[str, object]: indexed and indexable files, build progress
+    """
+    return asdict(RagIndex.status())
+
+
+@router.post("/rag/index")
+def rag_index() -> Dict[str, object]:
+    """
+    Start indexing the summarized files missing from the retrieval index
+
+    Returns:
+        Dict[str, object]: whether a build started, and the status
+    """
+    started = RagIndex.start()
+    return {"started": started, **asdict(RagIndex.status())}
+
+
+@router.get("/context/search")
+def search_context(kind: ContextKind, query: Optional[str] = None) -> List[Dict[str, object]]:
+    """
+    Search tasks, mail, post-its, people or projects to attach to a message
+
+    Args:
+        kind (ContextKind): item kind
+        query (Optional[str]): text to look for; empty lists recent or all items
+    Returns:
+        List[Dict[str, object]]: items (kind, ref, title, subtitle, date)
+    """
+    return [asdict(item) for item in search_items(kind, query)]
+
+
+@router.get("/tools")
+def list_tools() -> List[Dict[str, object]]:
+    """
+    List the assistant tools and whether the settings enable them
+
+    Returns:
+        List[Dict[str, object]]: name, description, writes, enabled
+    """
+    return tool_summaries(load_config())
+
+
 @router.get("/list")
 def list_chat_sessions():
     return ChatManager.list_chats()
+
+
+class ApprovalRequest(BaseModel):
+    """Approval per pending tool call, in order."""
+
+    approved: List[bool]
+
+
+@router.post("/{session_id}/approve")
+def approve_tool_calls(session_id: str, request: ApprovalRequest) -> Dict[str, str]:
+    """
+    Approve or decline the tool calls a running answer waits on (ask-first mode)
+
+    Args:
+        session_id (str): session id
+        request (ApprovalRequest): decisions
+    Returns:
+        Dict[str, str]: confirmation
+    """
+    return ChatManager.approve(session_id, request.approved)
 
 
 @router.get("/{session_id}/is_running")
@@ -47,12 +120,44 @@ def delete_chat_session(session_id: str):
     return ChatManager.delete(session_id)
 
 
-class ChatMessageRequest(BaseModel):
+class GenerationOptions(BaseModel):
+    """Retrieval, tools and approval of one answer."""
+
+    rag_enabled: bool = True
+    # Tools picked for this answer: None = every tool the settings allow, [] = none.
+    tools: Optional[List[str]] = None
+    # Tools whose calls wait for the user's approval (ask first); the others run at once.
+    ask: Optional[List[str]] = None
+
+
+@router.post("/{session_id}/regenerate")
+def regenerate_answer(session_id: str, options: GenerationOptions) -> Dict[str, str]:
+    """
+    Answer the last question again (after an error or an answer lost to a restart)
+
+    Args:
+        session_id (str): session id
+        options (GenerationOptions): retrieval, tools and approval
+    Returns:
+        Dict[str, str]: confirmation
+    """
+    return ChatManager.regenerate(session_id, options.rag_enabled, options.tools, options.ask)
+
+
+class AttachmentModel(BaseModel):
+    """Task, mail, person or project attached to a message."""
+
+    kind: Literal["task", "mail", "contact", "project"]
+    ref: str
+    title: str
+
+
+class ChatMessageRequest(GenerationOptions):
     user_description: Optional[str] = None
     content: str
     files: Optional[List[str]] = None
     calendars: Optional[List[dict]] = None
-    rag_enabled: bool = True
+    attachments: Optional[List[AttachmentModel]] = None
 
 
 @router.post("/{session_id}/message")
@@ -68,4 +173,7 @@ def add_chat_message(session_id: str, request: ChatMessageRequest):
         request.files,
         request.calendars,
         rag_enabled=request.rag_enabled,
+        tool_names=request.tools,
+        ask_tools=request.ask,
+        attachments=[item.dict() for item in request.attachments or []],
     )

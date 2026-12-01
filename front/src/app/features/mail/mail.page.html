@@ -169,9 +169,20 @@
             </span>
           </form>
         } @else {
-          <button type="button" class="view add-folder" (click)="startNewFolder()">
-            <i class="pi pi-plus"></i><span>Add folder</span>
-          </button>
+          <div class="folder-tools">
+            <button type="button" class="view add-folder" (click)="startNewFolder()">
+              <i class="pi pi-plus"></i><span>Add folder</span>
+            </button>
+            <p-button
+              icon="pi pi-refresh"
+              [text]="true"
+              size="small"
+              [loading]="reloadingFolders()"
+              pTooltip="Reload folders from the server"
+              ariaLabel="Reload folders"
+              (onClick)="reloadFolders()"
+            />
+          </div>
         }
         @if (sharedTree().length > 0) {
           <div class="folder-section" title="Folders with the same name in several accounts">
@@ -432,6 +443,9 @@
                 <h2>{{ senderFilter() ?? currentView().label }}</h2>
               }
               <div class="list-actions">
+                @if (syncing() && syncStep(); as step) {
+                  <span class="sync-step ac-muted" aria-live="polite">{{ step }}</span>
+                }
                 <p-button
                   icon="pi pi-refresh"
                   [text]="true"

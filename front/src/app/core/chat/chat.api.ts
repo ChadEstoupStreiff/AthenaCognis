@@ -1,10 +1,15 @@
 import { inject, Injectable } from '@angular/core';
 import type {
+  AssistantTool,
   BackendChatMessage,
   ChatMessage,
+  ChatGenerationOptions,
   ChatMessageRequest,
   ChatRunState,
   ChatSession,
+  ContextItem,
+  ContextKind,
+  RagIndexStatus,
 } from '@domain/contracts';
 import { toChatMessage } from '@domain/mappers';
 import { ApiClient, backendUrl } from '../api/api-client';
@@ -102,5 +107,66 @@ export class ChatApi {
    */
   async cancel(id: string): Promise<void> {
     await this.api.post(backendUrl(`/chat/${id}/cancel`), undefined, { silent: true });
+  }
+
+  /**
+   * Answer the last question again, without adding a message.
+   *
+   * @param id - Session id.
+   * @param options - Retrieval, tools and approval.
+   */
+  async regenerate(id: string, options: ChatGenerationOptions): Promise<void> {
+    await this.api.post(backendUrl(`/chat/${id}/regenerate`), options);
+  }
+
+  /**
+   * Approve or decline the tool calls a running answer waits on.
+   *
+   * @param id - Session id.
+   * @param approved - Decision per pending call, in order.
+   */
+  async approve(id: string, approved: readonly boolean[]): Promise<void> {
+    await this.api.post(backendUrl(`/chat/${id}/approve`), { approved });
+  }
+
+  /**
+   * Coverage and build progress of the retrieval index.
+   *
+   * @returns Status.
+   */
+  ragStatus(): Promise<RagIndexStatus> {
+    return this.api.get<RagIndexStatus>(backendUrl('/chat/rag/status'), { silent: true });
+  }
+
+  /**
+   * Index the summarized files missing from the retrieval index (in the background).
+   *
+   * @returns Status right after the start.
+   */
+  buildRagIndex(): Promise<RagIndexStatus> {
+    return this.api.post<RagIndexStatus>(backendUrl('/chat/rag/index'));
+  }
+
+  /**
+   * Search tasks, mail, post-its, people or projects to attach.
+   *
+   * @param kind - Item kind.
+   * @param query - Text to look for (empty: recent or all items).
+   * @returns Items.
+   */
+  searchContext(kind: ContextKind, query: string): Promise<ContextItem[]> {
+    return this.api.get<ContextItem[]>(backendUrl('/chat/context/search'), {
+      params: { kind, query },
+      silent: true,
+    });
+  }
+
+  /**
+   * Assistant tools and whether the settings enable them.
+   *
+   * @returns Tools.
+   */
+  tools(): Promise<AssistantTool[]> {
+    return this.api.get<AssistantTool[]>(backendUrl('/chat/tools'));
   }
 }

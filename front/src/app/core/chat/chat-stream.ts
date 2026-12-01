@@ -1,4 +1,6 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
+import type { ChatPendingCall, ChatToolCall } from '@domain/contracts';
+import { parseToolCalls } from '@domain/mappers';
 import { ChatApi } from './chat.api';
 
 const POLL_MS = 400;
@@ -17,6 +19,10 @@ export class ChatStream {
   readonly running = signal(false);
   /** Partial answer so far. */
   readonly partial = signal('');
+  /** Tool calls finished so far. */
+  readonly tools = signal<readonly ChatToolCall[]>([]);
+  /** Tool calls waiting for approval. */
+  readonly pending = signal<readonly ChatPendingCall[]>([]);
 
   /** Stop polling on destroy. */
   constructor() {
@@ -36,6 +42,8 @@ export class ChatStream {
     this.stop();
     this.sessionId = sessionId;
     this.grace = justSent ? START_GRACE_POLLS : 0;
+    // A just-sent message is being answered: show it at once, not after the first poll.
+    this.running.set(justSent);
     void this.poll(sessionId, onDone);
   }
 
@@ -48,6 +56,8 @@ export class ChatStream {
     this.sessionId = null;
     this.running.set(false);
     this.partial.set('');
+    this.tools.set([]);
+    this.pending.set([]);
   }
 
   /**
@@ -66,6 +76,8 @@ export class ChatStream {
         this.grace = state.state === 'running' ? 0 : this.grace - 1;
         this.running.set(true);
         this.partial.set(state.answer ?? '');
+        this.tools.set(parseToolCalls(state.tools));
+        this.pending.set(state.pending ?? []);
         this.timer = setTimeout(() => void this.poll(sessionId, onDone), POLL_MS);
         return;
       }

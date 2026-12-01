@@ -23,6 +23,7 @@ import { CaptureService, NO_DEFAULTS } from '../../core/capture/capture.service'
 import { CatalogStore } from '../../core/catalog/catalog.store';
 import { type ContactLink, ContactsApi } from '../../core/people/contacts.api';
 import { AutosaveController } from '../../core/state/autosave';
+import { TimelineApi } from '../../core/timeline/timeline.api';
 import { DataSync } from '../../core/state/data-sync.service';
 import { FileCollectionComponent } from '../../shared/files/file-collection.component';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
@@ -31,6 +32,7 @@ import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { SaveStatusComponent } from '../../shared/ui/save-status.component';
 import { TagChipComponent } from '../../shared/ui/tag-chip.component';
+import { TimelineComponent } from '../../shared/ui/timeline.component';
 import { ContactDialogComponent } from './contact-dialog.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { ContactMailsComponent } from '../mail/contact-mails.component';
@@ -45,6 +47,7 @@ const NOTE_ROWS = 10;
   selector: 'ac-people-page',
   imports: [
     SearchHistoryDirective,
+    TimelineComponent,
     FormsModule,
     RouterLink,
     ButtonModule,
@@ -70,6 +73,7 @@ const NOTE_ROWS = 10;
 })
 export class PeoplePage {
   private readonly contacts = inject(ContactsApi);
+  private readonly timelines = inject(TimelineApi);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
   private readonly confirm = inject(ConfirmationService);
@@ -88,6 +92,7 @@ export class PeoplePage {
   protected readonly picking = signal(false);
   protected readonly notes = signal('');
   protected readonly photoVersion = signal(0);
+  protected readonly tab = signal<string>('about');
   protected readonly avatarSize = AVATAR_SIZE;
   protected readonly noteRows = NOTE_ROWS;
 
@@ -103,6 +108,21 @@ export class PeoplePage {
         : { id, version: this.sync.version('contacts')() + this.sync.version('files')() };
     },
     loader: ({ params }) => this.contacts.get(params.id),
+  });
+  protected readonly timeline = resource({
+    params: () => {
+      const id = this.id();
+      return id === undefined || this.tab() !== 'timeline'
+        ? undefined
+        : {
+            id,
+            version:
+              this.sync.version('files')() +
+              this.sync.version('calendar')() +
+              this.sync.version('tasks')(),
+          };
+    },
+    loader: ({ params }) => this.timelines.contact(params.id),
   });
   protected readonly projectOptions = computed(() =>
     this.catalog.projectList().map((project) => project.name),
@@ -217,6 +237,20 @@ export class PeoplePage {
     for (const name of current.filter((value) => !names.includes(value))) {
       await this.contacts.setLink(contact.id, kind, name, false);
     }
+  }
+
+  /**
+   * Switch tab.
+   *
+   * @param value - Tab value.
+   */
+  protected selectTab(value: string | number | undefined): void {
+    this.tab.set(String(value ?? 'about'));
+  }
+
+  /** Open the boards from a timeline task (People has no task dialog). */
+  protected openBoards(): void {
+    void this.router.navigate(['/work']);
   }
 
   /**

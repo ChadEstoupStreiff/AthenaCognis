@@ -38,6 +38,7 @@
   <p-tabs [value]="activeTab()" (valueChange)="selectTab($event)" [scrollable]="true">
     <p-tablist>
       <p-tab value="overview">Overview</p-tab>
+      <p-tab value="timeline">Timeline</p-tab>
       <p-tab value="files"
         >Files <span class="count">{{ projectFiles.value()?.length ?? '' }}</span></p-tab
       >
@@ -70,6 +71,16 @@
             <ac-todo-list [items]="todo()" (changed)="editTodo($event)" />
           </section>
         </div>
+      </p-tabpanel>
+
+      <p-tabpanel value="timeline">
+        <section class="ac-panel block">
+          <ac-timeline
+            [events]="timeline.value() ?? []"
+            [loading]="timeline.isLoading()"
+            (taskOpen)="openTaskById($event)"
+          />
+        </section>
       </p-tabpanel>
 
       <p-tabpanel value="files">

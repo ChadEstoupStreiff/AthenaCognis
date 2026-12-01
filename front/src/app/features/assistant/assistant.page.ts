@@ -1,25 +1,37 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  type ElementRef,
   inject,
   input,
   linkedSignal,
   resource,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
-import { ConfirmationService } from 'primeng/api';
+import { Router, RouterLink } from '@angular/router';
+import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { MenuModule } from 'primeng/menu';
 import { PopoverModule } from 'primeng/popover';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
-import type { CalendarRecord, ChatCalendar, ChatMessage } from '@domain/contracts';
+import type {
+  CalendarRecord,
+  ChatAttachment,
+  ChatCalendar,
+  ChatFile,
+  ChatMessage,
+  ContextItem,
+  ContextKind,
+} from '@domain/contracts';
 import { fileNameOf, isSharedFilePath } from '@domain/files';
 import { parsePresets, toChatCalendar } from '@domain/mappers';
 import { ChatStream } from '../../core/chat/chat-stream';
@@ -32,8 +44,28 @@ import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { CalendarPickerComponent } from './calendar-picker.component';
 import { PresetsDialogComponent } from './presets-dialog.component';
+import { ContextPickerComponent } from './context-picker.component';
+import {
+  attachmentKey,
+  attachmentLink,
+  type AttachmentLink,
+  CONTEXT_KINDS,
+  kindIcon,
+} from './context-kinds';
+import { ToolApprovalComponent } from './tool-approval.component';
+import { ToolTraceComponent } from './tool-trace.component';
+import { ToolsMenuComponent } from './tools-menu.component';
+import { ToolChoices } from '../../core/chat/tool-choices';
 
 const TITLE_LENGTH = 60;
+/** Icon and tooltip of a message file, by where it came from. */
+const FILE_ORIGIN: Readonly<Record<ChatFile['source'], { icon: string; label: string }>> = {
+  manual: { icon: 'pi pi-paperclip', label: 'Attached' },
+  retrieved: { icon: 'pi pi-search', label: 'Found by search (RAG)' },
+  agent: { icon: 'pi pi-sparkles', label: 'Added to the context by the assistant' },
+};
+/** Distance from the bottom (px) under which new content keeps the view scrolled down. */
+const STICK_THRESHOLD_PX = 80;
 
 /** Assistant: chat sessions grounded on attached files, time entries and (optionally) RAG. */
 @Component({
@@ -47,9 +79,15 @@ const TITLE_LENGTH = 60;
     TextareaModule,
     TooltipModule,
     CalendarPickerComponent,
+    ContextPickerComponent,
+    MenuModule,
+    RouterLink,
     FilePickerDialogComponent,
     MarkdownViewComponent,
     PresetsDialogComponent,
+    ToolApprovalComponent,
+    ToolTraceComponent,
+    ToolsMenuComponent,
   ],
   providers: [ChatStream],
   templateUrl: './assistant.page.html',
@@ -65,6 +103,7 @@ export class AssistantPage {
   private readonly router = inject(Router);
   protected readonly peek = inject(PeekService);
   protected readonly stream = inject(ChatStream);
+  private readonly toolChoices = inject(ToolChoices);
 
   /** Query parameter: session id (one route, so the page survives session switches). */
   readonly session = input<string | undefined>(undefined);
@@ -74,14 +113,40 @@ export class AssistantPage {
   protected readonly draft = signal('');
   protected readonly files = signal<readonly string[]>([]);
   protected readonly calendars = signal<readonly ChatCalendar[]>([]);
+  protected readonly attachments = signal<readonly ChatAttachment[]>([]);
+  protected readonly fileOrigin = FILE_ORIGIN;
+  protected readonly pickingContext = signal(false);
+  protected readonly contextKind = signal<ContextKind>('task');
+  /** Attach menu: files and time entries keep their pickers, the rest share one. */
+  protected readonly attachItems: MenuItem[] = [
+    {
+      label: 'Files',
+      icon: 'pi pi-file',
+      command: (): void => {
+        this.pickingFiles.set(true);
+      },
+    },
+    {
+      label: 'Time entries',
+      icon: 'pi pi-clock',
+      command: (): void => {
+        this.pickingCalendars.set(true);
+      },
+    },
+    { separator: true },
+    ...CONTEXT_KINDS.map((meta) => ({
+      label: meta.label,
+      icon: meta.icon,
+      command: (): void => {
+        this.openContext(meta.kind);
+      },
+    })),
+  ];
   protected readonly sending = signal(false);
   protected readonly pickingFiles = signal(false);
   protected readonly pickingCalendars = signal(false);
   protected readonly managingPresets = signal(false);
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
-  protected readonly ragEnabled = linkedSignal(
-    () => this.settings.values()['chat_rag_enabled_default'] === true,
-  );
   protected readonly withDescription = signal(false);
 
   protected readonly sessions = resource({
@@ -96,11 +161,42 @@ export class AssistantPage {
     },
     loader: ({ params }) => this.chat.messages(params.id),
   });
-  protected readonly canRetry = computed(() => {
-    const last = (this.messages.value() ?? []).at(-1);
+  /**
+   * Messages shown: kept while the conversation reloads (no flash, no jump to the top),
+   * emptied when switching to another conversation.
+   */
+  protected readonly history = linkedSignal<
+    { id: string | undefined; list: readonly ChatMessage[] | undefined },
+    readonly ChatMessage[]
+  >({
+    source: () => ({
+      id: this.id(),
+      list: this.messages.hasValue() ? this.messages.value() : undefined,
+    }),
+    computation: (current, previous) =>
+      current.list ??
+      (previous !== undefined && previous.source.id === current.id ? previous.value : []),
+  });
+  /** Follow new content: true while the view sits at the bottom (reset when a chat opens). */
+  private readonly stickToBottom = linkedSignal({
+    source: this.id,
+    computation: () => true,
+  });
+  private readonly messagesBox = viewChild<ElementRef<HTMLElement>>('messagesBox');
+  /** The conversation ends on a question with no answer (lost to a restart or a failed save). */
+  protected readonly unanswered = computed(() => {
+    const last = this.history().at(-1);
     return (
-      last !== undefined &&
-      (last.role === 'error' || last.role === 'cancelled') &&
+      last?.role === 'user' &&
+      !this.stream.running() &&
+      !this.sending() &&
+      !this.messages.isLoading()
+    );
+  });
+  protected readonly canRetry = computed(() => {
+    const last = this.history().at(-1);
+    return (
+      (last?.role === 'error' || last?.role === 'cancelled' || this.unanswered()) &&
       !this.stream.running()
     );
   });
@@ -126,6 +222,16 @@ export class AssistantPage {
         }
       });
     });
+    afterRenderEffect(() => {
+      this.history();
+      this.stream.partial();
+      this.stream.tools();
+      this.stream.pending();
+      const box = this.messagesBox()?.nativeElement;
+      if (box !== undefined && untracked(this.stickToBottom)) {
+        box.scrollTop = box.scrollHeight;
+      }
+    });
     effect(() => {
       const messages = this.messages.value();
       untracked(() => {
@@ -143,6 +249,73 @@ export class AssistantPage {
         }
       });
     });
+  }
+
+  /**
+   * Remember whether the user scrolled away from the bottom.
+   *
+   * @param event - Scroll event of the message list.
+   */
+  protected onScroll(event: Event): void {
+    const box = event.target as HTMLElement;
+    this.stickToBottom.set(box.scrollHeight - box.scrollTop - box.clientHeight < STICK_THRESHOLD_PX);
+  }
+
+  /**
+   * Open the attach picker on a kind.
+   *
+   * @param kind - Kind shown first.
+   */
+  protected openContext(kind: ContextKind): void {
+    this.contextKind.set(kind);
+    this.pickingContext.set(true);
+  }
+
+  /**
+   * Attach picked items: post-its as files, the rest as attachments (no duplicates).
+   *
+   * @param items - Picked items.
+   */
+  protected addContext(items: readonly ContextItem[]): void {
+    const notes = items.filter((item) => item.kind === 'note').map((item) => item.ref);
+    this.files.update((files) => [...new Set([...files, ...notes])]);
+    const known = new Set(this.attachments().map(attachmentKey));
+    const added = items.flatMap((item): ChatAttachment[] =>
+      item.kind === 'note' || known.has(attachmentKey(item))
+        ? []
+        : [{ kind: item.kind, ref: item.ref, title: item.title }],
+    );
+    this.attachments.update((current) => [...current, ...added]);
+  }
+
+  /**
+   * Remove an attachment from the next message.
+   *
+   * @param item - Attachment.
+   */
+  protected removeAttachment(item: ChatAttachment): void {
+    const key = attachmentKey(item);
+    this.attachments.update((current) => current.filter((other) => attachmentKey(other) !== key));
+  }
+
+  /**
+   * Icon of an attached kind.
+   *
+   * @param kind - Kind.
+   * @returns PrimeIcons class.
+   */
+  protected iconOf(kind: ContextKind): string {
+    return kindIcon(kind);
+  }
+
+  /**
+   * Page of an attachment.
+   *
+   * @param item - Attachment.
+   * @returns Route.
+   */
+  protected linkOf(item: ChatAttachment): AttachmentLink {
+    return attachmentLink(item);
   }
 
   /**
@@ -168,7 +341,8 @@ export class AssistantPage {
         content,
         files: this.files(),
         calendars: this.calendars(),
-        rag_enabled: this.ragEnabled(),
+        attachments: this.attachments(),
+        ...this.toolChoices.request(),
         ...(this.withDescription() && this.userDescription() !== ''
           ? { user_description: this.userDescription() }
           : {}),
@@ -201,12 +375,45 @@ export class AssistantPage {
 
   /** Ask the last question again (after an error or a stop). */
   protected retry(): void {
-    const last = [...(this.messages.value() ?? [])]
+    const id = this.id();
+    if (this.unanswered() && id !== undefined) {
+      void this.regenerate(id);
+      return;
+    }
+    const last = [...this.history()]
       .reverse()
       .find((message) => message.role === 'user');
     if (last !== undefined) {
       this.draft.set(last.content);
       void this.send();
+    }
+  }
+
+  /**
+   * Answer the unanswered question again.
+   *
+   * @param id - Session id.
+   */
+  private async regenerate(id: string): Promise<void> {
+    await this.chat.regenerate(id, this.toolChoices.request());
+    this.stream.follow(
+      id,
+      () => {
+        this.sync.invalidate('chat');
+      },
+      true,
+    );
+  }
+
+  /**
+   * Send the decisions on the pending tool calls.
+   *
+   * @param approved - Decision per call.
+   */
+  protected async approve(approved: boolean[]): Promise<void> {
+    const id = this.id();
+    if (id !== undefined) {
+      await this.chat.approve(id, approved);
     }
   }
 
@@ -339,6 +546,9 @@ export class AssistantPage {
     }
     if (this.calendars().length === 0) {
       this.calendars.set(last.calendars);
+    }
+    if (this.attachments().length === 0) {
+      this.attachments.set(last.attachments);
     }
   }
 }

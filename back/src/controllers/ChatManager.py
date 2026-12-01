@@ -2,11 +2,22 @@ import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
-from typing import Dict
+from dataclasses import asdict
+from datetime import date, datetime
+from typing import Dict, List, Optional, Set, Tuple
+
+from controllers.assistant.approval import ApprovalError, ApprovalGate
+from controllers.assistant.chat_context import ChatContext
+from controllers.assistant.context_items import parse_attachments, render_attachment
+from controllers.assistant.catalog import available_tools, select_tools, tools_prompt
+from controllers.assistant.config import AssistantConfig, load_config
+from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
+from controllers.assistant.protocol import visible_text
+from controllers.assistant.registry import Tool, ToolOutcome
 
 from db import ChatMessage, ChatSession, get_db
 from fastapi import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from tools.ai import (
     ModelNotSelectedError,
     ProviderNotFoundError,
@@ -20,6 +31,10 @@ from tools.token_count import count_tokens
 from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX, TokenLimitError, capped_budget
 from utils import guess_mime, read_content
 from views.settings import get_setting
+
+SENDER_MAX_LENGTH = 255
+PERSIST_ERROR_MESSAGE = "The answer could not be saved. Check the server logs for details."
+
 
 def read_calendar(event: Dict[str, str]):
     return f"""Title: {event['title']}
@@ -38,11 +53,76 @@ def _extract_file_paths(raw_files):
 
 
 class SessionRun:
-    def __init__(self, rag_enabled: bool = True):
+    def __init__(
+        self,
+        rag_enabled: bool = True,
+        tool_names: Optional[List[str]] = None,
+        ask_tools: Optional[List[str]] = None,
+    ) -> None:
+        """
+        Track one running generation
+
+        Args:
+            rag_enabled (bool): retrieve files for this message
+            tool_names (Optional[List[str]]): tools picked for this message, None for all allowed
+            ask_tools (Optional[List[str]]): tools whose calls wait for the user's approval
+        Returns:
+            None
+        """
         self.buffer = ""
         self.cancel_event = threading.Event()
         self.lock = threading.Lock()
         self.rag_enabled = rag_enabled
+        self.tool_names = tool_names
+        self.ask_tools = set(ask_tools or [])
+        self.gate = ApprovalGate()
+        self.outcomes: List[ToolOutcome] = []
+
+    def start_round(self) -> None:
+        """
+        Clear the streamed text before a new model call (tool rounds replace it)
+
+        Returns:
+            None
+        """
+        with self.lock:
+            self.buffer = ""
+
+    def append(self, text: str) -> None:
+        """
+        Add streamed text
+
+        Args:
+            text (str): chunk
+        Returns:
+            None
+        """
+        with self.lock:
+            self.buffer += text
+
+    def record(self, outcome: ToolOutcome) -> None:
+        """
+        Remember a finished tool call (shown while the answer is generated)
+
+        Args:
+            outcome (ToolOutcome): outcome
+        Returns:
+            None
+        """
+        with self.lock:
+            self.outcomes.append(outcome)
+
+
+def outcomes_json(outcomes: List[ToolOutcome]) -> Optional[str]:
+    """
+    Serialize tool outcomes for storage
+
+    Args:
+        outcomes (List[ToolOutcome]): outcomes
+    Returns:
+        Optional[str]: JSON list, None when no tool ran
+    """
+    return json.dumps([asdict(outcome) for outcome in outcomes], default=str) if outcomes else None
 
 
 class ChatManager:
@@ -97,6 +177,10 @@ class ChatManager:
 
             parts = [cls._file_content_part(file, vision_ok) for file in files]
             parts += [
+                {"type": "text", "text": render_attachment(attachment)}
+                for attachment in parse_attachments(msg.get("attachments"))
+            ]
+            parts += [
                 {"type": "text", "text": f"--- Calendar Event ---\n{read_calendar(event)}\n"}
                 for event in calendars
             ]
@@ -133,22 +217,101 @@ class ChatManager:
         return messages, latest_files, latest_calendars, latest_query_text
 
     @classmethod
-    def _retrieve_context(cls, query_text, exclude_files):
+    def _retrieve_context(cls, query_text: str, exclude_files: List[str], config: AssistantConfig) -> List[str]:
+        """
+        Find library files related to the question (RAG)
+
+        Args:
+            query_text (str): latest user message
+            exclude_files (List[str]): files already attached
+            config (AssistantConfig): retrieval settings
+        Returns:
+            List[str]: related files, best first (empty on failure)
+        """
         if not query_text or not query_text.strip():
             return []
         try:
             from controllers.EmbeddingManager import EmbeddingManager
 
-            top_k = get_setting("chat_rag_top_k", 5)
-            threshold = get_setting("chat_rag_similarity_threshold", 0.4)
             query_vec = EmbeddingManager.encode_query(query_text)
             results = EmbeddingManager.search(
-                query_vec, top_k=top_k, min_similarity=threshold, exclude_files=exclude_files
+                query_vec, top_k=config.rag_top_k, min_similarity=config.rag_threshold, exclude_files=exclude_files
             )
             return [file for file, _score in results]
         except Exception as e:
             logging.warning(f"CHAT >> RAG retrieval failed, continuing without it: {e}")
             return []
+
+    @classmethod
+    def _add_retrieved(cls, messages: List[Message], retrieved_files: List[str]) -> None:
+        """
+        Append retrieved files to the latest message
+
+        Args:
+            messages (List[Message]): conversation (changed in place)
+            retrieved_files (List[str]): files found by retrieval
+        Returns:
+            None
+        """
+        if not retrieved_files:
+            return
+        vision_ok = provider_supports_vision(get_setting("chat_type"), get_setting("chat_model"))
+        context_parts = [{"type": "text", "text": get_prompt("chat.rag_header")}]
+        context_parts += [cls._file_content_part(f, vision_ok) for f in retrieved_files]
+        messages[-1] = {"role": messages[-1]["role"], "content": messages[-1]["content"] + context_parts}
+
+    @staticmethod
+    def _add_tools_prompt(messages: List[Message], tools: Dict[str, Tool], ask_tools: Set[str]) -> None:
+        """
+        Teach the available tools in the system message
+
+        Args:
+            messages (List[Message]): conversation, system message first (changed in place)
+            tools (Dict[str, Tool]): available tools
+            ask_tools (Set[str]): tools whose calls wait for approval
+        Returns:
+            None
+        """
+        if not tools:
+            return
+        system = messages[0]
+        part = {"type": "text", "text": tools_prompt(tools, date.today(), ask_tools)}
+        messages[0] = {"role": system["role"], "content": list(system["content"]) + [part]}
+
+    @staticmethod
+    def _answer(messages: List[Message], tools: Dict[str, Tool], session_run: SessionRun) -> Tuple[str, LoopResult]:
+        """
+        Generate the answer, running tool rounds when tools are available
+
+        Args:
+            messages (List[Message]): conversation
+            tools (Dict[str, Tool]): available tools (empty: one plain generation)
+            session_run (SessionRun): streaming and cancellation state
+        Returns:
+            Tuple[str, LoopResult]: sender label, answer and tool outcomes
+        """
+        sender = ""
+
+        def generate(conversation: List[Message]) -> str:
+            nonlocal sender
+            ai_type, model, text = request_chat_llm(
+                "chat", conversation, stream_callback=session_run.append, cancel_event=session_run.cancel_event
+            )
+            sender = f"{provider_label(ai_type)} - {model}"
+            return str(text)
+
+        hooks = LoopHooks(
+            generate=generate,
+            on_round=session_run.start_round,
+            on_outcome=session_run.record,
+            cancelled=session_run.cancel_event.is_set,
+        )
+        if session_run.ask_tools:
+            hooks.approve = session_run.gate.request
+            hooks.asks = session_run.ask_tools.__contains__
+        max_rounds = load_config().tools_max_rounds if tools else 0
+        result = run_tool_loop(messages, tools, max_rounds, hooks)
+        return sender, result
 
     @staticmethod
     def _sanitize_error(e: Exception) -> str:
@@ -166,83 +329,146 @@ class ChatManager:
     # MARK: Generation worker
 
     @classmethod
-    def _run_generation(cls, chat_id):
+    def _run_generation(cls, chat_id: str) -> None:
+        """
+        Generate and store the answer of a session (runs in the worker pool)
+
+        Args:
+            chat_id (str): session id
+        Returns:
+            None
+        """
         session_run = cls._sessions.get(chat_id)
         if session_run is None:
             return
-
         try:
-            if session_run.cancel_event.is_set():
-                cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", None, None)
-                return
-
-            messages, files, calendars, query_text = cls.build_messages(chat_id)
-            if not messages:
-                cls._finalize(chat_id, "system-error", "No conversation context available.", None, None)
-                return
-
-            ai_type_setting = get_setting("chat_type")
-            model_setting = get_setting("chat_model")
-            vision_ok = provider_supports_vision(ai_type_setting, model_setting)
-
-            retrieved_files = []
-            if session_run.rag_enabled:
-                retrieved_files = cls._retrieve_context(query_text, exclude_files=files)
-                if retrieved_files:
-                    context_parts = [{
-                        "type": "text",
-                        "text": get_prompt("chat.rag_header"),
-                    }]
-                    context_parts += [cls._file_content_part(f, vision_ok) for f in retrieved_files]
-                    messages[-1] = {
-                        "role": messages[-1]["role"],
-                        "content": messages[-1]["content"] + context_parts,
-                    }
-
-            def on_chunk(text):
-                with session_run.lock:
-                    session_run.buffer += text
-
-            ai_type, model, answer = request_chat_llm(
-                "chat", messages, stream_callback=on_chunk, cancel_event=session_run.cancel_event
-            )
-
-            persisted_files = (
-                [{"path": f, "source": "manual"} for f in files]
-                + [{"path": f, "source": "retrieved"} for f in retrieved_files]
-            )
-
-            if session_run.cancel_event.is_set():
-                cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", persisted_files, calendars)
-                return
-
-            cls._finalize(chat_id, f"{provider_label(ai_type)} - {model}", answer, persisted_files, calendars)
+            cls._generate(chat_id, session_run)
         except Exception as e:
             logging.error(f"CHAT >> Error generating response for session {chat_id}: {e}", exc_info=True)
-            cls._finalize(chat_id, "system-error", cls._sanitize_error(e), None, None)
+            cls._finalize(chat_id, "system-error", cls._sanitize_error(e), None, None, outcomes_json(session_run.outcomes))
 
     @classmethod
-    def _finalize(cls, chat_id, user, content, files, calendars):
+    def _generate(cls, chat_id: str, session_run: SessionRun) -> None:
+        """
+        Build the prompt, retrieve context, answer (with tools) and store the result
+
+        Args:
+            chat_id (str): session id
+            session_run (SessionRun): run state
+        Returns:
+            None
+        """
+        if session_run.cancel_event.is_set():
+            cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", None, None)
+            return
+        messages, files, calendars, query_text = cls.build_messages(chat_id)
+        if not messages:
+            cls._finalize(chat_id, "system-error", "No conversation context available.", None, None)
+            return
+        config = load_config()
+        retrieved_files: List[str] = []
+        if config.rag_enabled and session_run.rag_enabled:
+            retrieved_files = cls._retrieve_context(query_text, files, config)
+            cls._add_retrieved(messages, retrieved_files)
+        context = ChatContext(chat_id, cls.get_chat_messages(chat_id))
+        tools = select_tools(available_tools(config, context), session_run.tool_names)
+        cls._add_tools_prompt(messages, tools, session_run.ask_tools)
+        sender, result = cls._answer(messages, tools, session_run)
+        persisted_files = (
+            [{"path": f, "source": "manual"} for f in files]
+            + [{"path": f, "source": "retrieved"} for f in retrieved_files]
+            + context.persisted_files()
+        )
+        context.apply_removals()
+        cancelled = session_run.cancel_event.is_set()
+        cls._finalize(
+            chat_id,
+            "system-cancelled" if cancelled else sender,
+            "Generation cancelled by user." if cancelled else result.answer,
+            persisted_files,
+            calendars,
+            outcomes_json(result.outcomes),
+            context.persisted_attachments(),
+        )
+
+    @classmethod
+    def _finalize(
+        cls,
+        chat_id: str,
+        user: str,
+        content: str,
+        files: Optional[List[Dict[str, str]]],
+        calendars: Optional[List[Dict[str, str]]],
+        tools: Optional[str] = None,
+        attachments: Optional[List[Dict[str, str]]] = None,
+    ) -> None:
+        """
+        Store the answer (or error) of a run and release the session
+
+        Args:
+            chat_id (str): session id
+            user (str): sender label, or "system-error" / "system-cancelled"
+            content (str): message text
+            files (Optional[List[Dict[str, str]]]): attached and retrieved files
+            calendars (Optional[List[Dict[str, str]]]): attached events
+            tools (Optional[str]): tool outcomes as JSON
+            attachments (Optional[List[Dict[str, str]]]): items the assistant added to the context
+        Returns:
+            None
+        """
+        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments)
+        if not stored:
+            cls._store(chat_id, "system-error", PERSIST_ERROR_MESSAGE, None, None, None)
+
+        with cls._sessions_lock:
+            cls._sessions.pop(chat_id, None)
+
+    @staticmethod
+    def _store(
+        chat_id: str,
+        user: str,
+        content: str,
+        files: Optional[List[Dict[str, str]]],
+        calendars: Optional[List[Dict[str, str]]],
+        tools: Optional[str],
+        attachments: Optional[List[Dict[str, str]]] = None,
+    ) -> bool:
+        """
+        Insert one message of a session
+
+        Args:
+            chat_id (str): session id
+            user (str): sender label
+            content (str): message text
+            files (Optional[List[Dict[str, str]]]): attached and retrieved files
+            calendars (Optional[List[Dict[str, str]]]): attached events
+            tools (Optional[str]): tool outcomes as JSON
+            attachments (Optional[List[Dict[str, str]]]): attached items
+        Returns:
+            bool: True when stored
+        """
         db = get_db()
         try:
             db.add(
                 ChatMessage(
                     session_id=chat_id,
-                    user=user,
+                    user=user[:SENDER_MAX_LENGTH],
                     content=content,
                     files=json.dumps(files) if files else None,
                     calendar=json.dumps(calendars) if calendars else None,
+                    tools=tools,
+                    attachments=json.dumps(attachments) if attachments else None,
                     date=datetime.now(),
                 )
             )
             db.commit()
-        except Exception as e:
-            logging.error(f"CHAT >> Error persisting result for session {chat_id}: {str(e)}")
+            return True
+        except SQLAlchemyError:
+            db.rollback()
+            logging.exception(f"CHAT >> Error persisting result for session {chat_id}")
+            return False
         finally:
             db.close()
-
-        with cls._sessions_lock:
-            cls._sessions.pop(chat_id, None)
 
     # MARK: Public API
 
@@ -253,7 +479,12 @@ class ChatManager:
         if session_run is None:
             return {"state": "not_running"}
         with session_run.lock:
-            return {"state": "running", "answer": session_run.buffer}
+            return {
+                "state": "running",
+                "answer": visible_text(session_run.buffer),
+                "tools": [asdict(outcome) for outcome in session_run.outcomes],
+                "pending": session_run.gate.pending(),
+            }
 
     @classmethod
     def cancel(cls, chat_id):
@@ -262,7 +493,31 @@ class ChatManager:
         if session_run is None:
             raise HTTPException(status_code=404, detail="No generation is currently running for this chat session")
         session_run.cancel_event.set()
+        session_run.gate.abort()
         return {"message": "Cancellation requested"}
+
+    @classmethod
+    def approve(cls, chat_id: str, decisions: List[bool]) -> Dict[str, str]:
+        """
+        Answer the tool calls a running answer is waiting on (ask-first mode)
+
+        Args:
+            chat_id (str): session id
+            decisions (List[bool]): approval per pending call, in order
+        Returns:
+            Dict[str, str]: confirmation
+        Raises:
+            HTTPException: 404 when nothing runs, 409 when nothing waits or the count differs
+        """
+        with cls._sessions_lock:
+            session_run = cls._sessions.get(chat_id)
+        if session_run is None:
+            raise HTTPException(status_code=404, detail="No generation is currently running for this chat session")
+        try:
+            session_run.gate.decide(decisions)
+        except ApprovalError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"message": "Decision recorded"}
 
     @classmethod
     def list_chats(cls):
@@ -350,11 +605,14 @@ class ChatManager:
         files=None,
         calendar=None,
         rag_enabled: bool = True,
+        tool_names: Optional[List[str]] = None,
+        ask_tools: Optional[List[str]] = None,
+        attachments: Optional[List[Dict[str, str]]] = None,
     ):
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(rag_enabled=rag_enabled)
+            cls._sessions[session_id] = SessionRun(rag_enabled=rag_enabled, tool_names=tool_names, ask_tools=ask_tools)
 
         db = get_db()
         try:
@@ -364,6 +622,7 @@ class ChatManager:
                 content=content,
                 files=json.dumps(files) if files else None,
                 calendar=json.dumps(calendar) if calendar else None,
+                attachments=json.dumps(attachments) if attachments else None,
                 date=datetime.now(),
             )
             db.add(new_message)
@@ -380,6 +639,37 @@ class ChatManager:
 
         cls._get_executor().submit(cls._run_generation, session_id)
         return result
+
+    @classmethod
+    def regenerate(
+        cls,
+        session_id: str,
+        rag_enabled: bool = True,
+        tool_names: Optional[List[str]] = None,
+        ask_tools: Optional[List[str]] = None,
+    ) -> Dict[str, str]:
+        """
+        Answer the conversation again without adding a message (retry after an error or a lost answer)
+
+        Args:
+            session_id (str): session id
+            rag_enabled (bool): retrieve files for this answer
+            tool_names (Optional[List[str]]): tools picked, None for all allowed
+            ask_tools (Optional[List[str]]): tools whose calls wait for approval
+        Returns:
+            Dict[str, str]: confirmation
+        Raises:
+            HTTPException: 400 when an answer is already running, 409 when the last message is not the user's
+        """
+        history = cls.get_chat_messages(session_id)
+        if not history or history[-1]["user"] != "user":
+            raise HTTPException(status_code=409, detail="The last message is not a question to answer.")
+        with cls._sessions_lock:
+            if session_id in cls._sessions:
+                raise HTTPException(status_code=400, detail="Chat session is currently running")
+            cls._sessions[session_id] = SessionRun(rag_enabled=rag_enabled, tool_names=tool_names, ask_tools=ask_tools)
+        cls._get_executor().submit(cls._run_generation, session_id)
+        return {"message": "Generation started"}
 
     @classmethod
     def delete(cls, session_id: str):

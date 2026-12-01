@@ -46,6 +46,7 @@ import {
   dueDay,
   matchesFilters,
   overdueCount,
+  placeholderColumnCount,
   priorityOf,
   type TaskFilters,
   timelineGroups,
@@ -117,6 +118,12 @@ export class WorkPage {
   protected readonly visibleColumns = computed(() =>
     visibleColumnCount(this.settings.get('work_max_visible_columns'), this.columns().length),
   );
+  /** Dotted slots completing a small board; the add button then fills the last slot. */
+  protected readonly placeholders = computed(() =>
+    Array.from({ length: placeholderColumnCount(this.visibleColumns(), this.columns().length) }),
+  );
+  /** True when the add button sits inside the visible slots (otherwise it scrolls). */
+  protected readonly addInSlot = computed(() => this.columns().length < this.visibleColumns());
   /** Relations rendered in full on cards (the others show a count). */
   protected readonly inline = computed(() =>
     cardInlineFields(this.settings.values()['work_card_inline']),

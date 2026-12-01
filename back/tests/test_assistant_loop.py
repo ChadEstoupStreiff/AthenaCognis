@@ -1,0 +1,205 @@
+"""Tool protocol parsing and the tool loop, with a scripted model."""
+
+
+from controllers.assistant.approval import DECLINED_RESULT, ApprovalError, ApprovalGate
+from controllers.assistant.loop import (
+    ROUNDS_EXHAUSTED_NOTE,
+    LoopHooks,
+    Message,
+    run_tool_loop,
+)
+from controllers.assistant.protocol import (
+    INVALID_CALL_NAME,
+    ToolCall,
+    parse_tool_calls,
+    strip_tool_blocks,
+    visible_text,
+)
+from controllers.assistant.registry import (
+    Tool,
+    ToolArgs,
+    ToolError,
+    ToolOutcome,
+    ToolParam,
+    execute,
+)
+
+SEARCH_CALL = '```tool\n{"name": "echo", "arguments": {"word": "hi"}}\n```'
+
+
+def echo(args: ToolArgs) -> str:
+    """
+    Return the word argument
+
+    Args:
+        args (ToolArgs): word
+    Returns:
+        str: the word
+    """
+    return f"echo:{args.required_text('word')}"
+
+
+def failing(args: ToolArgs) -> str:
+    """
+    Always refuse
+
+    Args:
+        args (ToolArgs): unused
+    Returns:
+        str: never
+    Raises:
+        ToolError: always
+    """
+    raise ToolError("nope")
+
+
+TOOLS: dict[str, Tool] = {
+    "echo": Tool("echo", "Echo a word.", echo, (ToolParam("word", "string", "word", required=True),)),
+    "fail": Tool("fail", "Fail.", failing),
+}
+
+
+def scripted(answers: list[str], seen: list[list[Message]]) -> LoopHooks:
+    """
+    Hooks whose model returns the given answers in order
+
+    Args:
+        answers (list[str]): answers, one per call
+        seen (list[list[Message]]): receives each conversation sent
+    Returns:
+        LoopHooks: hooks
+    """
+    queue = list(answers)
+
+    def generate(conversation: list[Message]) -> str:
+        seen.append(list(conversation))
+        return queue.pop(0)
+
+    return LoopHooks(generate=generate)
+
+
+def test_parse_reads_calls_in_order_and_flags_invalid_json() -> None:
+    """
+    Parse every tool block; a broken one becomes an invalid call
+    """
+    text = f"Let me look.\n{SEARCH_CALL}\n```tool\n{{not json}}\n```"
+    calls = parse_tool_calls(text)
+    assert [call.name for call in calls] == ["echo", INVALID_CALL_NAME]
+    assert calls[0].arguments == {"word": "hi"}
+    assert calls[1].error is not None
+
+
+def test_visible_text_hides_unfinished_blocks() -> None:
+    """
+    Hide a tool block while it streams, and strip complete ones
+    """
+    assert visible_text('Searching…\n```tool\n{"name": "ec') == "Searching…"
+    assert strip_tool_blocks(f"Before\n{SEARCH_CALL}\nAfter") == "Before\n\nAfter"
+
+
+def test_execute_reports_unknown_tools_missing_args_and_tool_errors() -> None:
+    """
+    Turn every expected failure into an error outcome the model can read
+    """
+    assert not execute(TOOLS, "nothing", {}).ok
+    missing = execute(TOOLS, "echo", {})
+    assert not missing.ok and "word" in missing.result
+    refused = execute(TOOLS, "fail", {})
+    assert refused == ToolOutcome("fail", {}, False, "nope")
+
+
+def test_loop_runs_tools_and_feeds_results_back() -> None:
+    """
+    Run the call, send its result, return the final answer and the outcomes
+    """
+    seen: list[list[Message]] = []
+    result = run_tool_loop([], TOOLS, 3, scripted([SEARCH_CALL, "The word is hi."], seen))
+    assert result.answer == "The word is hi."
+    assert [outcome.result for outcome in result.outcomes] == ["echo:hi"]
+    results_message = seen[1][-1]["content"][0]["text"]  # type: ignore[index]
+    assert "echo:hi" in results_message
+
+
+def test_loop_stops_at_the_round_limit() -> None:
+    """
+    Take the answer as is, with a note, once the round limit is reached
+    """
+    result = run_tool_loop([], TOOLS, 1, scripted([SEARCH_CALL, f"Again\n{SEARCH_CALL}"], []))
+    assert result.answer.startswith("Again")
+    assert ROUNDS_EXHAUSTED_NOTE in result.answer
+    assert len(result.outcomes) == 1
+
+
+def test_loop_without_tools_is_one_plain_generation() -> None:
+    """
+    Make a single call when no round is allowed
+    """
+    seen: list[list[Message]] = []
+    result = run_tool_loop([], {}, 0, scripted(["Plain answer"], seen))
+    assert result.answer == "Plain answer" and len(seen) == 1
+
+
+def test_declined_calls_are_reported_not_run() -> None:
+    """
+    Run approved calls only; declined ones come back as declined
+    """
+    asked: list[list[str]] = []
+    hooks = scripted([f"{SEARCH_CALL}\n{SEARCH_CALL.replace('hi', 'yo')}", "Done."], [])
+
+    def approve(calls: list[ToolCall]) -> list[bool]:
+        asked.append([call.name for call in calls])
+        return [True, False]
+
+    hooks.approve = approve
+    hooks.asks = lambda name: True
+    result = run_tool_loop([], TOOLS, 2, hooks)
+    assert asked == [["echo", "echo"]]
+    assert [outcome.result for outcome in result.outcomes] == ["echo:hi", DECLINED_RESULT]
+
+
+def test_unknown_tools_are_not_asked() -> None:
+    """
+    Skip approval for calls that cannot run (they report their error)
+    """
+    hooks = scripted(['```tool\n{"name": "nothing"}\n```', "Done."], [])
+    asked: list[int] = []
+
+    def approve(calls: list[ToolCall]) -> list[bool]:
+        asked.append(len(calls))
+        return []
+
+    hooks.approve = approve
+    hooks.asks = lambda name: True
+    result = run_tool_loop([], TOOLS, 2, hooks)
+    assert asked == [] and "Unknown tool" in result.outcomes[0].result
+
+
+def test_gate_times_out_and_rejects_bad_decisions() -> None:
+    """
+    Decline everything after the timeout; refuse decisions with nothing pending
+    """
+    gate = ApprovalGate(timeout=0.01)
+    assert gate.request([ToolCall("echo", {})]) == [False]
+    try:
+        gate.decide([True])
+    except ApprovalError:
+        return
+    raise AssertionError("A decision with nothing pending was accepted.")
+
+
+def test_only_tools_set_to_ask_wait_for_approval() -> None:
+    """
+    Run calls to auto tools at once; ask only for tools set to ask first
+    """
+    asked: list[list[str]] = []
+    hooks = scripted([f"{SEARCH_CALL}\n" + '```tool\n{"name": "fail"}\n```', "Done."], [])
+
+    def approve(calls: list[ToolCall]) -> list[bool]:
+        asked.append([call.name for call in calls])
+        return [False] * len(calls)
+
+    hooks.approve = approve
+    hooks.asks = lambda name: name == "fail"
+    result = run_tool_loop([], TOOLS, 2, hooks)
+    assert asked == [["fail"]]
+    assert [outcome.result for outcome in result.outcomes] == ["echo:hi", DECLINED_RESULT]

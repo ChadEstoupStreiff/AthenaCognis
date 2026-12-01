@@ -15,7 +15,6 @@ import views.activity
 from controllers.activity import common, settings_io
 from controllers.activity.activitywatch_client import ActivityWatchError
 from controllers.activity.activitywatch_source import ActivityWatchDataSource
-from controllers.activity.generation import ACTIVITY_PROJECT
 from controllers.activity.base import (
     MAX_INSTRUCTION_CHARS,
     Activity,
@@ -24,6 +23,7 @@ from controllers.activity.base import (
     TimeRange,
     trim,
 )
+from controllers.activity.generation import ACTIVITY_PROJECT
 from controllers.activity.library_source import LibraryDataSource
 from controllers.activity.local_files_source import LocalFilesDataSource
 from controllers.activity.mail_source import MailDataSource
@@ -44,6 +44,7 @@ from db import (
     MailMessage,
     MailSender,
     Project,
+    ProjectFile,
     Setting,
     StockPile,
     Summary,
@@ -51,6 +52,7 @@ from db import (
     TagFile,
     Task,
     TaskProject,
+    TaskTag,
 )
 from db.models import Base
 
@@ -616,6 +618,8 @@ def test_work_feed_events_and_filters(
                     id="c1", board_id="b1", name="Done", color="#0f0", position=1
                 ),
                 KanbanColumnTask(column_id="c1", task_id="t1"),
+                Tag(name="urgent", color="#000"),
+                TaskTag(task_id="t1", tag="urgent"),
             ]
         )
         session.commit()
@@ -627,6 +631,7 @@ def test_work_feed_events_and_filters(
     ]
     assert feed[0].details["done"] == "yes"
     assert feed[1].details["column"] == "Done"
+    assert feed[1].details["tags"] == "urgent"
     settings["activity_work_events"] = ["started", "completed"]
     settings["activity_work_projects"] = ["Alpha"]
     assert [item.id for item in WorkDataSource().activities(WINDOW)] == [
@@ -741,6 +746,10 @@ def test_research_feed_uses_paper_metadata(
                     summary="Transformers",
                     keywords="",
                 ),
+                Tag(name="nlp", color="#000"),
+                TagFile(file=paper, tag="nlp"),
+                Project(name="Alpha", color="#000"),
+                ProjectFile(project="Alpha", file=paper),
             ]
         )
         session.commit()
@@ -753,7 +762,12 @@ def test_research_feed_uses_paper_metadata(
         ("added", "Attention Is All You Need"),
     ]
     assert feed[0].actors == ("Vaswani", "Shazeer")
-    assert feed[0].details == {"year": "2017", "validated": "no"}
+    assert feed[0].details == {
+        "year": "2017",
+        "validated": "no",
+        "tags": "nlp",
+        "projects": "Alpha",
+    }
     settings["activity_research_validated_only"] = True
     assert source.activities(WINDOW) == []
 

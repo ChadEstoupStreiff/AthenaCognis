@@ -21,6 +21,7 @@ from controllers.mail import (
     rule_conditions,
     service,
     store,
+    sync_progress,
     transport,
     trash,
     unsubscribe,
@@ -467,6 +468,42 @@ def test_sync_stores_remote_ids_and_skips_known(
     assert service.sync_account(ACCOUNT_ID).fetched == 0
     assert fake.cursors[1].known_ids == {"AAMk=1"}
     assert fake.cursors[1].last_uid == 1
+
+
+def test_sync_reports_steps_then_clears_them(
+    factory: SessionFactory, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Record each sync step for the progress route and clear it when the sync ends
+
+    Returns:
+        None
+    """
+    fake = FakeTransport([])
+    seen: list[str] = []
+    real_fetch = fake.fetch
+
+    def spying_fetch(
+        mailbox: transport.MailboxKind, cursor: transport.FetchCursor, limit: int
+    ) -> transport.FetchBatch:
+        """
+        Capture the progress route answer while a mailbox is fetched
+
+        Args:
+            mailbox (transport.MailboxKind): inbox or sent
+            cursor (transport.FetchCursor): stored state
+            limit (int): maximum messages
+        Returns:
+            transport.FetchBatch: canned messages
+        """
+        seen.extend(item["step"] for item in client.get("/mail/sync/progress").json())
+        return real_fetch(mailbox, cursor, limit)
+
+    monkeypatch.setattr(fake, "fetch", spying_fetch)
+    monkeypatch.setattr(service, "transport_for", lambda link: fake)
+    service.sync_account(ACCOUNT_ID)
+    assert seen == [sync_progress.STEP_INBOX, sync_progress.STEP_SENT]
+    assert client.get("/mail/sync/progress").json() == []
 
 
 def make_raw(subject: str, body: str) -> bytes:
@@ -1955,7 +1992,37 @@ def test_sync_lists_folders_and_keeps_their_mail_out_of_views(
 
     del fake.folders["Projects/2026"]
     service.sync_account(ACCOUNT_ID)
+    assert len(client.get("/mail/folders").json()) == 2
+    reloaded = client.post("/mail/folders/reload").json()
+    assert reloaded == [{"account_id": ACCOUNT_ID, "folders": 1, "error": None}]
     assert [f["name"] for f in client.get("/mail/folders").json()] == ["Archive"]
+
+
+def test_sync_fetches_stored_folders_without_listing_them(
+    factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    List folders on the first sync only, then fetch the mail of the stored ones
+
+    Args:
+        factory (SessionFactory): database fixture
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    fake = FakeTransport([], folders={"Archive": []})
+    monkeypatch.setattr(service, "transport_for", lambda link: fake)
+    service.sync_account(ACCOUNT_ID)
+    listings: list[str] = []
+    monkeypatch.setattr(fake, "list_folders", lambda: listings.append("listed") or [])
+    fake.folders["Archive"] = [FetchedMail(3, make_raw("Filed", "x"), True, False)]
+    assert service.sync_account(ACCOUNT_ID).error is None
+    assert listings == []
+    with store.session_scope() as session:
+        assert store.folder_names(session, ACCOUNT_ID) == {"Archive"}
+        assert session.scalar(
+            select(MailMessage.subject).where(MailMessage.folder == "Archive")
+        ) == "Filed"
 
 
 def test_folder_listing_failure_keeps_the_inbox_sync(
@@ -3001,3 +3068,77 @@ def test_auto_reply_cooldown_and_signature(
     monkeypatch.setattr(service, "sync_account", lambda account_id: None)
     assert outbox.send_next() is True
     assert sender.sent[0] == "Off today.\n\nChad\nACME"
+
+
+def listed(uid: int, headers: dict[str, str]) -> ParsedMail:
+    """
+    Build a parsed message carrying list headers
+
+    Args:
+        uid (int): UID (also orders dates)
+        headers (dict[str, str]): lowercase header name → value
+    Returns:
+        ParsedMail: message
+    """
+    mail = parsed(uid, "someone@lists.x.org", category="newsletter")
+    mail.headers = headers
+    return mail
+
+
+def detected(client: TestClient, addresses: list[str]) -> list[dict[str, str]]:
+    """
+    Mailing lists detected among recipients
+
+    Args:
+        client (TestClient): client
+        addresses (list[str]): recipients
+    Returns:
+        list[dict[str, str]]: detected lists
+    """
+    response = client.post("/mail/mailing-lists", json={"addresses": addresses})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_mailing_lists_detected_from_stored_headers(client: TestClient) -> None:
+    """
+    Recognize lists from List-Post, List-Id and Mailing-List headers, not people
+
+    Returns:
+        None
+    """
+    seed(
+        [
+            listed(1, {"list-post": "<mailto:dev@lists.x.org>"}),
+            listed(2, {"list-id": '"Board members" <board.y.org>'}),
+            listed(3, {"mailing-list": "list group@z.org; contact group+owners@z.org"}),
+        ]
+    )
+    rows = detected(
+        client,
+        ["Dev <DEV@lists.x.org>", "bob@x.org", "board@y.org", "group@z.org"],
+    )
+    assert rows == [
+        {"email": "dev@lists.x.org", "name": "", "reason": "list-post"},
+        {"email": "board@y.org", "name": "Board members", "reason": "list-id"},
+        {"email": "group@z.org", "name": "", "reason": "mailing-list"},
+    ]
+
+
+def test_mailing_lists_detected_from_list_like_names(client: TestClient) -> None:
+    """
+    Flag list-like local parts (all@, diffusion@, foo-l@) without stored mail
+
+    Returns:
+        None
+    """
+    rows = detected(
+        client, ["all@x.org", "diffusion@x.org", "chimie-l@univ.fr", "alice@x.org"]
+    )
+    assert [row["email"] for row in rows] == [
+        "all@x.org",
+        "diffusion@x.org",
+        "chimie-l@univ.fr",
+    ]
+    assert {row["reason"] for row in rows} == {"name"}
+    assert detected(client, []) == []

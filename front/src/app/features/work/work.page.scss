@@ -44,17 +44,21 @@
   gap: var(--ac-column-gap);
 }
 
-.column {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* Share the board width between the visible columns (setting); more scroll (the add button is extra). */
+/* Share the board width between the visible slots (setting, min 4); more columns scroll. */
+.column,
+.column-slot {
   flex: 0 0
     calc(
       (100% - (var(--ac-visible-columns, 1) - 1) * var(--ac-column-gap)) /
         var(--ac-visible-columns, 1)
     );
   min-width: 260px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   max-height: calc(100vh - 220px);
   padding: 10px;
   border-radius: var(--ac-radius);
@@ -274,6 +278,18 @@
   }
 }
 
+.placeholder {
+  border: 2px dotted var(--ac-panel-border);
+  border-radius: var(--ac-radius);
+}
+
+/* Empty slots match the tallest column so the row reads as a grid. */
+.placeholder,
+.add-column.column-slot {
+  align-self: stretch;
+  min-height: 160px;
+}
+
 .add-column {
   flex: 0 0 200px;
   padding: 14px;
@@ -287,6 +303,13 @@
   &:hover {
     border-color: var(--p-primary-color);
     color: var(--p-primary-color);
+  }
+
+  &.column-slot {
+    flex-basis: calc(
+      (100% - (var(--ac-visible-columns, 1) - 1) * var(--ac-column-gap)) /
+        var(--ac-visible-columns, 1)
+    );
   }
 }
 

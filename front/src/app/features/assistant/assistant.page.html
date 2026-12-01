@@ -51,29 +51,37 @@
       }
     </header>
 
-    <div class="messages" aria-live="polite">
-      @for (message of messages.value() ?? []; track message.id) {
+    <div class="messages" aria-live="polite" #messagesBox (scroll)="onScroll($event)">
+      @for (message of history(); track message.id) {
         <article class="message" [attr.data-role]="message.role">
           <div class="bubble">
+            @if (message.tools.length > 0) {
+              <ac-tool-trace [calls]="message.tools" />
+            }
             @if (message.role === 'user') {
               <ac-markdown-view class="text" [source]="message.content" />
             } @else {
               <ac-markdown-view [source]="message.content" />
             }
-            @if (message.files.length + message.calendars.length > 0) {
+            @if (message.files.length + message.calendars.length + message.attachments.length > 0) {
               <div class="attachments">
+                @for (item of message.attachments; track item.kind + item.ref) {
+                  <a
+                    class="chip"
+                    [routerLink]="linkOf(item).commands"
+                    [queryParams]="linkOf(item).queryParams"
+                    ><i [class]="iconOf(item.kind)"></i>{{ item.title }}</a
+                  >
+                }
                 @for (file of message.files; track file.path) {
                   <button
                     type="button"
                     class="chip"
-                    [class.retrieved]="file.source === 'retrieved'"
+                    [class.retrieved]="file.source !== 'manual'"
                     (click)="peek.open(file.path)"
-                    [pTooltip]="file.source === 'retrieved' ? 'Found by search (RAG)' : 'Attached'"
+                    [pTooltip]="fileOrigin[file.source].label"
                   >
-                    <i
-                      [class]="file.source === 'retrieved' ? 'pi pi-search' : 'pi pi-paperclip'"
-                    ></i
-                    >{{ nameOf(file.path) }}
+                    <i [class]="fileOrigin[file.source].icon"></i>{{ nameOf(file.path) }}
                   </button>
                 }
                 @for (calendar of message.calendars; track $index) {
@@ -111,8 +119,8 @@
             <i class="pi pi-sparkles" aria-hidden="true"></i>
             <h2>Ask about your documents, notes and time</h2>
             <p class="ac-muted">
-              Attach files or time entries, or turn on search to let the assistant find relevant
-              files.
+              Attach files or time entries. Open Tools to let the assistant search your files,
+              tasks, time, people and mail, or make changes once you approve them.
             </p>
             @if (presets().length > 0) {
               <div class="preset-grid">
@@ -125,6 +133,12 @@
             }
           </div>
         }
+      }
+      @if (unanswered()) {
+        <p class="unanswered ac-muted">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i> No answer was saved for this
+          message (the server restarted or the answer failed).
+        </p>
       }
       @if (canRetry()) {
         <p-button
@@ -140,9 +154,15 @@
       @if (stream.running()) {
         <article class="message" data-role="assistant">
           <div class="bubble live">
+            @if (stream.tools().length > 0) {
+              <ac-tool-trace [calls]="stream.tools()" />
+            }
+            @if (stream.pending().length > 0) {
+              <ac-tool-approval [calls]="stream.pending()" (decide)="approve($event)" />
+            }
             @if (stream.partial()) {
               <ac-markdown-view [source]="stream.partial()" />
-            } @else {
+            } @else if (stream.pending().length === 0) {
               <span class="thinking"><i class="pi pi-spin pi-spinner"></i> Thinking…</span>
             }
           </div>
@@ -161,8 +181,19 @@
     </div>
 
     <form class="composer ac-panel" (ngSubmit)="send()">
-      @if (files().length + calendars().length > 0) {
+      @if (files().length + calendars().length + attachments().length > 0) {
         <div class="attachments">
+          @for (item of attachments(); track item.kind + item.ref) {
+            <span class="chip"
+              ><i [class]="iconOf(item.kind)"></i>{{ item.title
+              }}<button
+                type="button"
+                [attr.aria-label]="'Remove ' + item.title"
+                (click)="removeAttachment(item)"
+              >
+                <i class="pi pi-times"></i></button
+            ></span>
+          }
           @for (path of files(); track path) {
             <span class="chip"
               ><i class="pi pi-paperclip"></i>{{ nameOf(path)
@@ -204,18 +235,9 @@
           [text]="true"
           [rounded]="true"
           severity="secondary"
-          pTooltip="Attach files"
-          ariaLabel="Attach files"
-          (onClick)="pickingFiles.set(true)"
-        />
-        <p-button
-          icon="pi pi-clock"
-          [text]="true"
-          [rounded]="true"
-          severity="secondary"
-          pTooltip="Attach time entries"
-          ariaLabel="Attach time entries"
-          (onClick)="pickingCalendars.set(true)"
+          pTooltip="Attach files, time entries, tasks, mail, post-its, people or projects"
+          ariaLabel="Attach"
+          (onClick)="attachMenu.toggle($event)"
         />
         <p-button
           icon="pi pi-bookmark"
@@ -226,15 +248,7 @@
           ariaLabel="Presets"
           (onClick)="presetMenu.toggle($event)"
         />
-        <button
-          type="button"
-          class="toggle"
-          [class.on]="ragEnabled()"
-          (click)="ragEnabled.set(!ragEnabled())"
-          pTooltip="Let the assistant search your files (RAG)"
-        >
-          <i class="pi pi-search"></i> Search files
-        </button>
+        <ac-tools-menu />
         @if (userDescription() !== '') {
           <button
             type="button"
@@ -290,6 +304,12 @@
   (picked)="addFiles($event)"
 />
 <ac-calendar-picker [(visible)]="pickingCalendars" (picked)="addCalendars($event)" />
+<ac-context-picker
+  [(visible)]="pickingContext"
+  [initialKind]="contextKind()"
+  (chosen)="addContext($event)"
+/>
+<p-menu #attachMenu [model]="attachItems" [popup]="true" appendTo="body" />
 <ac-presets-dialog [(visible)]="managingPresets" />
 
 <p-dialog

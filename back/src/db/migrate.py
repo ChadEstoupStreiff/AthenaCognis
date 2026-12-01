@@ -3,7 +3,7 @@
 import logging
 import uuid
 
-from sqlalchemy import Engine, inspect, text
+from sqlalchemy import Engine, String, inspect, text
 from sqlalchemy.schema import Column, CreateColumn
 
 from controllers.mail.parser import thread_root_of
@@ -14,6 +14,8 @@ FLAG_TABLE = "mail_activity_flag"
 LEGACY_ACTIVITY_COLUMN = "is_activity"
 CALENDAR_TABLE = "CalendarRecord"
 CALENDAR_PROJECT_TABLE = "calendar_project"
+# Dialects whose VARCHAR length is enforced and can be changed with MODIFY COLUMN.
+WIDENABLE_DIALECTS = ("mysql", "mariadb")
 
 logger = logging.getLogger(__name__)
 
@@ -158,3 +160,49 @@ def migrate_calendar_projects(engine: Engine) -> int:
     if linked:
         logger.info("Linked %d time entries to their project", linked)
     return linked
+
+
+def narrow_string_columns(engine: Engine) -> list[tuple[str, Column[object]]]:
+    """
+    List string columns stored shorter than the model declares (model widened since)
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[tuple[str, Column[object]]]: (table name, model column) pairs to widen
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    narrow: list[tuple[str, Column[object]]] = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in tables:
+            continue
+        stored = {column["name"]: column["type"] for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            wanted = getattr(column.type, "length", None)
+            current = getattr(stored.get(column.name), "length", None)
+            if isinstance(column.type, String) and wanted and current and current < wanted:
+                narrow.append((table.name, column))
+    return narrow
+
+
+def widen_string_columns(engine: Engine) -> list[str]:
+    """
+    ALTER string columns to the length the model declares (MySQL/MariaDB only)
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[str]: "table.column" widened
+    """
+    if engine.dialect.name not in WIDENABLE_DIALECTS:
+        return []
+    widened: list[str] = []
+    with engine.begin() as connection:
+        for table_name, column in narrow_string_columns(engine):
+            table = engine.dialect.identifier_preparer.quote(table_name)
+            definition = CreateColumn(column).compile(dialect=engine.dialect)
+            connection.execute(text(f"ALTER TABLE {table} MODIFY COLUMN {definition}"))
+            widened.append(f"{table_name}.{column.name}")
+            logger.info("Widened column %s.%s", table_name, column.name)
+    return widened

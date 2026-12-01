@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from controllers.mail import activity_flags, store, trash, uploads
+from controllers.mail import activity_flags, store, sync_progress, trash, uploads
 from controllers.mail.assistant import (
     MAX_DIGEST_MAILS,
     LlmCall,
@@ -36,6 +36,7 @@ from controllers.mail.transport import (
     FetchCursor,
     MailboxKind,
     MailFlag,
+    MailTransport,
     MessageRef,
     transport_for,
 )
@@ -48,6 +49,10 @@ NewMailHook = Callable[[list[str]], None]
 # Set at startup (MailManager.queue_new_mail): new received mail ids after each sync.
 NEW_MAIL_HOOK: NewMailHook | None = None
 MAILBOXES: tuple[MailboxKind, ...] = ("inbox", "sent")
+MAILBOX_STEPS: dict[MailboxKind, str] = {
+    "inbox": sync_progress.STEP_INBOX,
+    "sent": sync_progress.STEP_SENT,
+}
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +63,15 @@ class SyncResult:
 
     account_id: str
     fetched: int
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class FolderReload:
+    """Outcome of one account folder listing."""
+
+    account_id: str
+    folders: int
     error: str | None = None
 
 
@@ -100,7 +114,7 @@ def sync_account(account_id: str, limit: int = SYNC_LIMIT) -> SyncResult:
     Raises:
         NotFoundError: when the account does not exist
     """
-    with account_lock(account_id):
+    with account_lock(account_id), sync_progress.tracking(account_id):
         return _sync_account_locked(account_id, limit)
 
 
@@ -127,13 +141,14 @@ def _sync_account_locked(account_id: str, limit: int) -> SyncResult:
         return SyncResult(account_id, 0, str(error))
     _record_sync(account_id, None)
     _sync_folders(link, account_id, limit)
+    sync_progress.set_step(account_id, sync_progress.STEP_TRASH)
     trash.trash_due()
     return SyncResult(account_id, count)
 
 
 def _sync_folders(link: AccountLink, account_id: str, limit: int) -> int:
     """
-    Refresh the folder list of an account and fetch their new mail (best effort, logged)
+    Fetch the new mail of the stored folders of an account (best effort, logged)
 
     Args:
         link (AccountLink): account servers
@@ -143,22 +158,14 @@ def _sync_folders(link: AccountLink, account_id: str, limit: int) -> int:
         int: messages stored (0 when the server failed)
     """
     transport = transport_for(link)
-    try:
-        folders = [
-            folder
-            for folder in transport.list_folders()
-            if len(folder.name) <= MAX_FOLDER_NAME_CHARS
-        ]
-    except MailServerError as error:
-        logger.warning("Folders of %s not listed: %s", account_id, error)
+    names = _known_folders(transport, account_id)
+    if not names:
         return 0
+    sync_progress.set_step(account_id, sync_progress.STEP_FOLDERS)
     with store.session_scope() as session:
-        store.replace_folders(session, account_id, folders)
         cursors: dict[str, FetchCursor] = {
-            folder.name: store.fetch_cursor(
-                session, account_id, FOLDER_MAILBOX, folder.name
-            )
-            for folder in folders
+            name: store.fetch_cursor(session, account_id, FOLDER_MAILBOX, name)
+            for name in names
         }
     try:
         batches = transport.fetch_folders(cursors, limit)
@@ -171,6 +178,71 @@ def _sync_folders(link: AccountLink, account_id: str, limit: int) -> int:
         with store.session_scope() as session:
             stored += len(store.save_messages(session, account_id, parsed))
     return stored
+
+
+def _known_folders(transport: MailTransport, account_id: str) -> list[str]:
+    """
+    Get the stored folders of an account, listed from the server on its first sync only
+
+    Args:
+        transport (MailTransport): account transport
+        account_id (str): account id
+    Returns:
+        list[str]: folder names (empty when the first listing failed)
+    """
+    with store.session_scope() as session:
+        names = store.folder_names(session, account_id)
+    if names:
+        return sorted(names)
+    sync_progress.set_step(account_id, sync_progress.STEP_FOLDER_LIST)
+    try:
+        return _store_folder_list(transport, account_id)
+    except MailServerError as error:
+        logger.warning("Folders of %s not listed: %s", account_id, error)
+        return []
+
+
+def _store_folder_list(transport: MailTransport, account_id: str) -> list[str]:
+    """
+    List the server folders of an account and store them (gone ones removed)
+
+    Args:
+        transport (MailTransport): account transport
+        account_id (str): account id
+    Returns:
+        list[str]: folder names, in server order
+    Raises:
+        MailServerError: when the server fails
+    """
+    folders = [
+        folder
+        for folder in transport.list_folders()
+        if len(folder.name) <= MAX_FOLDER_NAME_CHARS
+    ]
+    with store.session_scope() as session:
+        store.replace_folders(session, account_id, folders)
+    return [folder.name for folder in folders]
+
+
+def reload_folders(account_id: str) -> FolderReload:
+    """
+    Re-list the server folders of an account (new ones added, gone ones removed)
+
+    Args:
+        account_id (str): account id
+    Returns:
+        FolderReload: folders stored, or the server error
+    Raises:
+        NotFoundError: when the account does not exist
+    """
+    with account_lock(account_id):
+        with store.session_scope() as session:
+            link = store.link_of(store.get_account(session, account_id))
+        try:
+            names = _store_folder_list(transport_for(link), account_id)
+        except MailServerError as error:
+            return FolderReload(account_id, 0, str(error))
+    return FolderReload(account_id, len(names))
 
 
 def _sync_mailbox(
@@ -189,6 +261,7 @@ def _sync_mailbox(
     Raises:
         MailServerError: when the server fails
     """
+    sync_progress.set_step(account_id, MAILBOX_STEPS[mailbox])
     with store.session_scope() as session:
         cursor = store.fetch_cursor(session, account_id, mailbox)
     batch = transport_for(link).fetch(mailbox, cursor, limit)
@@ -220,6 +293,17 @@ def _record_sync(account_id: str, error: str | None) -> None:
         account.last_error = error
 
 
+def all_account_ids() -> list[str]:
+    """
+    List the ids of every account
+
+    Returns:
+        list[str]: account ids
+    """
+    with store.session_scope() as session:
+        return [account.id for account in store.list_accounts(session)]
+
+
 def sync_all() -> list[SyncResult]:
     """
     Sync every account
@@ -227,9 +311,7 @@ def sync_all() -> list[SyncResult]:
     Returns:
         list[SyncResult]: one result per account
     """
-    with store.session_scope() as session:
-        ids = [account.id for account in store.list_accounts(session)]
-    return [sync_account(account_id) for account_id in ids]
+    return [sync_account(account_id) for account_id in all_account_ids()]
 
 
 def set_state(

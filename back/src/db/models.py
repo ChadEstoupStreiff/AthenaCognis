@@ -248,11 +248,15 @@ class ChatMessage(Base):
         ForeignKey("ChatSession.id", ondelete="CASCADE", onupdate="CASCADE")
     )
     date = Column(DateTime, nullable=False)
-    user = Column(String(32), nullable=False)  # e.g., 'user', 'assistant'
+    user = Column(String(255), nullable=False)  # 'user', 'system-error', or '<provider> - <model>'
 
     files = Column(TEXT, nullable=True)
     calendar = Column(TEXT, nullable=True)
     content = Column(TEXT, nullable=False)
+    # Tool calls made for this answer: JSON [{name, arguments, ok, result}], None when no tool ran.
+    tools = Column(TEXT, nullable=True)
+    # Tasks, mail, people and projects attached by the user: JSON [{kind, ref, title}].
+    attachments = Column(TEXT, nullable=True)
 
 
 class Link(Base):

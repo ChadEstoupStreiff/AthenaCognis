@@ -146,8 +146,18 @@
 .list-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   min-width: 0;
+}
+
+.sync-step {
+  overflow: hidden;
+  max-width: 14rem;
+  margin-right: 0.25rem;
+  font-size: calc(12px * var(--ac-font-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sync-error {
@@ -728,6 +738,15 @@ span.twisty {
 .new-folder-actions {
   display: flex;
   gap: 4px;
+}
+
+.folder-tools {
+  display: flex;
+  align-items: center;
+
+  .add-folder {
+    flex: 1;
+  }
 }
 
 .view.add-folder {

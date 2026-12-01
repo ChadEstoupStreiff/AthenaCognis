@@ -29,6 +29,7 @@ import { SettingsStore } from '../../core/settings/settings.store';
 import { AutosaveController } from '../../core/state/autosave';
 import { DataSync } from '../../core/state/data-sync.service';
 import { CalendarApi } from '../../core/time/calendar.api';
+import { TimelineApi } from '../../core/timeline/timeline.api';
 import { WorkApi } from '../../core/work/work.api';
 import { FileBulkBarComponent } from '../../shared/files/file-bulk-bar.component';
 import { FileCollectionComponent } from '../../shared/files/file-collection.component';
@@ -39,18 +40,19 @@ import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { MarkdownEditorComponent } from '../../shared/ui/markdown-editor.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { SaveStatusComponent } from '../../shared/ui/save-status.component';
+import { TimelineComponent } from '../../shared/ui/timeline.component';
 import { hoursSeries, totalHours } from '../time/time-model';
 import { TaskDialogComponent } from '../work/task-dialog.component';
 import { priorityOf } from '../work/work-model';
 import { ProjectDialogComponent } from './project-dialog.component';
 import { TodoListComponent } from './todo-list.component';
 
-const TABS = ['overview', 'files', 'time', 'people', 'tasks'] as const;
+const TABS = ['overview', 'timeline', 'files', 'time', 'people', 'tasks'] as const;
 const DECIMALS = 1;
 const ALL_START = '1970-01-01';
 const ALL_END = '2999-12-31';
 
-/** Project hub: overview (notes, TODO), files, time, people and tasks. */
+/** Project hub: overview (notes, TODO), timeline, files, time, people and tasks. */
 @Component({
   selector: 'ac-project-page',
   imports: [
@@ -70,6 +72,7 @@ const ALL_END = '2999-12-31';
     ProjectDialogComponent,
     SaveStatusComponent,
     TaskDialogComponent,
+    TimelineComponent,
     TodoListComponent,
   ],
   templateUrl: './project.page.html',
@@ -82,6 +85,7 @@ export class ProjectPage {
   private readonly calendar = inject(CalendarApi);
   private readonly contacts = inject(ContactsApi);
   private readonly work = inject(WorkApi);
+  private readonly timelines = inject(TimelineApi);
   private readonly settings = inject(SettingsStore);
   private readonly sync = inject(DataSync);
   private readonly notify = inject(NotifyService);
@@ -136,6 +140,18 @@ export class ProjectPage {
         ? { name: this.name(), version: this.sync.version('kanban')() }
         : undefined,
     loader: ({ params }) => this.projectTasks(params.name),
+  });
+  protected readonly timeline = resource({
+    params: () =>
+      this.activeTab() === 'timeline'
+        ? {
+            name: this.name(),
+            files: this.sync.version('files')(),
+            calendar: this.sync.version('calendar')(),
+            tasks: this.sync.version('tasks')(),
+          }
+        : undefined,
+    loader: ({ params }) => this.timelines.project(params.name),
   });
   protected readonly allTasks = resource({
     params: () => this.sync.version('tasks')(),
@@ -275,6 +291,15 @@ export class ProjectPage {
       accept: () =>
         void this.projects.delete(this.name()).then(() => this.router.navigate(['/projects'])),
     });
+  }
+
+  /**
+   * Open a task from the timeline.
+   *
+   * @param id - Task id.
+   */
+  protected async openTaskById(id: string): Promise<void> {
+    this.openTask.set(await this.work.task(id));
   }
 
   /**

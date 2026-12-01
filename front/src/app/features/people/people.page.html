@@ -86,9 +86,10 @@
         </div>
       </header>
 
-      <p-tabs value="about">
+      <p-tabs [value]="tab()" (valueChange)="selectTab($event)">
         <p-tablist>
           <p-tab value="about">About</p-tab>
+          <p-tab value="timeline">Timeline</p-tab>
           <p-tab value="notes">Notes</p-tab>
           <p-tab value="mail"><i class="pi pi-envelope"></i> Mail</p-tab>
           <p-tab value="files"
@@ -141,6 +142,15 @@
                 </p-multiselect>
               </section>
             </div>
+          </p-tabpanel>
+          <p-tabpanel value="timeline">
+            <section class="ac-panel block">
+              <ac-timeline
+                [events]="timeline.value() ?? []"
+                [loading]="timeline.isLoading()"
+                (taskOpen)="openBoards()"
+              />
+            </section>
           </p-tabpanel>
           <p-tabpanel value="notes">
             <section class="ac-panel block">

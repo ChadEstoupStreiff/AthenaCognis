@@ -1,5 +1,7 @@
 import {
+  parseAttachments,
   parseChatFiles,
+  parseToolCalls,
   parsePresets,
   serializePresets,
   stripUserDescription,
@@ -13,6 +15,7 @@ describe('chat mappers', () => {
       { path: '/b', source: 'retrieved' },
     ]);
     expect(parseChatFiles(null)).toEqual([]);
+    expect(parseChatFiles('[{"path": "/c", "source": "agent"}]')[0]?.source).toBe('agent');
     expect(parseChatFiles('not json')).toEqual([]);
   });
 
@@ -30,6 +33,34 @@ describe('chat mappers', () => {
     });
     expect(toChatMessage({ ...base, user: 'system-error' }).role).toBe('error');
     expect(toChatMessage({ ...base, user: 'system-cancelled' }).role).toBe('cancelled');
+  });
+
+  it('parses stored tool calls and drops malformed ones', () => {
+    const raw = JSON.stringify([
+      { name: 'search_files', arguments: { query: 'x' }, ok: true, result: '[]' },
+      { name: 'broken' },
+    ]);
+    expect(parseToolCalls(raw)).toEqual([
+      { name: 'search_files', arguments: { query: 'x' }, ok: true, result: '[]' },
+    ]);
+    expect(parseToolCalls(null)).toEqual([]);
+    expect(parseToolCalls('nope')).toEqual([]);
+    const base = { id: '1', session_id: 's', date: 'd', files: null, calendar: null, content: 'x' };
+    expect(toChatMessage({ ...base, user: 'a - b', tools: raw }).tools).toHaveLength(1);
+    expect(toChatMessage({ ...base, user: 'a - b' }).tools).toEqual([]);
+  });
+
+  it('parses attachments and drops unknown kinds', () => {
+    const raw = JSON.stringify([
+      { kind: 'task', ref: 't1', title: 'Write' },
+      { kind: 'note', ref: '/x.md' },
+      { kind: 'mail', ref: 'm1' },
+    ]);
+    expect(parseAttachments(raw)).toEqual([
+      { kind: 'task', ref: 't1', title: 'Write' },
+      { kind: 'mail', ref: 'm1', title: 'm1' },
+    ]);
+    expect(parseAttachments(undefined)).toEqual([]);
   });
 
   it('round-trips presets', () => {

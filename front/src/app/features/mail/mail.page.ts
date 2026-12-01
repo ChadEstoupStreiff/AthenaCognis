@@ -22,6 +22,7 @@ import type {
   MailRuleActivity,
   MailStateChange,
   MailSummary,
+  MailSyncStep,
   MailUnsubscribeResult,
   MailView,
   SenderFlag,
@@ -111,6 +112,8 @@ const SEARCH_DEBOUNCE_MS = 250;
 const AUTO_REFRESH_MS = 60_000;
 const NOTE_ROWS = 3;
 const PREVIEW_POLL_MS = 4_000;
+/** Poll of the sync step shown beside the refresh spinner. */
+const SYNC_PROGRESS_POLL_MS = 700;
 // v2: the default grew 30%; a new key drops the width remembered at the old default.
 const SIDE_WIDTH_KEY = 'ac.mail.sideWidth.v2';
 const DEFAULT_SIDE_WIDTH = 286;
@@ -328,6 +331,10 @@ export class MailPage {
   protected readonly previewing = signal<ReadonlySet<string>>(new Set());
   private previewPoll: ReturnType<typeof setTimeout> | null = null;
   protected readonly syncing = signal(false);
+  protected readonly reloadingFolders = signal(false);
+  /** Step of the running sync shown beside the spinner, null when unknown. */
+  protected readonly syncStep = signal<string | null>(null);
+  private syncPoll: ReturnType<typeof setInterval> | null = null;
   protected readonly summarizing = signal(false);
   protected readonly digesting = signal(false);
   protected readonly digestText = signal<string | null>(null);
@@ -560,6 +567,7 @@ export class MailPage {
       if (this.previewPoll !== null) {
         clearTimeout(this.previewPoll);
       }
+      this.stopSyncProgress();
     });
   }
 
@@ -676,6 +684,23 @@ export class MailPage {
       this.notify.warn('Partly undone', problems.join(' '));
     } else {
       this.notify.success('Undone');
+    }
+  }
+
+  /** Re-list the server folders of the shown accounts. */
+  protected async reloadFolders(): Promise<void> {
+    if (this.reloadingFolders()) {
+      return;
+    }
+    this.reloadingFolders.set(true);
+    try {
+      const results = await this.mail.reloadFolders(this.accountIds());
+      const failed = results.filter((result) => result.error !== null);
+      if (failed.length > 0) {
+        this.notify.error('Folder reload failed', failed.map((result) => result.error).join('\n'));
+      }
+    } finally {
+      this.reloadingFolders.set(false);
     }
   }
 
@@ -1264,6 +1289,7 @@ export class MailPage {
       return;
     }
     this.syncing.set(true);
+    this.startSyncProgress();
     try {
       const results = await this.mail.syncNow(this.accountIds());
       const fetched = results.reduce((total, result) => total + result.fetched, 0);
@@ -1277,8 +1303,51 @@ export class MailPage {
         this.watchPreviews();
       }
     } finally {
+      this.stopSyncProgress();
       this.syncing.set(false);
     }
+  }
+
+  /** Poll the step of the running sync for the label beside the spinner. */
+  private startSyncProgress(): void {
+    this.stopSyncProgress();
+    const poll = async (): Promise<void> => {
+      try {
+        const steps = await this.mail.syncProgress();
+        if (this.syncPoll !== null) {
+          const [first] = steps;
+          this.syncStep.set(first === undefined ? null : this.syncStepLabel(first));
+        }
+      } catch {
+        // Progress is cosmetic: a failed poll keeps the last step shown.
+      }
+    };
+    this.syncPoll = setInterval(() => void poll(), SYNC_PROGRESS_POLL_MS);
+    void poll();
+  }
+
+  /** Stop polling the sync step and clear its label. */
+  private stopSyncProgress(): void {
+    if (this.syncPoll !== null) {
+      clearInterval(this.syncPoll);
+      this.syncPoll = null;
+    }
+    this.syncStep.set(null);
+  }
+
+  /**
+   * Label of a sync step, prefixed by its account when several are synced.
+   *
+   * @param step - Step reported by the backend.
+   * @returns Text shown beside the spinner.
+   */
+  private syncStepLabel(step: MailSyncStep): string {
+    const accounts = this.accountList();
+    if (accounts.length < 2) {
+      return `${step.step}…`;
+    }
+    const account = accounts.find((item) => item.id === step.account_id);
+    return `${account?.label ?? 'Mail'}: ${step.step}…`;
   }
 
   /**

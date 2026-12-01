@@ -849,7 +849,7 @@ def account_filter(account_ids: Sequence[str]) -> ColumnElement[bool]:
     return MailMessage.account_id.in_(account_ids)
 
 
-def _contact_filter(contact_id: str) -> ColumnElement[bool]:
+def contact_filter(contact_id: str) -> ColumnElement[bool]:
     """
     Condition matching mail from a People contact: its email or senders linked to it
 
@@ -919,7 +919,7 @@ def list_messages(session: Session, query: MessageQuery) -> list[JsonDict]:
     if query.sender:
         statement = statement.where(MailMessage.sender_email == query.sender.lower())
     if query.contact_id:
-        statement = statement.where(_contact_filter(query.contact_id))
+        statement = statement.where(contact_filter(query.contact_id))
     if query.search and query.search.strip():
         statement = statement.where(_search_filter(query.search))
     statement = statement.where(*filter_conditions(query.filters))

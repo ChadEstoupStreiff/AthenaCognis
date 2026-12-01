@@ -46,3 +46,37 @@ export function numberedName(name: string, attempt: number): string {
 export function storedNameHint(name: string): string {
   return predictStoredName(name);
 }
+
+/** A file about to be uploaded that already exists in the library. */
+export interface DuplicateFound {
+  readonly name: string;
+  readonly paths: readonly string[];
+}
+
+const SHARED_PREFIX = '/shared/';
+
+/**
+ * Library path without the storage root.
+ *
+ * @param path - Stored path.
+ * @returns Path as shown to the user.
+ */
+export function libraryPath(path: string): string {
+  return path.startsWith(SHARED_PREFIX) ? path.slice(SHARED_PREFIX.length) : path;
+}
+
+/**
+ * Question asked before uploading duplicates.
+ *
+ * @param found - Duplicates.
+ * @returns Confirmation message.
+ */
+export function duplicateQuestion(found: readonly DuplicateFound[]): string {
+  const [first] = found;
+  if (found.length === 1 && first !== undefined) {
+    const where = first.paths.map(libraryPath).join(', ');
+    return `“${first.name}” is already in the library (${where}). Upload it anyway?`;
+  }
+  const names = found.map((entry) => `“${entry.name}”`).join(', ');
+  return `${String(found.length)} files are already in the library: ${names}. Upload them anyway?`;
+}

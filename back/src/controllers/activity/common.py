@@ -275,6 +275,54 @@ def projects_by_file(session: Session, files: Sequence[str]) -> dict[str, set[st
 
 
 @dataclass(frozen=True)
+class FileLabels:
+    """Tags and projects of one file."""
+
+    tags: frozenset[str] = frozenset()
+    projects: frozenset[str] = frozenset()
+
+
+NO_LABELS = FileLabels()
+
+
+def labels_by_file(session: Session, files: Sequence[str]) -> dict[str, FileLabels]:
+    """
+    Map files to their tags and projects
+
+    Args:
+        session (Session): session
+        files (Sequence[str]): file paths
+    Returns:
+        dict[str, FileLabels]: labels per file (every given file present)
+    """
+    tags = tags_by_file(session, files)
+    projects = projects_by_file(session, files)
+    return {
+        file: FileLabels(
+            frozenset(tags.get(file, set())), frozenset(projects.get(file, set()))
+        )
+        for file in files
+    }
+
+
+def label_details(labels: FileLabels) -> dict[str, str]:
+    """
+    Turn file labels into activity details
+
+    Args:
+        labels (FileLabels): tags and projects of a file
+    Returns:
+        dict[str, str]: "tags" and "projects" entries, each only when non-empty
+    """
+    details: dict[str, str] = {}
+    if labels.tags:
+        details["tags"] = ", ".join(sorted(labels.tags))
+    if labels.projects:
+        details["projects"] = ", ".join(sorted(labels.projects))
+    return details
+
+
+@dataclass(frozen=True)
 class ProcessedFile:
     """Result of a library job (summary, transcription, OCR, tree) on one file."""
 
@@ -394,6 +442,21 @@ def processed_files(
 RESEARCH_TAG_KEY = "sota_tag"
 
 
+def research_tag(session: Session) -> str | None:
+    """
+    Read the tag chosen in Research to mark papers
+
+    Args:
+        session (Session): session
+    Returns:
+        str | None: tag name, None when not set
+    """
+    tag = session.scalar(
+        select(StockPile.value).where(StockPile.key == RESEARCH_TAG_KEY)
+    )
+    return str(tag) if tag else None
+
+
 def research_files(session: Session) -> set[str]:
     """
     Files tagged as research papers (tag chosen in Research)
@@ -403,9 +466,7 @@ def research_files(session: Session) -> set[str]:
     Returns:
         set[str]: file paths, empty when no research tag is set
     """
-    tag = session.scalar(
-        select(StockPile.value).where(StockPile.key == RESEARCH_TAG_KEY)
-    )
+    tag = research_tag(session)
     if not tag:
         return set()
     return set(session.scalars(select(TagFile.file).where(TagFile.tag == tag)))

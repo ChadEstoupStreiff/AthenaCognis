@@ -32,6 +32,17 @@ const QUALITY_OPTIONS = [
     <section class="group" id="library">
       <h2>Library</h2>
       <ac-view-setting key="explorer_default_representation_mode" label="Default view" />
+      <div class="row">
+        <div class="label">
+          <strong>Warn about duplicates</strong
+          ><small class="ac-muted">Ask before uploading a file already in the library.</small>
+        </div>
+        <p-toggleswitch
+          [ngModel]="writer.value('upload_duplicate_check') !== false"
+          (ngModelChange)="save('upload_duplicate_check', $event, true)"
+          ariaLabel="Warn about duplicates"
+        />
+      </div>
 
       <h3 class="subhead" id="processing">Processing on upload</h3>
       <p class="ac-muted intro">
