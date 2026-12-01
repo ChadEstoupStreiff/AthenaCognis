@@ -21,6 +21,9 @@ RUN --mount=type=cache,target=/root/.cache/pip pip3 install -r requirements.txt
 
 
 COPY src /app
+# Default LLM prompts, from the repository root (build context "repo", see docker-compose.yml).
+# At /prompts.yaml so a compose bind mount of the same path overrides it.
+COPY --from=repo prompts.yaml /prompts.yaml
 EXPOSE 80
 EXPOSE 81
 ENTRYPOINT ["python"]

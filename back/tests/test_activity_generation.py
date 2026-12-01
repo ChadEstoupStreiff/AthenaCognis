@@ -42,7 +42,8 @@ MONTH = "2026-11-01"
 SUMMARY_ANSWER = "```markdown\nCoded the **Activity** page.\n```"
 TIME_ANSWER = """```json
 [{"start": "09:00", "end": "10:30", "title": "Mail triage", "description": "Inbox",
-  "projects": ["alpha", "Unknown"], "tags": ["Deep", "deep"]},
+  "projects": ["alpha", "Unknown"], "tags": ["Deep", "deep"],
+  "attendees": ["Ana"], "location": "Office"},
  {"start": "10:00", "end": "11:00", "title": "Overlap", "description": ""},
  {"start": "14:00", "end": "13:00", "title": "Backwards", "description": ""},
  {"start": "14:00", "end": "15:15", "title": "Activity page", "description": "Code"}]
@@ -381,6 +382,30 @@ def test_time_entries_drop_fences_overlaps_and_bad_blocks() -> None:
         parse_time_entries('{"start": "09:00"}', CATALOG)
 
 
+def test_time_entries_match_emoji_names_without_emoji() -> None:
+    catalog = Catalog((("⚙️ Formation", ""), ("🧠 Virtual Biopsy", "")), ("🤝 Meeting",))
+    answer = """[{"start": "09:00", "end": "10:00", "title": "Course", "description": "",
+      "projects": ["Formation", "virtual biopsy", "⚙ Formation"], "tags": ["meeting"]}]"""
+    entry = parse_time_entries(answer, catalog)[0]
+    assert entry.projects == ("⚙️ Formation", "🧠 Virtual Biopsy")
+    assert entry.tags == ("🤝 Meeting",)
+
+
+def test_time_entries_read_attendees_and_location() -> None:
+    answer = """[{"start": "09:00", "end": "10:00", "title": "Sync", "description": "",
+      "attendees": ["Ana", " ", "Bob"], "location": " Room 2 "},
+     {"start": "10:00", "end": "11:00", "title": "Solo", "description": "",
+      "attendees": "Ana, Bob", "location": null}]"""
+    entries = parse_time_entries(answer, CATALOG)
+    assert (entries[0].attendees, entries[0].location) == (("Ana", "Bob"), "Room 2")
+    assert (entries[1].attendees, entries[1].location) == (("Ana", "Bob"), "")
+
+
+def test_catalog_flattens_multiline_descriptions() -> None:
+    catalog = Catalog((("Alpha", "Line one.\n  Line two."),), ())
+    assert catalog.text() == "Projects:\n- Alpha: Line one. Line two.\nTags:\n(none)"
+
+
 def test_catalog_lists_projects_and_tags() -> None:
     assert CATALOG.text() == "Projects:\n- Alpha: Main work\n- Beta\nTags:\n- Deep"
     assert Catalog().text() == "Projects:\n(none)\nTags:\n(none)"
@@ -487,6 +512,8 @@ def test_daily_generation_writes_note_and_time_entries(
         assert links[records[0].id].projects == (ACTIVITY_PROJECT, "Alpha")
         assert links[records[0].id].tags == ("Deep",)
         assert links[records[1].id].projects == (ACTIVITY_PROJECT,)
+        assert (records[0].attendees, records[0].location) == ("Ana", "Office")
+        assert (records[1].attendees, records[1].location) == (None, None)
     assert len(llm.prompts) == 1
     assert "- Alpha" in llm.prompts[0] and "- Deep" in llm.prompts[0]
     assert f"- {ACTIVITY_PROJECT}" not in llm.prompts[0]

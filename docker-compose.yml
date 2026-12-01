@@ -67,7 +67,11 @@ services:
       - appnet
 
   back:
-    build: ./back
+    build:
+      context: ./back
+      # Repository root: the image copies prompts.yaml from it.
+      additional_contexts:
+        repo: .
     container_name: back
     restart: unless-stopped
     # deploy:

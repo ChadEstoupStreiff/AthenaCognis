@@ -244,7 +244,7 @@ def replace_time_entries(db: Session, day: str, entries: list[TimeEntry]) -> Non
     Args:
         db (Session): session
         day (str): "YYYY-MM-DD"
-        entries (list[TimeEntry]): new entries, with their projects and tags
+        entries (list[TimeEntry]): new entries, with their projects, tags, attendees, location
     Returns:
         None
     """
@@ -262,6 +262,8 @@ def replace_time_entries(db: Session, day: str, entries: list[TimeEntry]) -> Non
             time_spent=entry.hours,
             title=entry.title,
             description=entry.description,
+            location=entry.location or None,
+            attendees=", ".join(entry.attendees) or None,
         )
         db.add(record)
         db.flush()

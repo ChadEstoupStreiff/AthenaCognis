@@ -1,7 +1,7 @@
 # Deploying AthenaCognis with Docker
 
 AthenaCognis ships as prebuilt images on Docker Hub. You do **not** need to clone the
-source repository — just the two files below and Docker.
+source repository — just the files below and Docker.
 
 ## Prerequisites
 
@@ -25,12 +25,14 @@ services:
   back_db:
     image: mariadb:10.6
     container_name: back_db
+    command: --max-allowed-packet=128M
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${DATABASE_PASSWORD}
       MYSQL_DATABASE: superdiary
     volumes:
       - ${DATA_PATH}/back/db:/var/lib/mysql
+      - ${LOCAL_PATH}:/local:ro
     hostname: back_db
     networks:
       - appnet
@@ -75,6 +77,12 @@ services:
     ulimits:
       core: 0
     hostname: grobid
+    environment:
+      JAVA_OPTS: "-Xms256m -Xmx2g -XX:+UseSerialGC -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30"
+    deploy:
+      resources:
+        limits:
+          memory: 3g
     networks:
       - appnet
 
@@ -89,16 +97,23 @@ services:
     volumes:
       - ${DATA_PATH}/shared:/shared
       - .env:/.env
+      # Optional: your own LLM prompts, re-read on change (see step 3).
+      # - ./prompts.yaml:/prompts.yaml:ro
       - ${DATA_PATH}/whisper_cache:/root/.cache
       - ${DATA_PATH}/paddle:/root/.paddle
       - ${DATA_PATH}/paddleocr:/root/.paddleocr
       - ${DATA_PATH}/ollama:/ollama
       - ${DATA_PATH}/back/db:/mysql
+      # Local file changes data source (folders picked on the Activity page).
+      - ${LOCAL_PATH}:/local:ro
     depends_on:
       - back_db
     ports:
       - "${BACK_PORT}:80"
     hostname: back
+    # Reach host services (ActivityWatch) on Linux too; built in on Docker Desktop.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - appnet
 
@@ -121,16 +136,34 @@ networks:
     driver: bridge
 ```
 
-## 3. Add `.env`
+## 3. (Optional) Customise `prompts.yaml`
 
-> **Shortcut:** skip steps 3 and 4 — the [launcher](#5-optional-double-click-launcher-instead-of-steps-3--4)
+The backend image ships the default LLM prompts. To edit them, download `prompts.yaml` next to
+`docker-compose.yml` and uncomment its mount in the `back` service:
+
+```bash
+curl -fsSL -o prompts.yaml https://raw.githubusercontent.com/ChadEstoupStreiff/athenacognis/main/prompts.yaml
+```
+
+The backend re-reads it when it changes. A mounted copy replaces the image's prompts, so after an
+update, merge in the new version's prompts.
+
+## 4. Add `.env`
+
+> **Shortcut:** skip steps 4 and 5 — the [launcher](#6-optional-double-click-launcher-instead-of-steps-4--5)
 > asks these values and writes `.env` for you.
 
 Create a `.env` file next to `docker-compose.yml`:
 
 ```dotenv
+# Docker Compose project name
+PROJECT_NAME=athenacognis
+
 # Absolute path on the host for all persistent data (files, database, models, caches)
 DATA_PATH=/data/athenacognis
+
+# Host folder mounted read-only at /local; the Activity page watches folders inside it
+LOCAL_PATH=/home/me
 
 # Host ports
 BACK_PORT=8400
@@ -147,7 +180,7 @@ ATHENACOGNIS_VERSION=latest
 Fill in `DATA_PATH` with a real path on your host (it will be created if it doesn't
 exist) and set a strong `DATABASE_PASSWORD`.
 
-## 4. Start the application
+## 5. Start the application
 
 ```bash
 docker compose up -d
@@ -156,7 +189,7 @@ docker compose up -d
 Docker will pull the images from Docker Hub on first run. The frontend will be
 available at `http://localhost:<FRONT_PORT>` (e.g. `http://localhost:8401`).
 
-## 5. (Optional) Double-click launcher instead of steps 3 & 4
+## 6. (Optional) Double-click launcher instead of steps 4 & 5
 
 If you'd rather not hand-write `.env` or type Docker commands, grab the
 launcher script for your OS and drop it in the same folder as
@@ -179,7 +212,7 @@ chmod +x start.sh stop.sh
 Double-clicking it will:
 
 1. Check Docker is installed — if not, open the Docker download page for you.
-2. Check for `.env` — if it's missing (skipping step 3 above), ask a few
+2. Check for `.env` — if it's missing (skipping step 4 above), ask a few
    questions (project name, data folder, folder the app may read, ports,
    database password — press Enter to accept the defaults, invalid answers
    are asked again) and write a commented `.env` for you.
@@ -196,10 +229,10 @@ Closing the window afterwards does **not** stop the app — see
 > double-click once it's marked executable and "allowed to run as a program"
 > (Properties → Permissions, varies by desktop environment).
 
-## 6. (Optional) Pull a local LLM model
+## 7. (Optional) Install a local LLM model
 
-Go to **Settings → LLM Settings → Local Llama**, enter a model name (e.g.
-`llama3.2:8b`) and click **Pull Model**. Browse available models at
+Go to **Settings → Providers**, enter a model name under Ollama (e.g.
+`llama3.2:8b`) and click **Install**. Browse available models at
 [ollama.com/library](https://ollama.com/library).
 
 ## Network exposure
@@ -218,7 +251,11 @@ docker compose up -d
 ```
 
 Set `ATHENACOGNIS_VERSION` in `.env` to pin to a specific release, or leave it as
-`latest` to always get the newest build.
+`latest` to always get the newest build. Mounted your own `prompts.yaml` (step 3)? Merge in the new
+version's prompts. New database columns are added at start; existing data is kept.
+
+The Settings "new version" check compares the installed git commit with GitHub, so it only works on
+a cloned install (`.git` mounted at `/repo/.git`).
 
 ## Stopping
 
@@ -245,7 +282,8 @@ Everything persistent lives under `DATA_PATH` on the host:
 | `DATA_PATH/ollama` | Local LLM models |
 | `DATA_PATH/whisper_cache`, `DATA_PATH/paddle`, `DATA_PATH/paddleocr` | Model caches for transcription/OCR |
 
-Back up `DATA_PATH` to back up the whole application.
+Back up `DATA_PATH` to back up the whole application (stop the stack first for a consistent
+database copy). Also keep your `.env` and any edits to `prompts.yaml`.
 
 ## Troubleshooting
 
@@ -253,3 +291,9 @@ Back up `DATA_PATH` to back up the whole application.
 - **Containers keep restarting**: check logs with `docker compose logs -f back`.
 - **Out of memory**: local AI tasks (OCR, transcription, embeddings) are memory
   hungry; make sure Docker has at least 8 GB RAM available.
+- **`prompts.yaml not found`** in the `back` logs: the image predates the bundled prompts; run
+  `docker compose pull`, or mount `prompts.yaml` (step 3).
+- **Database access denied**: `DATABASE_PASSWORD` changed after the database was created; restore
+  the old value.
+- **ActivityWatch unreachable**: it must run on the host on port 5600; `extra_hosts` maps
+  `host.docker.internal` on Linux.

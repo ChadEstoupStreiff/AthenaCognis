@@ -71,7 +71,7 @@ src/app/
              settings, chat, telemetry, SOTA storage and online sources, layout (shell, palette).
   shared/    Reusable UI: file collection/peek/renderers, search panel, markdown, charts, graph.
   features/  Pages: home, library, viewer, notes, time, work, projects, people, research,
-             assistant, settings, capture (upload, voice memo).
+             assistant, mail, activity, jobs, settings, capture (upload, voice memo).
 ```
 
 ## Pages
@@ -89,8 +89,11 @@ src/app/
 | Projects                                | Hub: overview/notes/TODO, files, time, people, tasks                                                                                                   |
 | People                                  | Master–detail, photo, notes, linked files                                                                                                              |
 | Research                                | Library, field-by-field review of found metadata, Cite (APA/Vancouver/BibTeX), citation & AI relation map, Zotero RIS/BibTeX import & export with PDFs |
-| Assistant                               | Sessions, live answers, file and time-entry attachments, presets, RAG toggle, stop/retry                                                               |
-| Settings                                | One searchable page: appearance, AI routing, keys (with check), Ollama, assistant, processing, jobs, tags, telemetry                                   |
+| Mail                                    | Accounts (IMAP/SMTP, EWS), threads, folders, rules and AI routing, triage, drafts/outbox, signatures, unsubscribe, AI summary/digest/reply            |
+| Activity                                | Data sources (ActivityWatch, ICS, GitHub, Overleaf, local files, mail, app data), manual entries, scheduled daily/weekly/monthly summaries and time entries |
+| Jobs                                    | Background job queue per worker                                                                                                                        |
+| Assistant                               | Sessions, live answers, file and time-entry attachments, presets, RAG toggle, stop/retry, agent tools with ask-first approval                          |
+| Settings                                | One searchable page: general, sidebar, AI routing, providers (keys, custom endpoints, Ollama), mail, boards, assistant, tags, telemetry                                 |
 
 Global: command palette (⌘K / Ctrl+K), `+ New` menu, shortcuts (`/` search, `g` + letter to
 navigate, `u` upload, `v` voice), jobs indicator (a runner at rest; runs, swims and cycles while

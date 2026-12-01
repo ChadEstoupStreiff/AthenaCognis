@@ -19,8 +19,9 @@
 **AthenaCognis** is a self-hosted, AI-powered document management and knowledge
 assistant. Inspired by tools like *Paperless*, it combines full-text search,
 multi-provider AI extraction, project and task management, research bibliography
-tools, and productivity tracking, all in one web application that keeps your data
-on your own infrastructure.
+tools, a mail client, an activity journal fed by your tools, an agent assistant and
+productivity tracking, all in one web application that keeps your data on your own
+infrastructure.
 
 Source, issue tracker, and full documentation:
 [github.com/ChadEstoupStreiff/athenacognis](https://github.com/ChadEstoupStreiff/athenacognis)
@@ -33,7 +34,7 @@ to run the app:
 
 | Image | Role |
 |-------|------|
-| `chadesdev/athenacognis-back` | FastAPI REST API, background AI daemons (OCR, transcription, summarisation, embeddings, chat), file management |
+| `chadesdev/athenacognis-back` | FastAPI REST API, background AI daemons (OCR, transcription, summarisation, embeddings, chat agent, mail sync, activity generation), file management |
 | `chadesdev/athenacognis-front` | Angular web UI (nginx) |
 
 Tags: `latest` (newest build) or a pinned version, e.g. `1.0.0`.
@@ -43,7 +44,7 @@ Tags: `latest` (newest build) or a pinned version, e.g. `1.0.0`.
 Create a folder with a `docker-compose.yml` and a `.env` file, then run
 `docker compose up -d`. Full instructions, the `.env` template, and the complete
 `docker-compose.yml` are in
-[DEPLOYMENT.md](https://github.com/ChadEstoupStreiff/athenacognis/blob/main/DEPLOYMENT.md).
+[DEPLOYMENT.md](https://github.com/ChadEstoupStreiff/athenacognis/blob/main/docs/DEPLOYMENT.md).
 
 Minimal shape of the two custom services in `docker-compose.yml`:
 
@@ -55,15 +56,20 @@ services:
     volumes:
       - ${DATA_PATH}/shared:/shared
       - .env:/.env
+      # Optional: your own LLM prompts (defaults are in the image)
+      # - ./prompts.yaml:/prompts.yaml:ro
       - ${DATA_PATH}/whisper_cache:/root/.cache
       - ${DATA_PATH}/paddle:/root/.paddle
       - ${DATA_PATH}/paddleocr:/root/.paddleocr
       - ${DATA_PATH}/ollama:/ollama
       - ${DATA_PATH}/back/db:/mysql
+      - ${LOCAL_PATH}:/local:ro
     depends_on:
       - back_db
     ports:
       - "${BACK_PORT}:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   front:
     image: chadesdev/athenacognis-front:latest
@@ -77,20 +83,21 @@ services:
 ```
 
 (`back_db`, `pma`, `ollama`, and `grobid` services and the rest of `.env` are covered in
-[DEPLOYMENT.md](https://github.com/ChadEstoupStreiff/athenacognis/blob/main/DEPLOYMENT.md).)
+[DEPLOYMENT.md](https://github.com/ChadEstoupStreiff/athenacognis/blob/main/docs/DEPLOYMENT.md).)
 
 ## Tech stack
 
 | Layer | Technology |
 |-------|-----------|
 | Backend | Python 3, FastAPI, SQLAlchemy |
-| Frontend | Angular + PrimeNG (nginx) |
+| Frontend | Angular 21 + PrimeNG 21 (nginx) |
 | Database | MariaDB 10.6 |
 | Local LLM inference | Ollama |
 | Scientific PDF metadata | GROBID |
-| Cloud AI | OpenAI, Mistral AI, Google Gemini, Groq, Anthropic Claude |
+| Cloud AI | OpenAI, Mistral AI, Google Gemini, Groq, DeepSeek, Anthropic Claude, any OpenAI-compatible endpoint |
 | OCR | PaddleOCR |
-| Transcription | Faster-Whisper (local), OpenAI Whisper API, Groq |
+| Transcription | Faster-Whisper, Qwen3-ASR (local), OpenAI, Groq |
+| Mail | IMAP, SMTP, Exchange (EWS) |
 
 ## License
 
