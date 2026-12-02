@@ -513,3 +513,28 @@
     }
   }
 }
+
+/* Custom line glyphs drawn in currentColor; usable like PrimeIcons (`icon="ac-icon ac-icon-reply"`). */
+.ac-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+  background-color: currentColor;
+  mask: var(--ac-icon-mask) center / contain no-repeat;
+}
+
+/* Reply: curve from bottom-left sweeping up right, ending top-left with arrowhead. */
+.ac-icon-reply {
+  --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h6.5a8.5 7 0 0 0 0-14H4'/%3E%3Cpath d='M8 2L4 6l4 4'/%3E%3C/svg%3E");
+}
+
+/* Reply all: reply curve with a second arrowhead behind the first. */
+.ac-icon-reply-all {
+  --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20h5a8 7 0 0 0 0-14H8'/%3E%3Cpath d='M12 2L8 6l4 4'/%3E%3Cpath d='M7 2L3 6l4 4'/%3E%3C/svg%3E");
+}
+
+/* Forward: straight arrow left to right. */
+.ac-icon-forward {
+  --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M15 6l6 6-6 6'/%3E%3C/svg%3E");
+}

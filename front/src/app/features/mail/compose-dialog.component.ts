@@ -51,6 +51,7 @@ import {
   quoteBody,
   joinRecipients,
   replyRecipients,
+  replySenderRecipients,
   replySubject,
   splitAddresses,
 } from './mail-model';
@@ -511,6 +512,8 @@ export class MailComposeDialogComponent {
   readonly accounts = input.required<MailAccount[]>();
   /** Message answered (`null` writes a new message). */
   readonly replyTo = input<MailDetail | null>(null);
+  /** Reply to everyone in To and Cc (`false` = sender only). */
+  readonly replyAll = input(false);
   /** Recipient prefilled on new messages. */
   readonly recipient = input<string | null>(null);
   /** Message forwarded (`null` = not a forward). */
@@ -1013,7 +1016,8 @@ export class MailComposeDialogComponent {
       return { accountId, to: this.recipient() ?? '', cc: '', subject: '', ...empty };
     }
     const ownEmails = this.accounts().map((account) => account.email);
-    const { to, cc } = replyRecipients(original, ownEmails);
+    const recipientsOf = this.replyAll() ? replyRecipients : replySenderRecipients;
+    const { to, cc } = recipientsOf(original, ownEmails);
     return {
       accountId,
       to: joinRecipients(to),

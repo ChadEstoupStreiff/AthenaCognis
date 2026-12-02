@@ -424,6 +424,30 @@ export function replyRecipients(
 }
 
 /**
+ * Reply to the sender only (the To of the user's own sent mail, so a sent mail answers its recipients).
+ *
+ * @param original - Replied message.
+ * @param ownEmails - Addresses of the user's accounts.
+ * @returns To with the sender, Cc empty.
+ */
+export function replySenderRecipients(
+  original: Pick<MailDetail, 'sender_email' | 'recipients'>,
+  ownEmails: readonly string[],
+): ReplyRecipients {
+  const own = new Set(ownEmails.map((email) => email.toLowerCase()));
+  if (!own.has(original.sender_email.trim().toLowerCase())) {
+    return { to: [original.sender_email.trim()], cc: [] };
+  }
+  const to: string[] = [];
+  addUnseen(
+    to,
+    own,
+    parseAddressList(original.recipients).map((address) => address.email),
+  );
+  return { to: to.length > 0 ? to : [original.sender_email], cc: [] };
+}
+
+/**
  * Prefix a subject with "Fwd:" once.
  *
  * @param subject - Original subject.

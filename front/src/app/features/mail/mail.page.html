@@ -690,13 +690,21 @@
               }
               <p-button
                 label="Reply"
-                icon="pi pi-reply"
+                icon="ac-icon ac-icon-reply"
                 size="small"
                 (onClick)="compose.set({ replyTo: mail, to: null })"
               />
               <p-button
+                label="Reply all"
+                icon="ac-icon ac-icon-reply-all"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="compose.set({ replyTo: mail, replyAll: true, to: null })"
+              />
+              <p-button
                 label="Forward"
-                icon="pi pi-share-alt"
+                icon="ac-icon ac-icon-forward"
                 size="small"
                 severity="secondary"
                 [outlined]="true"
@@ -949,6 +957,7 @@
             [newestFirst]="settings.get('mail_thread_newest_first')"
             [collapseSignature]="settings.get('mail_collapse_signature')"
             (reply)="compose.set({ replyTo: $event, to: null })"
+            (replyAll)="compose.set({ replyTo: $event, replyAll: true, to: null })"
             (forward)="compose.set({ replyTo: null, forwardOf: $event, to: null })"
             (openAttachment)="openThreadAttachment($event)"
           />
@@ -977,6 +986,7 @@
     [(minimized)]="composeMinimized"
     [accounts]="accountList()"
     [replyTo]="draft.replyTo"
+    [replyAll]="draft.replyAll ?? false"
     [recipient]="draft.to"
     [forwardOf]="draft.forwardOf ?? null"
     [savedDraft]="draft.draft ?? null"

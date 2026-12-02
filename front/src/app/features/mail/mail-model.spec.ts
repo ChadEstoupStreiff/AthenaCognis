@@ -1,6 +1,7 @@
 import type { MailDetail } from '@domain/contracts';
 import {
   replyRecipients,
+  replySenderRecipients,
   activityDayStart,
   initialsOf,
   recipientNames,
@@ -214,5 +215,22 @@ describe('replyRecipients', () => {
   it('falls back to the sender when I wrote only to myself', () => {
     const self = { sender_email: 'me@x.org', recipients: 'me@x.org', cc: '' };
     expect(replyRecipients(self, ['me@x.org']).to).toEqual(['me@x.org']);
+  });
+});
+
+describe('replySenderRecipients', () => {
+  it('replies to the sender only', () => {
+    const original = { sender_email: 'ann@x.org', recipients: 'me@x.org, bob@x.org' };
+    expect(replySenderRecipients(original, ['ME@x.org'])).toEqual({ to: ['ann@x.org'], cc: [] });
+  });
+
+  it('replies to the To of my own sent mail', () => {
+    const sent = { sender_email: 'Me@x.org', recipients: 'Ann <ann@x.org>, me@x.org' };
+    expect(replySenderRecipients(sent, ['me@x.org'])).toEqual({ to: ['ann@x.org'], cc: [] });
+  });
+
+  it('falls back to the sender when I wrote only to myself', () => {
+    const self = { sender_email: 'me@x.org', recipients: 'me@x.org' };
+    expect(replySenderRecipients(self, ['me@x.org']).to).toEqual(['me@x.org']);
   });
 });

@@ -135,6 +135,8 @@ import { SearchHistoryDirective } from '../../shared/search/search-history.direc
 interface ComposeRequest {
   readonly replyTo: MailDetail | null;
   readonly forwardOf?: MailDetail | null;
+  /** Reply to everyone instead of the sender only. */
+  readonly replyAll?: boolean;
   readonly to: string | null;
   /** Saved draft to resume. */
   readonly draft?: MailDraft | null;

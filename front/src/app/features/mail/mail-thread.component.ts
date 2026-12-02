@@ -256,7 +256,7 @@ export function cardId(id: string): string {
               }
               <div class="card-actions">
                 <p-button
-                  icon="pi pi-reply"
+                  icon="ac-icon ac-icon-reply"
                   [text]="true"
                   [rounded]="true"
                   severity="secondary"
@@ -265,7 +265,16 @@ export function cardId(id: string): string {
                   (onClick)="reply.emit(mail)"
                 />
                 <p-button
-                  icon="pi pi-share-alt"
+                  icon="ac-icon ac-icon-reply-all"
+                  [text]="true"
+                  [rounded]="true"
+                  severity="secondary"
+                  pTooltip="Reply all"
+                  ariaLabel="Reply all"
+                  (onClick)="replyAll.emit(mail)"
+                />
+                <p-button
+                  icon="ac-icon ac-icon-forward"
                   [text]="true"
                   [rounded]="true"
                   severity="secondary"
@@ -436,6 +445,8 @@ export class MailThreadComponent {
   readonly collapseSignature = input(false);
   /** Reply to one message. */
   readonly reply = output<MailDetail>();
+  /** Reply to everyone in To and Cc. */
+  readonly replyAll = output<MailDetail>();
   /** Forward one message. */
   readonly forward = output<MailDetail>();
   /** Attachment chip clicked. */
