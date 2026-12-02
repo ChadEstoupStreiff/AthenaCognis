@@ -84,9 +84,8 @@ export interface ChatMessage {
   readonly attachments: readonly ChatAttachment[];
 }
 
-/** Retrieval, tools and approval of one answer (`POST /chat/{id}/regenerate`). */
+/** Tools and approval of one answer (`POST /chat/{id}/regenerate`). */
 export interface ChatGenerationOptions {
-  readonly rag_enabled: boolean;
   /** Tools picked for this answer (empty: none). */
   readonly tools: readonly string[];
   /** Picked tools whose calls wait for the user's approval. */

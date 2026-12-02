@@ -269,11 +269,16 @@ def test_text_changes_when_included(settings: Settings, api: FakeOverleaf) -> No
 
 
 def test_suggestions_skip_watched(settings: Settings, api: FakeOverleaf) -> None:
-    fields = {item["key"]: item for item in OverleafDataSource().info().config}
+    fields = {item["key"]: item for item in OverleafDataSource().fields()}
     assert fields["activity_overleaf_projects"]["options"] == [
         {"value": f"{DEFAULT_SERVER}/project/{OTHER_PROJECT}", "label": "Paper"}
     ]
     assert fields["activity_overleaf_cookie"]["secret"] is True
+
+
+def test_info_skips_network(settings: Settings, api: FakeOverleaf) -> None:
+    OverleafDataSource().info()
+    assert api.calls == []
 
 
 def test_errors(settings: Settings, api: FakeOverleaf) -> None:
@@ -285,7 +290,7 @@ def test_errors(settings: Settings, api: FakeOverleaf) -> None:
     del settings["activity_overleaf_cookie"]
     with pytest.raises(InvalidSettingError, match="session cookie"):
         source.activities(WINDOW)
-    fields = {item["key"]: item for item in source.info().config}
+    fields = {item["key"]: item for item in source.fields()}
     assert fields["activity_overleaf_projects"]["options"] == []
     settings["activity_overleaf_cookie"] = COOKIE
     api.is_up = False

@@ -454,6 +454,13 @@ def test_sources_route_lists_mail_and_incoming(client: TestClient) -> None:
     assert len(all_sources()) == len(sources)
 
 
+def test_fields_route(client: TestClient) -> None:
+    fields = client.get("/activity/sources/mail/fields").json()
+    assert fields[0]["key"] == "activity_mail_boxes"
+    assert client.get("/activity/sources/nope/fields").status_code == 404
+    assert client.get("/activity/sources/gitlab/fields").status_code == 409
+
+
 def test_feed_route_errors(client: TestClient) -> None:
     params = {"start": "2026-11-18T00:00:00", "end": "2026-11-19T00:00:00"}
     assert client.get("/activity/sources/nope/feed", params=params).status_code == 404

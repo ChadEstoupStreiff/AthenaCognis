@@ -91,7 +91,7 @@ def test_answer_runs_tools_and_stores_the_trace(
     Teach the tools, run the call, store the final answer and the tool trace
     """
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._sessions["s1"] = SessionRun()
     ChatManager._run_generation("s1")
     answer = stored_answer(session_factory)
     assert answer.content == "You have Alpha." and answer.user == "Claude - model"
@@ -109,7 +109,7 @@ def test_tools_off_means_one_plain_generation(
     """
     save_setting(session_factory, "chat_tools_enabled", False)
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._sessions["s1"] = SessionRun()
     ChatManager._run_generation("s1")
     assert len(chat) == 1
     assert stored_answer(session_factory).tools is None
@@ -183,7 +183,7 @@ def test_ask_first_runs_approved_calls(
     Wait for approval, show the pending call, then run it once approved
     """
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False, ask_tools=["list_projects"])
+    ChatManager._sessions["s1"] = SessionRun(ask_tools=["list_projects"])
     thread = run_in_background("s1")
     assert wait_for_pending("s1") == [{"name": "list_projects", "arguments": {}}]
     ChatManager.approve("s1", [True])
@@ -201,7 +201,7 @@ def test_ask_first_declined_calls_do_not_run(
     Report a declined call to the model without running it
     """
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False, ask_tools=["list_projects"])
+    ChatManager._sessions["s1"] = SessionRun(ask_tools=["list_projects"])
     thread = run_in_background("s1")
     wait_for_pending("s1")
     with pytest.raises(HTTPException):
@@ -219,7 +219,7 @@ def test_unpicked_tools_are_not_offered(
     Offer only the tools picked for the message (none: one plain generation)
     """
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False, tool_names=[])
+    ChatManager._sessions["s1"] = SessionRun(tool_names=[])
     ChatManager._run_generation("s1")
     assert len(chat) == 1
 
@@ -231,7 +231,7 @@ def test_cancel_releases_a_waiting_answer(
     Stop waiting for approval when the user cancels
     """
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False, ask_tools=["list_projects"])
+    ChatManager._sessions["s1"] = SessionRun(ask_tools=["list_projects"])
     thread = run_in_background("s1")
     wait_for_pending("s1")
     ChatManager.cancel("s1")
@@ -259,7 +259,7 @@ def test_regenerate_answers_the_last_question_without_a_new_message(
     """
     save_setting(session_factory, "chat_rag_enabled", False)
     monkeypatch.setattr(ChatManager, "_get_executor", classmethod(lambda cls: InlineExecutor()))
-    ChatManager.regenerate("s1", rag_enabled=False, tool_names=[])
+    ChatManager.regenerate("s1", tool_names=[])
     with session_factory() as db:
         assert [message.user for message in db.query(ChatMessage).order_by(ChatMessage.date)] == ["user", "Claude - model"]
     with pytest.raises(HTTPException):
@@ -312,7 +312,7 @@ def test_first_answer_names_the_conversation(
         return "Claude", "model", TITLE_ANSWER
 
     monkeypatch.setattr(f"{TITLE_MODULE}.request_llm", titling_llm)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._sessions["s1"] = SessionRun()
     ChatManager._run_generation("s1")
     assert states == ["titling"]
     assert ChatManager.is_running("s1") == {"state": "not_running"}
@@ -327,7 +327,7 @@ def test_auto_title_setting_off_keeps_the_title(
     """
     save_setting(session_factory, "chat_rag_enabled", False)
     save_setting(session_factory, "chat_auto_title", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._sessions["s1"] = SessionRun()
     ChatManager._run_generation("s1")
     assert session_title(session_factory)[0] == "t"
 
@@ -342,6 +342,6 @@ def test_renaming_by_hand_stops_auto_titles(
     assert session_title(session_factory)[2] is True
     ChatManager.edit_chat("s1", "Mine", "")
     save_setting(session_factory, "chat_rag_enabled", False)
-    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._sessions["s1"] = SessionRun()
     ChatManager._run_generation("s1")
     assert session_title(session_factory) == ("Mine", "", False)

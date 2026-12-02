@@ -90,7 +90,8 @@ const TOKEN_LIMIT_STEP = 1000;
         @for (row of rows(); track row.task.key) {
           <div class="matrix-row with-limit">
             <div class="label">
-              <strong>{{ row.task.label }}</strong
+              <strong class="task-title"
+                ><i [class]="row.task.icon" aria-hidden="true"></i>{{ row.task.label }}</strong
               ><small class="ac-muted">{{ row.task.hint }}</small>
             </div>
             <p-select

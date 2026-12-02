@@ -22,7 +22,7 @@ interface OllamaModel {
   readonly modified_at?: string;
 }
 
-/** Cloud API keys and the Ollama server. */
+/** Cloud API keys, the Ollama server and custom providers. */
 @Component({
   selector: 'ac-providers-section',
   imports: [

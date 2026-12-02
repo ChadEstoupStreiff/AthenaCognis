@@ -17,6 +17,12 @@ import {
 const task = (key: string): AiTask => AI_TASKS.find((item) => item.key === key)!;
 
 describe('AI routing', () => {
+  it('gives every task its own PrimeIcons icon', () => {
+    const icons = AI_TASKS.map((item) => item.icon);
+    expect(icons.every((icon) => /^pi pi-[a-z-]+$/.test(icon))).toBe(true);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
   it('caps request size of text and vision tasks only', () => {
     expect(supportsTokenLimit(task('chat'))).toBe(true);
     expect(supportsTokenLimit(task('blip'))).toBe(true);

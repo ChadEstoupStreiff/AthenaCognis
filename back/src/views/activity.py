@@ -155,6 +155,22 @@ def remove_source(key: str) -> JsonDict:
     return source.info().view()
 
 
+@router.get("/sources/{key}/fields")
+def source_fields(key: str) -> list[JsonDict]:
+    """
+    List the settings fields of a source with their live suggestions
+
+    Args:
+        key (str): source key
+    Returns:
+        list[JsonDict]: fields
+    Raises:
+        HTTPException: 404 unknown, 409 incoming
+    """
+    with http_errors():
+        return get_source(key).fields()
+
+
 def added_source(key: str) -> DataSource:
     """
     Find a source already added to the Activity page

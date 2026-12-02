@@ -73,11 +73,7 @@
       </div>
     </div>
   }
-  <ac-custom-providers />
-</section>
-
-<section class="group" id="ollama">
-  <h2>Ollama</h2>
+  <h3 class="subhead" id="ollama">Ollama (local)</h3>
   <div class="row">
     <div class="label">
       <strong>Server URL</strong
@@ -141,4 +137,6 @@
       <p class="ac-muted">{{ installed.isLoading() ? 'Loading…' : 'No model installed.' }}</p>
     }
   </div>
+  <h3 class="subhead" id="custom-providers">Custom providers</h3>
+  <ac-custom-providers />
 </section>

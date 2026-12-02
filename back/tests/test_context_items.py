@@ -123,7 +123,7 @@ def test_attachments_reach_the_prompt(data: Path, session_factory: SessionFactor
             )
         )
         db.commit()
-    messages, _files, _calendars, _query = ChatManager.build_messages("s1")
+    messages, _files, _calendars = ChatManager.build_messages("s1")
     text = " ".join(part["text"] for part in messages[-1]["content"] if part["type"] == "text")
     assert "--- Task ---" in text and "Write budget" in text
 

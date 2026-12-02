@@ -1,5 +1,11 @@
 import { inject, Injectable } from '@angular/core';
-import type { ActivityItem, DataSourceInfo, FolderEntry, ScanProgress } from '@domain/contracts';
+import type {
+  ActivityItem,
+  DataSourceField,
+  DataSourceInfo,
+  FolderEntry,
+  ScanProgress,
+} from '@domain/contracts';
 import { ApiClient, backendUrl } from '../api/api-client';
 import { DataSync } from '../state/data-sync.service';
 import type { ActivityWindow } from './activity-range';
@@ -27,6 +33,16 @@ export class ActivityApi {
    */
   sources(): Promise<DataSourceInfo[]> {
     return this.api.get<DataSourceInfo[]>(backendUrl('/activity/sources'));
+  }
+
+  /**
+   * Settings fields of one source with their live suggestions (may be slow: hits the network).
+   *
+   * @param key - Source key.
+   * @returns Fields.
+   */
+  fields(key: string): Promise<DataSourceField[]> {
+    return this.api.get<DataSourceField[]>(`${sourceUrl(key)}/fields`);
   }
 
   /**

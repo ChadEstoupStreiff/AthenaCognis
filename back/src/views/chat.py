@@ -123,9 +123,8 @@ def delete_chat_session(session_id: str):
 
 
 class GenerationOptions(BaseModel):
-    """Retrieval, tools and approval of one answer."""
+    """Tools and approval of one answer."""
 
-    rag_enabled: bool = True
     # Tools picked for this answer: None = every tool the settings allow, [] = none.
     tools: Optional[List[str]] = None
     # Tools whose calls wait for the user's approval (ask first); the others run at once.
@@ -139,11 +138,11 @@ def regenerate_answer(session_id: str, options: GenerationOptions) -> Dict[str, 
 
     Args:
         session_id (str): session id
-        options (GenerationOptions): retrieval, tools and approval
+        options (GenerationOptions): tools and approval
     Returns:
         Dict[str, str]: confirmation
     """
-    return ChatManager.regenerate(session_id, options.rag_enabled, options.tools, options.ask)
+    return ChatManager.regenerate(session_id, options.tools, options.ask)
 
 
 class AttachmentModel(BaseModel):
@@ -174,7 +173,6 @@ def add_chat_message(session_id: str, request: ChatMessageRequest):
         content,
         request.files,
         request.calendars,
-        rag_enabled=request.rag_enabled,
         tool_names=request.tools,
         ask_tools=request.ask,
         attachments=[item.dict() for item in request.attachments or []],

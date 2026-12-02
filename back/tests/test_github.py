@@ -250,7 +250,7 @@ def test_anonymous_uses_public_feeds_and_username(
 
 
 def test_suggestions_skip_watched(settings: Settings, api: FakeGitHub) -> None:
-    fields = {item["key"]: item for item in GitHubDataSource().info().config}
+    fields = {item["key"]: item for item in GitHubDataSource().fields()}
     assert [item["value"] for item in fields["activity_github_repos"]["options"]] == [
         "me/new",
         "acme/api",
@@ -265,7 +265,7 @@ def test_suggestions_skip_watched(settings: Settings, api: FakeGitHub) -> None:
 def test_suggestions_ask_ten_most_active_per_owner(
     settings: Settings, api: FakeGitHub
 ) -> None:
-    GitHubDataSource().info()
+    GitHubDataSource().fields()
     listings = [path for path, _ in api.calls if path.split("?")[0].endswith("/repos")]
     assert {path.split("?")[0] for path in listings} == {
         "/user/repos",
@@ -273,6 +273,11 @@ def test_suggestions_ask_ten_most_active_per_owner(
         "/orgs/lab/repos",
     }
     assert all("sort=pushed" in path and "per_page=10" in path for path in listings)
+
+
+def test_info_skips_network(settings: Settings, api: FakeGitHub) -> None:
+    GitHubDataSource().info()
+    assert api.calls == []
 
 
 def test_errors(settings: Settings, api: FakeGitHub) -> None:
@@ -286,7 +291,7 @@ def test_errors(settings: Settings, api: FakeGitHub) -> None:
         source.activities(WINDOW)
     assert "token rejected" in str(error.value)
     assert TOKEN not in str(error.value)
-    fields = {item["key"]: item for item in source.info().config}
+    fields = {item["key"]: item for item in source.fields()}
     assert fields["activity_github_repos"]["options"] == []
 
 

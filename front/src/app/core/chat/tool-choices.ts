@@ -5,10 +5,8 @@ import { ChatApi } from './chat.api';
 
 /** Settings behind the composer Tools popup. */
 export const TOOL_SETTING = {
-  ragOn: 'chat_rag_enabled_default',
   disabled: 'chat_tools_disabled',
   approval: 'chat_tools_approval',
-  ragAllowed: 'chat_rag_enabled',
   toolsAllowed: 'chat_tools_enabled',
   writeAllowed: 'chat_tools_allow_write',
 } as const;
@@ -19,9 +17,8 @@ export const APPROVAL_OPTIONS: readonly { label: string; value: ToolApproval }[]
   { label: 'Ask first', value: 'ask' },
 ];
 
-/** What a message sends about retrieval and tools. */
+/** What a message sends about tools. */
 export interface ToolRequest {
-  readonly rag_enabled: boolean;
   readonly tools: readonly string[];
   readonly ask: readonly string[];
 }
@@ -85,12 +82,8 @@ export class ToolChoices {
 
   /** Every assistant tool. */
   readonly catalog = resource({ loader: () => this.chat.tools() });
-  /** Retrieval allowed by Settings. */
-  readonly ragAllowed = computed(() => this.value(TOOL_SETTING.ragAllowed) !== false);
   /** Tools allowed by Settings. */
   readonly toolsAllowed = computed(() => this.value(TOOL_SETTING.toolsAllowed) !== false);
-  /** Retrieval on (set in Settings → Assistant). */
-  readonly ragOn = computed(() => this.ragAllowed() && this.value(TOOL_SETTING.ragOn) === true);
   /** Unticked tool names. */
   readonly disabled = computed<ReadonlySet<string>>(() => {
     const value = this.value(TOOL_SETTING.disabled);
@@ -115,10 +108,10 @@ export class ToolChoices {
   /**
    * Fields a message sends.
    *
-   * @returns Retrieval, picked tools and approval mode.
+   * @returns Picked tools and approval mode.
    */
   request(): ToolRequest {
-    return { rag_enabled: this.ragOn(), tools: this.picked(), ask: this.asked() };
+    return { tools: this.picked(), ask: this.asked() };
   }
 
   /**

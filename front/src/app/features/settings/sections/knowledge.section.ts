@@ -13,7 +13,6 @@ import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectButtonModule } from 'primeng/selectbutton';
-import { SliderModule } from 'primeng/slider';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import type { AssistantTool, RagIndexStatus } from '@domain/contracts';
 import { ChatApi } from '../../../core/chat/chat.api';
@@ -22,8 +21,6 @@ import { SettingsSection } from './settings-section';
 
 const STATUS_POLL_MS = 1500;
 const PERCENT = 100;
-const DEFAULT_TOP_K = 5;
-const DEFAULT_THRESHOLD = 0.4;
 const DEFAULT_ROUNDS = 5;
 
 /**
@@ -33,7 +30,9 @@ const DEFAULT_ROUNDS = 5;
  * @returns Percentage, 0–100.
  */
 export function coverage(status: RagIndexStatus): number {
-  return status.indexable === 0 ? PERCENT : Math.round((status.indexed / status.indexable) * PERCENT);
+  return status.indexable === 0
+    ? PERCENT
+    : Math.round((status.indexed / status.indexable) * PERCENT);
 }
 
 /** Assistant settings part: retrieval (RAG) and tools with their approval (later MCP). */
@@ -45,187 +44,144 @@ export function coverage(status: RagIndexStatus): number {
     InputNumberModule,
     ProgressBarModule,
     SelectButtonModule,
-    SliderModule,
     ToggleSwitchModule,
   ],
   template: `
     <h3 class="subhead" id="knowledge">Retrieval (RAG)</h3>
+    <div class="row">
+      <div class="label">
+        <strong>Retrieval</strong
+        ><small class="ac-muted"
+          >Off: the assistant's file search matches names and text only, not meaning.</small
+        >
+      </div>
+      <p-toggleswitch
+        [ngModel]="ragOn()"
+        (ngModelChange)="save('chat_rag_enabled', $event, true)"
+        ariaLabel="Retrieval"
+      />
+    </div>
+    @if (ragOn()) {
       <div class="row">
         <div class="label">
-          <strong>Retrieval</strong
-          ><small class="ac-muted">Off: the assistant never adds files found by search.</small>
+          <strong>Index new summaries</strong
+          ><small class="ac-muted">Make a file searchable as soon as its summary is ready.</small>
         </div>
         <p-toggleswitch
-          [ngModel]="ragOn()"
-          (ngModelChange)="save('chat_rag_enabled', $event, true)"
-          ariaLabel="Retrieval"
+          [ngModel]="writer.value('chat_rag_auto_index') !== false"
+          (ngModelChange)="save('chat_rag_auto_index', $event, true)"
+          ariaLabel="Index new summaries"
         />
       </div>
-      @if (ragOn()) {
-        <div class="row">
-          <div class="label">
-            <strong>Auto-add related files</strong
-            ><small class="ac-muted"
-              >Before each answer, add the files most similar to the question.</small
+      <div class="row stacked">
+        <div class="label">
+          <strong>Index</strong>
+          @if (status.value(); as current) {
+            <small class="ac-muted"
+              >{{ current.indexed }} of {{ current.indexable }} summarized files searchable ({{
+                percent()
+              }}
+              %). Files without a summary cannot be found.</small
             >
-          </div>
-          <p-toggleswitch
-            [ngModel]="flag('chat_rag_enabled_default')"
-            (ngModelChange)="save('chat_rag_enabled_default', $event, true)"
-            ariaLabel="Auto-add related files"
-          />
-        </div>
-        <div class="row">
-          <div class="label">
-            <strong>Index new summaries</strong
-            ><small class="ac-muted">Make a file searchable as soon as its summary is ready.</small>
-          </div>
-          <p-toggleswitch
-            [ngModel]="writer.value('chat_rag_auto_index') !== false"
-            (ngModelChange)="save('chat_rag_auto_index', $event, true)"
-            ariaLabel="Index new summaries"
-          />
-        </div>
-        <div class="row">
-          <div class="label">
-            <strong>Retrieved files</strong
-            ><small class="ac-muted">Maximum files added per question.</small>
-          </div>
-          <p-inputnumber
-            [ngModel]="num('chat_rag_top_k', defaultTopK)"
-            (ngModelChange)="save('chat_rag_top_k', $event ?? defaultTopK)"
-            [min]="1"
-            [max]="50"
-            [showButtons]="true"
-            ariaLabel="Retrieved files"
-          />
-        </div>
-        <div class="row">
-          <div class="label">
-            <strong>Retrieval similarity</strong
-            ><small class="ac-muted"
-              >Minimum similarity ({{
-                num('chat_rag_similarity_threshold', defaultThreshold).toFixed(2)
-              }}).</small
-            >
-          </div>
-          <p-slider
-            class="slider"
-            [ngModel]="num('chat_rag_similarity_threshold', defaultThreshold)"
-            (ngModelChange)="save('chat_rag_similarity_threshold', $event)"
-            [min]="0"
-            [max]="1"
-            [step]="0.05"
-            ariaLabel="Retrieval similarity"
-          />
-        </div>
-        <div class="row stacked">
-          <div class="label">
-            <strong>Index</strong>
-            @if (status.value(); as current) {
-              <small class="ac-muted"
-                >{{ current.indexed }} of {{ current.indexable }} summarized files searchable
-                ({{ percent() }} %). Files without a summary cannot be found.</small
-              >
-              @if (current.error) {
-                <small class="error">Last build failed: {{ current.error }}</small>
-              }
-            } @else {
-              <small class="ac-muted">Loading…</small>
+            @if (current.error) {
+              <small class="error">Last build failed: {{ current.error }}</small>
             }
-          </div>
-          @if (status.value()?.running) {
-            <p-progressbar [value]="buildPercent()" [showValue]="true" />
           } @else {
-            <div class="inline">
-              <p-button
-                label="Index missing files"
-                icon="pi pi-database"
-                size="small"
-                [disabled]="(status.value()?.indexed ?? 0) >= (status.value()?.indexable ?? 0)"
-                (onClick)="build()"
-              />
-            </div>
+            <small class="ac-muted">Loading…</small>
           }
         </div>
-      }
+        @if (status.value()?.running) {
+          <p-progressbar [value]="buildPercent()" [showValue]="true" />
+        } @else {
+          <div class="inline">
+            <p-button
+              label="Index missing files"
+              icon="pi pi-database"
+              size="small"
+              [disabled]="(status.value()?.indexed ?? 0) >= (status.value()?.indexable ?? 0)"
+              (onClick)="build()"
+            />
+          </div>
+        }
+      </div>
+    }
 
-      <h3 class="subhead">Tools</h3>
+    <h3 class="subhead">Tools</h3>
+    <div class="row">
+      <div class="label">
+        <strong>Tools</strong
+        ><small class="ac-muted"
+          >Let the assistant look up files, tasks, time, people and mail.</small
+        >
+      </div>
+      <p-toggleswitch
+        [ngModel]="toolsOn()"
+        (ngModelChange)="save('chat_tools_enabled', $event, true)"
+        ariaLabel="Tools"
+      />
+    </div>
+    @if (toolsOn()) {
       <div class="row">
         <div class="label">
-          <strong>Tools</strong
-          ><small class="ac-muted"
-            >Let the assistant look up files, tasks, time, people and mail.</small
-          >
+          <strong>Allow changes</strong
+          ><small class="ac-muted">Create tasks, log time and link files when asked.</small>
         </div>
         <p-toggleswitch
-          [ngModel]="toolsOn()"
-          (ngModelChange)="save('chat_tools_enabled', $event, true)"
-          ariaLabel="Tools"
+          [ngModel]="writeOn()"
+          (ngModelChange)="save('chat_tools_allow_write', $event, true)"
+          ariaLabel="Allow changes"
         />
       </div>
-      @if (toolsOn()) {
-        <div class="row">
-          <div class="label">
-            <strong>Allow changes</strong
-            ><small class="ac-muted">Create tasks, log time and link files when asked.</small>
-          </div>
-          <p-toggleswitch
-            [ngModel]="writeOn()"
-            (ngModelChange)="save('chat_tools_allow_write', $event, true)"
-            ariaLabel="Allow changes"
-          />
+      <div class="row">
+        <div class="label">
+          <strong>Tool rounds</strong
+          ><small class="ac-muted">Lookups per answer before it is given as is.</small>
         </div>
-        <div class="row">
-          <div class="label">
-            <strong>Tool rounds</strong
-            ><small class="ac-muted">Lookups per answer before it is given as is.</small>
-          </div>
-          <p-inputnumber
-            [ngModel]="num('chat_tools_max_rounds', defaultRounds)"
-            (ngModelChange)="save('chat_tools_max_rounds', $event ?? defaultRounds)"
-            [min]="1"
-            [max]="20"
-            [showButtons]="true"
-            ariaLabel="Tool rounds"
-          />
-        </div>
-        <p class="ac-muted intro">
-          Ticked tools are offered to the assistant; Ask first waits for your approval before a
-          call runs. Same choices as the composer Tools button.
-        </p>
-        <ul class="tool-list">
-          @for (tool of choices.catalog.value() ?? []; track tool.name) {
-            <li [class.off]="!offered(tool)">
-              <p-toggleswitch
-                [ngModel]="offered(tool) && !choices.disabled().has(tool.name)"
-                (ngModelChange)="choices.setTool(tool.name, $event)"
-                [disabled]="!offered(tool)"
-                [ariaLabel]="tool.name"
-              />
-              <i
-                [class]="tool.group === 'edit' ? 'pi pi-pencil' : 'pi pi-search'"
-                aria-hidden="true"
-              ></i>
-              <span class="tool-text">
-                <code>{{ tool.name }}</code>
-                <small class="ac-muted">{{ tool.description }}</small>
-              </span>
-              <p-selectbutton
-                [options]="approvalOptions"
-                optionLabel="label"
-                optionValue="value"
-                [allowEmpty]="false"
-                [ngModel]="choices.approval(tool.name)"
-                (ngModelChange)="choices.setApproval(tool.name, $event)"
-                [disabled]="!offered(tool) || choices.disabled().has(tool.name)"
-                size="small"
-                [ariaLabel]="'Approval of ' + tool.name"
-              />
-            </li>
-          }
-        </ul>
-      }
+        <p-inputnumber
+          [ngModel]="num('chat_tools_max_rounds', defaultRounds)"
+          (ngModelChange)="save('chat_tools_max_rounds', $event ?? defaultRounds)"
+          [min]="1"
+          [max]="20"
+          [showButtons]="true"
+          ariaLabel="Tool rounds"
+        />
+      </div>
+      <p class="ac-muted intro">
+        Ticked tools are offered to the assistant; Ask first waits for your approval before a call
+        runs. Same choices as the composer Tools button.
+      </p>
+      <ul class="tool-list">
+        @for (tool of choices.catalog.value() ?? []; track tool.name) {
+          <li [class.off]="!offered(tool)">
+            <p-toggleswitch
+              [ngModel]="offered(tool) && !choices.disabled().has(tool.name)"
+              (ngModelChange)="choices.setTool(tool.name, $event)"
+              [disabled]="!offered(tool)"
+              [ariaLabel]="tool.name"
+            />
+            <i
+              [class]="tool.group === 'edit' ? 'pi pi-pencil' : 'pi pi-search'"
+              aria-hidden="true"
+            ></i>
+            <span class="tool-text">
+              <code>{{ tool.name }}</code>
+              <small class="ac-muted">{{ tool.description }}</small>
+            </span>
+            <p-selectbutton
+              [options]="approvalOptions"
+              optionLabel="label"
+              optionValue="value"
+              [allowEmpty]="false"
+              [ngModel]="choices.approval(tool.name)"
+              (ngModelChange)="choices.setApproval(tool.name, $event)"
+              [disabled]="!offered(tool) || choices.disabled().has(tool.name)"
+              size="small"
+              [ariaLabel]="'Approval of ' + tool.name"
+            />
+          </li>
+        }
+      </ul>
+    }
   `,
   styleUrl: './section.scss',
   styles: `
@@ -274,8 +230,6 @@ export class KnowledgeSectionComponent extends SettingsSection {
   private readonly statusVersion = signal(0);
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly defaultTopK = DEFAULT_TOP_K;
-  protected readonly defaultThreshold = DEFAULT_THRESHOLD;
   protected readonly defaultRounds = DEFAULT_ROUNDS;
   protected readonly ragOn = computed(() => this.writer.value('chat_rag_enabled') !== false);
   protected readonly toolsOn = computed(() => this.writer.value('chat_tools_enabled') !== false);

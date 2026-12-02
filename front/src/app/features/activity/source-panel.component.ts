@@ -5,6 +5,7 @@ import {
   inject,
   input,
   output,
+  resource,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,6 +15,8 @@ import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { ActivityApi } from '../../core/activity/activity.api';
+import { DataSync } from '../../core/state/data-sync.service';
+import { latestValue } from '../../core/state/latest-value';
 import { SettingsSection } from '../settings/sections/settings-section';
 import { SettingsWriter } from '../settings/settings-writer';
 import { SourceConfigComponent } from './source-config.component';
@@ -54,7 +57,7 @@ const MAX_INSTRUCTION_CHARS = 2000;
           ariaLabel="Enable data source"
         />
       </div>
-      <ac-source-config [fields]="source().config" [sourceKey]="source().key" />
+      <ac-source-config [fields]="fields()" [sourceKey]="source().key" />
       <div class="row stacked">
         <div class="label">
           <strong>Add custom instruction for this datasource</strong
@@ -95,6 +98,7 @@ const MAX_INSTRUCTION_CHARS = 2000;
 export class SourcePanelComponent extends SettingsSection {
   private readonly api = inject(ActivityApi);
   private readonly confirm = inject(ConfirmationService);
+  private readonly sync = inject(DataSync);
 
   /** Added source (active or disabled). */
   readonly source = input.required<DataSourceInfo>();
@@ -104,6 +108,17 @@ export class SourcePanelComponent extends SettingsSection {
   protected readonly maxInstructionChars = MAX_INSTRUCTION_CHARS;
   protected readonly busy = signal(false);
   protected readonly isEnabled = computed(() => this.source().state === 'active');
+  /** Fields with live suggestions, loaded after the tile list (network-bound). */
+  private readonly liveFields = resource({
+    params: () => ({ key: this.source().key, settings: this.sync.version('settings')() }),
+    loader: async ({ params }) => ({ key: params.key, fields: await this.api.fields(params.key) }),
+  });
+  private readonly lastLiveFields = latestValue(this.liveFields, null);
+  /** Live fields once loaded for this source, else the suggestion-free ones from the list. */
+  protected readonly fields = computed(() => {
+    const live = this.lastLiveFields();
+    return live?.key === this.source().key ? live.fields : this.source().config;
+  });
   protected readonly instructionKey = computed(() => `activity_${this.source().key}_instruction`);
 
   /**

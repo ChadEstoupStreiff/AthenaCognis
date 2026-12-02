@@ -424,7 +424,7 @@ class DataSource(ABC):
         Describe the source and its state
 
         Returns:
-            SourceInfo: descriptor, state, detail and instruction
+            SourceInfo: descriptor, state, detail, instruction and fields (no live suggestions)
         """
         return SourceInfo(
             self.descriptor,
@@ -432,8 +432,17 @@ class DataSource(ABC):
             self.detail(),
             self.setup_link,
             self.instruction(),
-            tuple(item.view(self.setting_prefix) for item in self.view_fields()),
+            tuple(item.view(self.setting_prefix) for item in self.all_config_fields()),
         )
+
+    def fields(self) -> list[JsonDict]:
+        """
+        Serialize the UI fields, with live data such as suggestions (may hit the network)
+
+        Returns:
+            list[JsonDict]: fields
+        """
+        return [item.view(self.setting_prefix) for item in self.view_fields()]
 
     def config_fields(self) -> list[ConfigField]:
         """

@@ -7,8 +7,25 @@
   />
 </ac-page-header>
 
-@if (!sourcesLoaded()) {
-  <section class="sources" aria-label="Loading data sources" aria-busy="true">
+<section
+  class="sources"
+  [attr.aria-label]="sourcesLoaded() ? 'Data sources' : 'Loading data sources'"
+  [attr.aria-busy]="!sourcesLoaded()"
+>
+  <button
+    type="button"
+    class="source home ac-panel"
+    [class.selected]="selectedKey() === null"
+    [attr.aria-pressed]="selectedKey() === null"
+    (click)="selectedKey.set(null)"
+  >
+    <i class="pi pi-bolt" aria-hidden="true"></i>
+    <span class="source-text">
+      <strong>Activities</strong>
+      <small class="ac-muted">Generated from every source</small>
+    </span>
+  </button>
+  @if (!sourcesLoaded()) {
     @for (placeholder of sourcePlaceholders; track placeholder) {
       <button type="button" class="source placeholder ac-panel" tabindex="-1" aria-hidden="true">
         <i class="pi pi-circle-fill" aria-hidden="true"></i>
@@ -18,9 +35,7 @@
         </span>
       </button>
     }
-  </section>
-} @else if (added().length > 0) {
-  <section class="sources" aria-label="Data sources">
+  } @else {
     @for (source of added(); track source.key) {
       <button
         type="button"
@@ -40,8 +55,9 @@
         }
       </button>
     }
-  </section>
-} @else if (sourcesLoaded()) {
+  }
+</section>
+@if (sourcesLoaded() && added().length === 0) {
   <ac-empty-state
     icon="pi pi-link"
     title="No data source added"

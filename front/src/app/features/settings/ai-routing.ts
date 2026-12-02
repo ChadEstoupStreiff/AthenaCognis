@@ -8,6 +8,8 @@ export interface AiTask {
   readonly key: string;
   readonly label: string;
   readonly hint: string;
+  /** PrimeIcons class shown before the label. */
+  readonly icon: string;
   readonly kind: TaskKind;
   /** Provider value meaning "run locally" (vision tasks). */
   readonly localKey?: string;
@@ -120,25 +122,40 @@ export interface ProviderOption {
 
 /** Every AI task of the backend (setting key prefixes). */
 export const AI_TASKS: readonly AiTask[] = [
-  { key: 'chat', label: 'Assistant', hint: 'Conversations', kind: 'text' },
-  { key: 'refractor', label: 'Rewrite', hint: 'AI buttons under text areas', kind: 'text' },
-  { key: 'link', label: 'Auto-link', hint: 'Relation suggestions between files', kind: 'text' },
+  { key: 'chat', label: 'Assistant', hint: 'Conversations', icon: 'pi pi-comments', kind: 'text' },
+  {
+    key: 'refractor',
+    label: 'Rewrite',
+    hint: 'AI buttons under text areas',
+    icon: 'pi pi-pencil',
+    kind: 'text',
+  },
+  {
+    key: 'link',
+    label: 'Auto-link',
+    hint: 'Relation suggestions between files',
+    icon: 'pi pi-link',
+    kind: 'text',
+  },
   {
     key: 'research',
     label: 'Paper search',
     hint: 'AI search in Research → Discover related',
+    icon: 'pi pi-book',
     kind: 'text',
   },
   {
     key: 'mail',
     label: 'Mail assistant',
     hint: 'Mail summaries, unread briefings and reply drafts',
+    icon: 'pi pi-envelope',
     kind: 'text',
   },
   {
     key: 'mail_preview',
     label: 'Mail Preview',
     hint: 'AI title and 40-word summary of each mail; uses Mail assistant until set',
+    icon: 'pi pi-eye',
     kind: 'text',
     fallbackKey: 'mail',
   },
@@ -146,6 +163,7 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'mail_routing',
     label: 'Folder routing',
     hint: 'AI folder rules: which folder each new mail belongs to; uses Mail assistant until set',
+    icon: 'pi pi-directions',
     kind: 'text',
     fallbackKey: 'mail',
   },
@@ -153,12 +171,14 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'summarization',
     label: 'Summaries',
     hint: 'Summary and keywords of every file',
+    icon: 'pi pi-align-left',
     kind: 'text',
   },
   {
     key: 'activity',
     label: 'Activity generation',
     hint: 'Daily summaries and time entries of the Activity page; uses Summaries until set',
+    icon: 'pi pi-bolt',
     kind: 'text',
     fallbackKey: 'summarization',
   },
@@ -166,6 +186,7 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'tree',
     label: 'Section trees',
     hint: 'Section tree of documents (AI tab → Tree); uses Summaries until set',
+    icon: 'pi pi-sitemap',
     kind: 'text',
     fallbackKey: 'summarization',
   },
@@ -173,6 +194,7 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'blip',
     label: 'Image captions',
     hint: 'Describes images',
+    icon: 'pi pi-image',
     kind: 'vision',
     localKey: 'local',
     localLabel: 'Local BLIP',
@@ -181,6 +203,7 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'ocr',
     label: 'Text in images',
     hint: 'OCR',
+    icon: 'pi pi-file-edit',
     kind: 'vision',
     localKey: 'paddle',
     localLabel: 'Local PaddleOCR',
@@ -189,6 +212,7 @@ export const AI_TASKS: readonly AiTask[] = [
     key: 'transcription',
     label: 'Transcription',
     hint: 'Audio and video to text',
+    icon: 'pi pi-microphone',
     kind: 'transcription',
   },
 ];

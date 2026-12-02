@@ -40,6 +40,10 @@
     color: var(--ac-muted);
   }
 
+  &.home > i {
+    color: var(--p-yellow-500);
+  }
+
   &.placeholder {
     cursor: default;
 

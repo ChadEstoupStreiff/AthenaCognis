@@ -40,7 +40,6 @@ chat:
     Messages can carry attached content:
     - "--- File: <path> ---" blocks: files the user attached on purpose.
     - "--- Calendar Event ---" blocks: events the user attached.
-    - Files under "--- Auto-retrieved background context ---": found by search, not chosen by the user. Use them only when they help answer, and mention which file you used since the user may not know it was read.
 
     How to answer:
     - Answer the user's latest message. Earlier turns are context.
@@ -65,9 +64,6 @@ chat:
     - Write both in the language of the conversation.
     - If the current title and description still fit, return them unchanged.
     Reply with only this JSON: {"title": "...", "description": "..."}
-  # Header put before the files found by RAG.
-  rag_header: |-
-    --- Auto-retrieved background context (found by search, not attached by the user) ---
   # Appended to the system prompt when tools are on. Placeholders: {tools} tool list, {today} YYYY-MM-DD.
   # The ```tool block format is parsed by the backend: keep it.
   tools: |-

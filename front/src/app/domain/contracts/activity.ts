@@ -70,7 +70,7 @@ export interface DataSourceInfo {
   readonly setup_link: string | null;
   /** User instruction for the AI summarizing this source. */
   readonly instruction: string;
-  /** Settings of the source. */
+  /** Settings of the source, without live suggestions (see `GET /activity/sources/{key}/fields`). */
   readonly config: readonly DataSourceField[];
 }
 

@@ -13,7 +13,7 @@ from controllers.assistant.approval import ApprovalError, ApprovalGate
 from controllers.assistant.catalog import available_tools, select_tools, tools_prompt
 from controllers.assistant.chat_context import ChatContext
 from controllers.assistant.chat_title import refresh_title
-from controllers.assistant.config import AssistantConfig, load_config
+from controllers.assistant.config import load_config
 from controllers.assistant.context_items import parse_attachments, render_attachment
 from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
 from controllers.assistant.protocol import strip_tool_blocks, visible_text
@@ -57,7 +57,6 @@ def _extract_file_paths(raw_files):
 class SessionRun:
     def __init__(
         self,
-        rag_enabled: bool = True,
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
     ) -> None:
@@ -65,7 +64,6 @@ class SessionRun:
         Track one running generation
 
         Args:
-            rag_enabled (bool): retrieve files for this message
             tool_names (Optional[List[str]]): tools picked for this message, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for the user's approval
         Returns:
@@ -74,7 +72,6 @@ class SessionRun:
         self.buffer = ""
         self.cancel_event = threading.Event()
         self.lock = threading.Lock()
-        self.rag_enabled = rag_enabled
         self.tool_names = tool_names
         self.ask_tools = set(ask_tools or [])
         self.gate = ApprovalGate()
@@ -160,11 +157,11 @@ class ChatManager:
         """
         Build a structured, multi-turn, multimodal message list for the whole conversation,
         windowed to fit the configured model's context budget. Returns
-        (messages, latest_files, latest_calendars, latest_query_text).
+        (messages, latest_files, latest_calendars).
         """
         history = cls.get_chat_messages(chat_id)
         if not history:
-            return [], [], [], ""
+            return [], [], []
 
         ai_type = get_setting("chat_type")
         model = get_setting("chat_model")
@@ -194,7 +191,6 @@ class ChatManager:
 
         latest_files = _extract_file_paths(json.loads(history[-1]["files"]) if history[-1]["files"] else [])
         latest_calendars = json.loads(history[-1]["calendar"]) if history[-1]["calendar"] else []
-        latest_query_text = history[-1]["content"]
 
         def turn_tokens(turn):
             return sum(
@@ -218,51 +214,7 @@ class ChatManager:
                 break  # everything older than this is dropped too
 
         messages = [{"role": "system", "content": [{"type": "text", "text": system_text}]}] + kept
-        return messages, latest_files, latest_calendars, latest_query_text
-
-    @classmethod
-    def _retrieve_context(cls, query_text: str, exclude_files: List[str], config: AssistantConfig) -> List[str]:
-        """
-        Find library files related to the question (RAG)
-
-        Args:
-            query_text (str): latest user message
-            exclude_files (List[str]): files already attached
-            config (AssistantConfig): retrieval settings
-        Returns:
-            List[str]: related files, best first (empty on failure)
-        """
-        if not query_text or not query_text.strip():
-            return []
-        try:
-            from controllers.EmbeddingManager import EmbeddingManager
-
-            query_vec = EmbeddingManager.encode_query(query_text)
-            results = EmbeddingManager.search(
-                query_vec, top_k=config.rag_top_k, min_similarity=config.rag_threshold, exclude_files=exclude_files
-            )
-            return [file for file, _score in results]
-        except Exception as e:
-            logging.warning(f"CHAT >> RAG retrieval failed, continuing without it: {e}")
-            return []
-
-    @classmethod
-    def _add_retrieved(cls, messages: List[Message], retrieved_files: List[str]) -> None:
-        """
-        Append retrieved files to the latest message
-
-        Args:
-            messages (List[Message]): conversation (changed in place)
-            retrieved_files (List[str]): files found by retrieval
-        Returns:
-            None
-        """
-        if not retrieved_files:
-            return
-        vision_ok = provider_supports_vision(get_setting("chat_type"), get_setting("chat_model"))
-        context_parts = [{"type": "text", "text": get_prompt("chat.rag_header")}]
-        context_parts += [cls._file_content_part(f, vision_ok) for f in retrieved_files]
-        messages[-1] = {"role": messages[-1]["role"], "content": messages[-1]["content"] + context_parts}
+        return messages, latest_files, latest_calendars
 
     @staticmethod
     def _add_tools_prompt(messages: List[Message], tools: Dict[str, Tool], ask_tools: Set[str]) -> None:
@@ -354,7 +306,7 @@ class ChatManager:
     @classmethod
     def _generate(cls, chat_id: str, session_run: SessionRun) -> None:
         """
-        Build the prompt, retrieve context, answer (with tools) and store the result
+        Build the prompt, answer (with tools) and store the result
 
         Args:
             chat_id (str): session id
@@ -365,22 +317,17 @@ class ChatManager:
         if session_run.cancel_event.is_set():
             cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", None, None)
             return
-        messages, files, calendars, query_text = cls.build_messages(chat_id)
+        messages, files, calendars = cls.build_messages(chat_id)
         if not messages:
             cls._finalize(chat_id, "system-error", "No conversation context available.", None, None)
             return
         config = load_config()
-        retrieved_files: List[str] = []
-        if config.rag_enabled and session_run.rag_enabled:
-            retrieved_files = cls._retrieve_context(query_text, files, config)
-            cls._add_retrieved(messages, retrieved_files)
         context = ChatContext(chat_id, cls.get_chat_messages(chat_id))
         tools = select_tools(available_tools(config, context), session_run.tool_names)
         cls._add_tools_prompt(messages, tools, session_run.ask_tools)
         sender, result = cls._answer(messages, tools, session_run)
         persisted_files = (
             [{"path": f, "source": "manual"} for f in files]
-            + [{"path": f, "source": "retrieved"} for f in retrieved_files]
             + context.persisted_files()
         )
         context.apply_removals()
@@ -630,7 +577,6 @@ class ChatManager:
         content: str,
         files=None,
         calendar=None,
-        rag_enabled: bool = True,
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
         attachments: Optional[List[Dict[str, str]]] = None,
@@ -638,7 +584,7 @@ class ChatManager:
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(rag_enabled=rag_enabled, tool_names=tool_names, ask_tools=ask_tools)
+            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools)
 
         db = get_db()
         try:
@@ -670,7 +616,6 @@ class ChatManager:
     def regenerate(
         cls,
         session_id: str,
-        rag_enabled: bool = True,
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
     ) -> Dict[str, str]:
@@ -679,7 +624,6 @@ class ChatManager:
 
         Args:
             session_id (str): session id
-            rag_enabled (bool): retrieve files for this answer
             tool_names (Optional[List[str]]): tools picked, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for approval
         Returns:
@@ -693,7 +637,7 @@ class ChatManager:
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(rag_enabled=rag_enabled, tool_names=tool_names, ask_tools=ask_tools)
+            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools)
         cls._get_executor().submit(cls._run_generation, session_id)
         return {"message": "Generation started"}
 

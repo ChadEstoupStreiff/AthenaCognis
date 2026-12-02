@@ -113,6 +113,17 @@ h3.subhead,
     font-weight: 600;
   }
 
+  .task-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    i {
+      color: var(--p-primary-color);
+      font-size: calc(14px * var(--ac-font-scale));
+    }
+  }
+
   small,
   a {
     font-size: calc(12px * var(--ac-font-scale));
