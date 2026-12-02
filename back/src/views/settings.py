@@ -96,6 +96,7 @@ default_settings = {
     "chat_tools_approval": {"get_chat_context": "auto", "edit_chat_context": "auto"},
     # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
     "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
+    "chat_auto_title": True,  # the AI names and describes conversations, and renames them when the topic drifts
     "upload_duplicate_check": True,  # ask before uploading a file whose content already exists
     "chat_presets": [
         [

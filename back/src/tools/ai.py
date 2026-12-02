@@ -24,6 +24,14 @@ from tools.token_limit import (
     enforce_token_limit,
     messages_tokens,
 )
+from tools.answer_language import (
+    ADAPT_PROMPT_KEY,
+    FIXED_PROMPT_KEY,
+    SETTING_SUFFIX as LANGUAGE_SUFFIX,
+    clean_language,
+    combine_instructions,
+    language_instruction,
+)
 from tools.style_instruction import (
     DEFAULT_PROMPT_KEY,
     SETTING_KEY,
@@ -319,6 +327,22 @@ def style_instruction() -> str:
     return str(get_setting(SETTING_KEY, get_prompt(DEFAULT_PROMPT_KEY)) or "")
 
 
+def task_instruction(setting_prefix: str) -> str:
+    """
+    Style instruction followed by the answer language rule of a task
+
+    Args:
+        setting_prefix (str): task prefix of the routing settings
+    Returns:
+        str: instruction added to every request of the task
+    """
+    language = clean_language(get_setting(f"{setting_prefix}{LANGUAGE_SUFFIX}", ""))
+    language_rule = language_instruction(
+        language, get_prompt(ADAPT_PROMPT_KEY), get_prompt(FIXED_PROMPT_KEY)
+    )
+    return combine_instructions(style_instruction(), language_rule)
+
+
 def request_llm(
     setting_prefix: str,
     prompt: str,
@@ -333,7 +357,7 @@ def request_llm(
 
     if input_text is not None:
         prompt = prompt.replace("{input}", input_text)
-    prompt = apply_to_prompt(style_instruction(), prompt)
+    prompt = apply_to_prompt(task_instruction(setting_prefix), prompt)
     check_request_size(setting_prefix, count_tokens(prompt))
 
     # LLAMA
@@ -523,7 +547,7 @@ def request_chat_llm(
     """
     ai_type, model = read_routing(setting_prefix)
     timeout = get_setting("chat_llm_timeout_seconds", 300)
-    messages = apply_to_messages(style_instruction(), messages)
+    messages = apply_to_messages(task_instruction(setting_prefix), messages)
     check_request_size(setting_prefix, messages_tokens(messages))
 
     def cancelled():

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 
 from sqlalchemy import (
@@ -22,6 +22,16 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
     """Declarative base of every table."""
+
+
+def utc_now() -> datetime:
+    """
+    Give the current moment as naive UTC (how task moments are stored)
+
+    Returns:
+        datetime: now, naive UTC, whole seconds
+    """
+    return datetime.now(UTC).replace(tzinfo=None, microsecond=0)
 
 
 class StockPile(Base):
@@ -236,6 +246,8 @@ class ChatSession(Base):
     title = Column(String(512), nullable=False)
     description = Column(TEXT, nullable=True)
     date = Column(DateTime, nullable=False)
+    # False once the user renames the conversation: the AI stops choosing its title.
+    auto_title = Column(Boolean, nullable=False, default=True, server_default=true())
 
 
 class ChatMessage(Base):
@@ -280,6 +292,28 @@ class Task(Base):
     end_date = Column(DateTime, nullable=True)
     completed = Column(DateTime, nullable=True)
     priority = Column(Float, nullable=False, default=0.0)
+    # NULL on tasks stored before tracking existed.
+    created_at = Column(DateTime, nullable=True, default=utc_now)
+
+
+class TaskHistory(Base):
+    """One edit or column move of a task (every occurrence kept)."""
+
+    __tablename__ = "TaskHistory"
+
+    id = Column(
+        String(255), primary_key=True, default=lambda: str(uuid.uuid4()), index=True
+    )
+    task_id = mapped_column(
+        ForeignKey("Task.id", ondelete="CASCADE", onupdate="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # "modified" or "moved".
+    kind = Column(String(32), nullable=False)
+    occurred_at = Column(DateTime, nullable=False, default=utc_now, index=True)
+    # Changed fields ("title, tags") or columns ("Todo → Done").
+    detail = Column(String(512), nullable=True)
 
 
 class TaskTag(Base):

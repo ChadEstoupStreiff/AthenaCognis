@@ -6,18 +6,19 @@ from dataclasses import asdict
 from datetime import date, datetime
 from typing import Dict, List, Optional, Set, Tuple
 
-from controllers.assistant.approval import ApprovalError, ApprovalGate
-from controllers.assistant.chat_context import ChatContext
-from controllers.assistant.context_items import parse_attachments, render_attachment
-from controllers.assistant.catalog import available_tools, select_tools, tools_prompt
-from controllers.assistant.config import AssistantConfig, load_config
-from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
-from controllers.assistant.protocol import visible_text
-from controllers.assistant.registry import Tool, ToolOutcome
-
-from db import ChatMessage, ChatSession, get_db
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
+
+from controllers.assistant.approval import ApprovalError, ApprovalGate
+from controllers.assistant.catalog import available_tools, select_tools, tools_prompt
+from controllers.assistant.chat_context import ChatContext
+from controllers.assistant.chat_title import refresh_title
+from controllers.assistant.config import AssistantConfig, load_config
+from controllers.assistant.context_items import parse_attachments, render_attachment
+from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
+from controllers.assistant.protocol import strip_tool_blocks, visible_text
+from controllers.assistant.registry import Tool, ToolOutcome
+from db import ChatMessage, ChatSession, get_db
 from tools.ai import (
     ModelNotSelectedError,
     ProviderNotFoundError,
@@ -28,7 +29,8 @@ from tools.ai import (
 )
 from tools.prompts import get_prompt
 from tools.token_count import count_tokens
-from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX, TokenLimitError, capped_budget
+from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX
+from tools.token_limit import TokenLimitError, capped_budget
 from utils import guess_mime, read_content
 from views.settings import get_setting
 
@@ -129,6 +131,7 @@ class ChatManager:
     _executor = None
     _executor_lock = threading.Lock()
     _sessions: Dict[str, SessionRun] = {}
+    _titling: Set[str] = set()
     _sessions_lock = threading.Lock()
 
     @classmethod
@@ -184,7 +187,8 @@ class ChatManager:
                 {"type": "text", "text": f"--- Calendar Event ---\n{read_calendar(event)}\n"}
                 for event in calendars
             ]
-            parts.append({"type": "text", "text": msg["content"]})
+            content = msg["content"] if role == "user" else strip_tool_blocks(msg["content"] or "")
+            parts.append({"type": "text", "text": content})
 
             turns.append({"role": role, "content": parts})
 
@@ -380,16 +384,34 @@ class ChatManager:
             + context.persisted_files()
         )
         context.apply_removals()
-        cancelled = session_run.cancel_event.is_set()
-        cls._finalize(
-            chat_id,
-            "system-cancelled" if cancelled else sender,
-            "Generation cancelled by user." if cancelled else result.answer,
-            persisted_files,
-            calendars,
-            outcomes_json(result.outcomes),
-            context.persisted_attachments(),
-        )
+        stored = (persisted_files, calendars, outcomes_json(result.outcomes), context.persisted_attachments())
+        if session_run.cancel_event.is_set():
+            cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", *stored)
+            return
+        cls._finalize_and_title(chat_id, sender, result.answer, stored)
+
+    @classmethod
+    def _finalize_and_title(cls, chat_id: str, sender: str, answer: str, stored: Tuple) -> None:
+        """
+        Store the answer, then let the AI (re)name the conversation (polled as "titling" meanwhile)
+
+        Args:
+            chat_id (str): session id
+            sender (str): sender label
+            answer (str): answer text
+            stored (Tuple): files, calendars, tool outcomes JSON and attachments, as _finalize takes them
+        Returns:
+            None
+        """
+        # Marked before the run is released so pollers never see a gap between answer and title.
+        with cls._sessions_lock:
+            cls._titling.add(chat_id)
+        try:
+            cls._finalize(chat_id, sender, answer, *stored)
+            refresh_title(chat_id, cls.get_chat_messages(chat_id))
+        finally:
+            with cls._sessions_lock:
+                cls._titling.discard(chat_id)
 
     @classmethod
     def _finalize(
@@ -476,8 +498,9 @@ class ChatManager:
     def is_running(cls, chat_id):
         with cls._sessions_lock:
             session_run = cls._sessions.get(chat_id)
+            titling = chat_id in cls._titling
         if session_run is None:
-            return {"state": "not_running"}
+            return {"state": "titling" if titling else "not_running"}
         with session_run.lock:
             return {
                 "state": "running",
@@ -497,13 +520,14 @@ class ChatManager:
         return {"message": "Cancellation requested"}
 
     @classmethod
-    def approve(cls, chat_id: str, decisions: List[bool]) -> Dict[str, str]:
+    def approve(cls, chat_id: str, decisions: List[bool], auto_approve_rest: bool = False) -> Dict[str, str]:
         """
         Answer the tool calls a running answer is waiting on (ask-first mode)
 
         Args:
             chat_id (str): session id
             decisions (List[bool]): approval per pending call, in order
+            auto_approve_rest (bool): run every later call of this answer without asking
         Returns:
             Dict[str, str]: confirmation
         Raises:
@@ -514,7 +538,7 @@ class ChatManager:
         if session_run is None:
             raise HTTPException(status_code=404, detail="No generation is currently running for this chat session")
         try:
-            session_run.gate.decide(decisions)
+            session_run.gate.decide(decisions, auto_approve_rest)
         except ApprovalError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {"message": "Decision recorded"}
@@ -553,6 +577,8 @@ class ChatManager:
             session = db.query(ChatSession).filter(ChatSession.id == session_id).first()
             if not session:
                 raise HTTPException(status_code=404, detail="Chat session not found")
+            if (title, description or "") != (session.title, session.description or ""):
+                session.auto_title = False
             session.title = title
             session.description = description
             db.commit()

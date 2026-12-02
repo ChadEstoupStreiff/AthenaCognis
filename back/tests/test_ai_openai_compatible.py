@@ -108,6 +108,7 @@ def test_deepseek_chat_sends_plain_text_to_its_endpoint(
 
     monkeypatch.setattr(ai, "get_setting", fake_setting)
     monkeypatch.setattr(ai.requests, "post", fake_post)
+    monkeypatch.setattr(ai, "task_instruction", lambda setting_prefix: "")
     messages = [
         {
             "role": "user",
@@ -173,6 +174,7 @@ def test_groq_chat_uses_its_endpoint_and_keeps_parts(
         ai, "get_setting", lambda key, default=None: settings.get(key, default)
     )
     monkeypatch.setattr(ai.requests, "post", fake_post)
+    monkeypatch.setattr(ai, "task_instruction", lambda setting_prefix: "")
     parts = [{"type": "text", "text": "a"}]
     assert (
         ai.request_chat_llm("chat", [{"role": "user", "content": parts}])[2] == "Hello"

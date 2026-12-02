@@ -31,6 +31,7 @@ class ApprovalGate:
         self._pending: list[ToolCall] = []
         self._decisions: list[bool] = []
         self._aborted = False
+        self._auto_approve = False
 
     def request(self, calls: Sequence[ToolCall]) -> list[bool]:
         """
@@ -39,11 +40,13 @@ class ApprovalGate:
         Args:
             calls (Sequence[ToolCall]): calls the model wants to run
         Returns:
-            list[bool]: approval per call (all False on timeout or abort)
+            list[bool]: approval per call (all False on timeout or abort, all True once auto-approved)
         """
         with self._lock:
             if self._aborted:
                 return [False] * len(calls)
+            if self._auto_approve:
+                return [True] * len(calls)
             self._pending = list(calls)
             self._decisions = []
             self._answered.clear()
@@ -53,12 +56,13 @@ class ApprovalGate:
             self._pending = []
             return decisions
 
-    def decide(self, decisions: Sequence[bool]) -> None:
+    def decide(self, decisions: Sequence[bool], auto_approve_rest: bool = False) -> None:
         """
         Answer the pending question
 
         Args:
             decisions (Sequence[bool]): approval per pending call, in order
+            auto_approve_rest (bool): approve every later call of this answer without asking
         Returns:
             None
         Raises:
@@ -70,6 +74,7 @@ class ApprovalGate:
             if len(decisions) != len(self._pending):
                 raise ApprovalError(f"Expected {len(self._pending)} decisions, got {len(decisions)}.")
             self._decisions = list(decisions)
+            self._auto_approve = self._auto_approve or auto_approve_rest
             self._answered.set()
 
     def abort(self) -> None:

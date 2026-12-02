@@ -29,6 +29,7 @@ import type {
   ChatCalendar,
   ChatFile,
   ChatMessage,
+  ChatToolDecision,
   ContextItem,
   ContextKind,
 } from '@domain/contracts';
@@ -258,7 +259,9 @@ export class AssistantPage {
    */
   protected onScroll(event: Event): void {
     const box = event.target as HTMLElement;
-    this.stickToBottom.set(box.scrollHeight - box.scrollTop - box.clientHeight < STICK_THRESHOLD_PX);
+    this.stickToBottom.set(
+      box.scrollHeight - box.scrollTop - box.clientHeight < STICK_THRESHOLD_PX,
+    );
   }
 
   /**
@@ -380,9 +383,7 @@ export class AssistantPage {
       void this.regenerate(id);
       return;
     }
-    const last = [...this.history()]
-      .reverse()
-      .find((message) => message.role === 'user');
+    const last = [...this.history()].reverse().find((message) => message.role === 'user');
     if (last !== undefined) {
       this.draft.set(last.content);
       void this.send();
@@ -408,12 +409,12 @@ export class AssistantPage {
   /**
    * Send the decisions on the pending tool calls.
    *
-   * @param approved - Decision per call.
+   * @param decision - Decision per call, and whether later calls run without asking.
    */
-  protected async approve(approved: boolean[]): Promise<void> {
+  protected async approve(decision: ChatToolDecision): Promise<void> {
     const id = this.id();
     if (id !== undefined) {
-      await this.chat.approve(id, approved);
+      await this.chat.approve(id, decision);
     }
   }
 

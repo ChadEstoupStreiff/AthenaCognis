@@ -1,12 +1,16 @@
 import {
+  ADAPT_LANGUAGE,
   AI_TASKS,
   type AiTask,
   modelCount,
   keySettingOf,
   modelsFor,
+  parseLanguage,
   parseRemoteCatalog,
   parseTokenLimit,
   providersFor,
+  storedLanguage,
+  supportsLanguage,
   supportsTokenLimit,
 } from './ai-routing';
 
@@ -24,6 +28,27 @@ describe('AI routing', () => {
       Array(8).fill(null),
     );
     expect([8000, '16000', 1500.7].map(parseTokenLimit)).toEqual([8000, 16000, 1500]);
+  });
+
+  it('sets an answer language on text tasks only', () => {
+    expect(supportsLanguage(task('mail'))).toBe(true);
+    expect(supportsLanguage(task('ocr'))).toBe(false);
+    expect(supportsLanguage(task('transcription'))).toBe(false);
+  });
+
+  it('reads stored languages, empty or invalid = adapt to content', () => {
+    expect([undefined, null, '', '  ', 3].map(parseLanguage)).toEqual(
+      Array(5).fill(ADAPT_LANGUAGE),
+    );
+    expect(parseLanguage(' Brazilian\n Portuguese ')).toBe('Brazilian Portuguese');
+  });
+
+  it('stores picked languages, adapt to content as empty', () => {
+    expect(storedLanguage(ADAPT_LANGUAGE)).toBe('');
+    expect(storedLanguage('  ')).toBe('');
+    expect(storedLanguage(null)).toBe('');
+    expect(storedLanguage(' Klingon ')).toBe('Klingon');
+    expect(storedLanguage('x'.repeat(60))).toBe('x'.repeat(40));
   });
 
   it('routes section trees through summaries until set', () => {

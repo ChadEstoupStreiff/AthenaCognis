@@ -69,6 +69,8 @@ class ApprovalRequest(BaseModel):
     """Approval per pending tool call, in order."""
 
     approved: List[bool]
+    # Run every later call of this answer without asking again.
+    auto_approve_rest: bool = False
 
 
 @router.post("/{session_id}/approve")
@@ -82,7 +84,7 @@ def approve_tool_calls(session_id: str, request: ApprovalRequest) -> Dict[str, s
     Returns:
         Dict[str, str]: confirmation
     """
-    return ChatManager.approve(session_id, request.approved)
+    return ChatManager.approve(session_id, request.approved, request.auto_approve_rest)
 
 
 @router.get("/{session_id}/is_running")

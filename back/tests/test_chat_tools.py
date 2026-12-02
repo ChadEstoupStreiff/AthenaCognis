@@ -20,6 +20,8 @@ from views.settings import format_value
 WAIT_ATTEMPTS = 200
 WAIT_STEP_SECONDS = 0.01
 TOOL_CALL = '```tool\n{"name": "list_projects", "arguments": {}}\n```'
+TITLE_MODULE = "controllers.assistant.chat_title"
+TITLE_ANSWER = '{"title": "Project list", "description": "Which projects exist."}'
 
 
 @pytest.fixture
@@ -33,7 +35,8 @@ def chat(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> li
     Returns:
         list[list[dict[str, object]]]: conversations sent to the model
     """
-    for module in ("controllers.ChatManager", "controllers.assistant.read_tools", "controllers.rag_index"):
+    modules = ("controllers.ChatManager", "controllers.assistant.read_tools", "controllers.rag_index", TITLE_MODULE)
+    for module in modules:
         monkeypatch.setattr(f"{module}.get_db", session_factory)
     with session_factory() as db:
         db.add_all([ChatSession(id="s1", title="t", date=datetime.now()), Project(name="Alpha", color="#000")])
@@ -47,6 +50,7 @@ def chat(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> li
         return "Claude", "model", answers.pop(0)
 
     monkeypatch.setattr(chat_module, "request_chat_llm", fake_llm)
+    monkeypatch.setattr(f"{TITLE_MODULE}.request_llm", lambda prefix, prompt: ("Claude", "model", TITLE_ANSWER))
     monkeypatch.setattr(chat_module, "get_model_context_tokens", lambda ai_type, model: 100000)
     return sent
 
@@ -276,3 +280,68 @@ class InlineExecutor:
             None
         """
         function(*args)
+
+
+def session_title(session_factory: SessionFactory) -> tuple[str, str | None, bool]:
+    """
+    Read title, description and auto flag of session s1
+
+    Args:
+        session_factory (SessionFactory): test database
+    Returns:
+        tuple[str, str | None, bool]: title, description, auto_title
+    """
+    with session_factory() as db:
+        session = db.get(ChatSession, "s1")
+        assert session is not None
+        return str(session.title), session.description, bool(session.auto_title)
+
+
+def test_first_answer_names_the_conversation(
+    chat: list[list[dict[str, object]]], session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Title the conversation after its first answer, reporting "titling" until done
+    """
+    save_setting(session_factory, "chat_rag_enabled", False)
+    states: list[str] = []
+
+    def titling_llm(prefix: str, prompt: str) -> tuple[str, str, str]:
+        states.append(ChatManager.is_running("s1")["state"])
+        assert "You have Alpha." in prompt
+        return "Claude", "model", TITLE_ANSWER
+
+    monkeypatch.setattr(f"{TITLE_MODULE}.request_llm", titling_llm)
+    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._run_generation("s1")
+    assert states == ["titling"]
+    assert ChatManager.is_running("s1") == {"state": "not_running"}
+    assert session_title(session_factory) == ("Project list", "Which projects exist.", True)
+
+
+def test_auto_title_setting_off_keeps_the_title(
+    chat: list[list[dict[str, object]]], session_factory: SessionFactory
+) -> None:
+    """
+    Leave the title alone when the setting is off
+    """
+    save_setting(session_factory, "chat_rag_enabled", False)
+    save_setting(session_factory, "chat_auto_title", False)
+    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._run_generation("s1")
+    assert session_title(session_factory)[0] == "t"
+
+
+def test_renaming_by_hand_stops_auto_titles(
+    chat: list[list[dict[str, object]]], session_factory: SessionFactory
+) -> None:
+    """
+    A manual rename turns auto titles off for that conversation; saving unchanged values does not
+    """
+    ChatManager.edit_chat("s1", "t", "")
+    assert session_title(session_factory)[2] is True
+    ChatManager.edit_chat("s1", "Mine", "")
+    save_setting(session_factory, "chat_rag_enabled", False)
+    ChatManager._sessions["s1"] = SessionRun(rag_enabled=False)
+    ChatManager._run_generation("s1")
+    assert session_title(session_factory) == ("Mine", "", False)

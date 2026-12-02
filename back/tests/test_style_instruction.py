@@ -85,4 +85,5 @@ def test_request_llm_sends_the_instruction(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(ai, "apply_to_prompt", spy)
     with pytest.raises(ValueError, match="Unsupported AI type"):
         ai.request_llm("x", "Hello")
-    assert rules == [RULE]
+    assert len(rules) == 1
+    assert rules[0].startswith(f"{RULE}\n\n")

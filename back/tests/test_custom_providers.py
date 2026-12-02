@@ -185,6 +185,7 @@ def test_chats_through_a_custom_provider(monkeypatch: pytest.MonkeyPatch) -> Non
         ai, "get_setting", lambda key, default=None: settings.get(key, default)
     )
     monkeypatch.setattr(ai.requests, "post", fake_post)
+    monkeypatch.setattr(ai, "task_instruction", lambda setting_prefix: "")
     messages = [{"role": "user", "content": [{"type": "text", "text": "hello"}]}]
     assert ai.request_chat_llm("chat", messages) == (
         "custom:albert",

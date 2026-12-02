@@ -23,6 +23,7 @@ from db.models import (
     ChatSession,
     ChatMessage,
     Task,
+    TaskHistory,
     TaskTag,
     TaskProject,
     TaskFile,

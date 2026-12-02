@@ -51,6 +51,7 @@ from db import (
     Tag,
     TagFile,
     Task,
+    TaskHistory,
     TaskProject,
     TaskTag,
 )
@@ -641,6 +642,57 @@ def test_work_feed_events_and_filters(
     settings["activity_work_boards"] = ["b1"]
     assert [item.id for item in WorkDataSource().activities(WINDOW)] == [
         "work:completed:t1"
+    ]
+
+
+def test_work_feed_board_history_events(
+    factory: SessionFactory, settings: Settings
+) -> None:
+    add_task(factory, "t1", created_at=DAY.replace(hour=9))
+    add_task(factory, "t2")
+    add_task(factory, "t4", created_at=DAY - timedelta(days=3))
+    with factory() as session:
+        session.add_all(
+            [
+                TaskHistory(id="h1", task_id="t2", kind="modified",
+                            occurred_at=DAY.replace(hour=10), detail="title"),
+                TaskHistory(id="h2", task_id="t2", kind="modified",
+                            occurred_at=DAY.replace(hour=15), detail="tags"),
+                TaskHistory(id="h3", task_id="t2", kind="moved",
+                            occurred_at=DAY.replace(hour=11), detail="Todo → Doing"),
+                TaskHistory(id="h4", task_id="t2", kind="moved",
+                            occurred_at=DAY.replace(hour=16), detail="Doing → Done"),
+                TaskHistory(id="h5", task_id="t4", kind="moved",
+                            occurred_at=DAY - timedelta(days=1), detail="old"),
+            ]
+        )
+        session.commit()
+    settings["activity_work_added"] = True
+    settings["activity_work_events"] = ["added", "modified", "moved"]
+    feed = WorkDataSource().activities(WINDOW)
+    assert sorted((item.id, item.details.get("change")) for item in feed) == [
+        ("work:added:t1", None),
+        ("work:modified:t2:h1", "title"),
+        ("work:modified:t2:h2", "tags"),
+        ("work:moved:t2:h3", "Todo → Doing"),
+        ("work:moved:t2:h4", "Doing → Done"),
+    ]
+    settings["activity_work_events"] = ["moved"]
+    assert {item.id for item in WorkDataSource().activities(WINDOW)} == {
+        "work:moved:t2:h3",
+        "work:moved:t2:h4",
+    }
+
+
+def test_work_event_options_list_board_history(factory: SessionFactory) -> None:
+    fields = {item.name: item for item in WorkDataSource().config_fields()}
+    assert [option.value for option in fields["events"].options] == [
+        "completed",
+        "due",
+        "started",
+        "added",
+        "modified",
+        "moved",
     ]
 
 

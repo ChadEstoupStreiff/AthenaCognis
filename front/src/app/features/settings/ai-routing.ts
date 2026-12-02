@@ -42,6 +42,76 @@ export function parseTokenLimit(value: unknown): number | null {
     : null;
 }
 
+/** Suffix of the per-task answer language (`<key>_language`, empty = adapt to content). */
+export const LANGUAGE_SUFFIX = '_language';
+
+/** Language option meaning "answer in the language of the content" (stored as empty). */
+export const ADAPT_LANGUAGE = 'Adapt to content';
+
+/** Longest language name kept (same bound as the backend). */
+const MAX_LANGUAGE_LENGTH = 40;
+
+/** Languages offered in the picker; any other name can be typed. */
+export const LANGUAGE_OPTIONS: readonly string[] = [
+  ADAPT_LANGUAGE,
+  'English',
+  'French',
+  'Spanish',
+  'German',
+  'Italian',
+  'Portuguese',
+  'Dutch',
+  'Polish',
+  'Russian',
+  'Arabic',
+  'Hindi',
+  'Chinese',
+  'Japanese',
+  'Korean',
+];
+
+/**
+ * Whether a task answers in a chosen language (OCR, captions and transcription stay verbatim).
+ *
+ * @param task - Task.
+ * @returns True for text tasks.
+ */
+export function supportsLanguage(task: AiTask): boolean {
+  return task.kind === 'text';
+}
+
+/**
+ * Read a stored answer language.
+ *
+ * @param value - Setting value.
+ * @returns Language name, or `ADAPT_LANGUAGE` when unset.
+ */
+export function parseLanguage(value: unknown): string {
+  const language = typeof value === 'string' ? cleanLanguage(value) : '';
+  return language === '' ? ADAPT_LANGUAGE : language;
+}
+
+/**
+ * Value stored for a picked or typed language.
+ *
+ * @param picked - Picker value.
+ * @returns Language name, empty for "adapt to content".
+ */
+export function storedLanguage(picked: unknown): string {
+  const language = typeof picked === 'string' ? cleanLanguage(picked) : '';
+  return language === ADAPT_LANGUAGE ? '' : language;
+}
+
+/**
+ * Normalize a language name (single line, bounded length).
+ *
+ * @param value - Raw name.
+ * @returns Cleaned name.
+ */
+function cleanLanguage(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().slice(0, MAX_LANGUAGE_LENGTH).trim();
+}
+
 /** Provider option. */
 export interface ProviderOption {
   readonly value: string;

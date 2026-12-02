@@ -19,10 +19,15 @@ import {
   allProvidersFor,
   API_KEYS,
   keySettingOf,
+  LANGUAGE_OPTIONS,
+  LANGUAGE_SUFFIX,
   modelsFor,
+  parseLanguage,
   parseTokenLimit,
   type ProviderOption,
   providersFor,
+  storedLanguage,
+  supportsLanguage,
   supportsTokenLimit,
   TOKEN_LIMIT_SUFFIX,
 } from '../ai-routing';
@@ -56,6 +61,8 @@ interface RoutingRow {
   readonly source: string;
   /** Request size cap in tokens, `null` = no cap. */
   readonly maxTokens: number | null;
+  /** Answer language shown in the picker (`ADAPT_LANGUAGE` when unset). */
+  readonly language: string;
 }
 
 /** Highest token cap accepted by the input. */
@@ -75,7 +82,9 @@ const TOKEN_LIMIT_STEP = 1000;
         below); their models are asked live to the provider and kept for the session (“Reload
         models” refreshes them). Ollama models must be installed first. You can also type a model
         name. Max tokens refuses any request of the task larger than that size (prompt and context,
-        images estimated), to avoid big unattended bills; empty = no limit.
+        images estimated), to avoid big unattended bills; empty = no limit. Language sets the
+        language of the task's answers: “Adapt to content” answers in the language of the message,
+        file or mail; pick or type any other language to always answer in it.
       </p>
       <div class="matrix">
         @for (row of rows(); track row.task.key) {
@@ -124,6 +133,18 @@ const TOKEN_LIMIT_STEP = 1000;
             } @else {
               <span class="ac-muted">—</span>
             }
+            @if (canPickLanguage(row.task)) {
+              <p-select
+                [options]="languageOptions"
+                [ngModel]="row.language"
+                (ngModelChange)="setLanguage(row, $event)"
+                [editable]="true"
+                appendTo="body"
+                [ariaLabel]="row.task.label + ' answer language'"
+              />
+            } @else {
+              <span class="ac-muted">Verbatim</span>
+            }
           </div>
         }
       </div>
@@ -156,6 +177,8 @@ export class AiSectionComponent extends SettingsSection {
   protected readonly maxTokenLimit = MAX_TOKEN_LIMIT;
   protected readonly tokenLimitStep = TOKEN_LIMIT_STEP;
   protected readonly supportsLimit = supportsTokenLimit;
+  protected readonly canPickLanguage = supportsLanguage;
+  protected readonly languageOptions = [...LANGUAGE_OPTIONS];
 
   private readonly ollama = resource({
     params: () => this.models.reloads(),
@@ -243,11 +266,36 @@ export class AiSectionComponent extends SettingsSection {
     if (value === row.maxTokens) {
       return;
     }
-    if (row.source !== row.task.key) {
-      this.save(`${row.task.key}_type`, row.provider, true);
-      this.save(`${row.task.key}_model`, row.model, true);
-    }
+    this.adoptRouting(row);
     this.save(`${row.task.key}${TOKEN_LIMIT_SUFFIX}`, value);
+  }
+
+  /**
+   * Change the answer language; an inherited routing becomes the task's own (it follows routing).
+   *
+   * @param row - Routing row.
+   * @param picked - Picked or typed language.
+   */
+  protected setLanguage(row: RoutingRow, picked: unknown): void {
+    const value = storedLanguage(picked);
+    if (parseLanguage(value) === row.language) {
+      return;
+    }
+    this.adoptRouting(row);
+    this.save(`${row.task.key}${LANGUAGE_SUFFIX}`, value);
+  }
+
+  /**
+   * Copy an inherited routing (fallback task) to the task's own settings.
+   *
+   * @param row - Routing row.
+   */
+  private adoptRouting(row: RoutingRow): void {
+    if (row.source === row.task.key) {
+      return;
+    }
+    this.save(`${row.task.key}_type`, row.provider, true);
+    this.save(`${row.task.key}_model`, row.model, true);
   }
 
   /**
@@ -275,6 +323,7 @@ export class AiSectionComponent extends SettingsSection {
     const providers = this.providerOptions(task, provider, custom);
     const modelHint = this.modelHint(provider);
     const maxTokens = parseTokenLimit(this.writer.value(`${source}${TOKEN_LIMIT_SUFFIX}`));
+    const language = parseLanguage(this.writer.value(`${source}${LANGUAGE_SUFFIX}`));
     return {
       task,
       provider,
@@ -286,6 +335,7 @@ export class AiSectionComponent extends SettingsSection {
       modelHint,
       source,
       maxTokens,
+      language,
     };
   }
 

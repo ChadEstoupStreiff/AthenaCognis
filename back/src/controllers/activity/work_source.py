@@ -1,4 +1,4 @@
-"""Work board data source: tasks completed, due or started."""
+"""Work board data source: tasks completed, due, started, added, edited or moved."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -30,6 +30,7 @@ from db import (
     KanbanColumnTask,
     Project,
     Task,
+    TaskHistory,
     TaskProject,
     TaskTag,
 )
@@ -38,26 +39,35 @@ WORK_DESCRIPTOR = SourceDescriptor(
     "work",
     "Work board",
     "pi pi-th-large",
-    "Tasks completed, due or started.",
+    "Tasks completed, due, started, added, modified or moved.",
     "athenacognis",
 )
-# Event kind → Task column holding its moment.
+# Event kind → Task column holding its single moment.
 EVENT_COLUMNS = {
     "completed": typed_column(Task.completed, datetime),
     "due": typed_column(Task.end_date, datetime),
     "started": typed_column(Task.start_date, datetime),
+    "added": typed_column(Task.created_at, datetime),
 }
-EVENT_OPTIONS = options_of(
-    [("completed", "Completed"), ("due", "Due"), ("started", "Started")]
-)
+# Event kinds read from TaskHistory: every occurrence is an activity.
+HISTORY_KINDS = ("modified", "moved")
+EVENT_TITLES = {
+    "completed": "Completed",
+    "due": "Due",
+    "started": "Started",
+    "added": "Added",
+    "modified": "Modified",
+    "moved": "Moved",
+}
+EVENT_OPTIONS = options_of(list(EVENT_TITLES.items()))
 DEFAULT_EVENTS = ("completed", "due")
-EVENT_TITLES = {"completed": "Completed", "due": "Due", "started": "Started"}
 
 WORK_CONTENT = [
     ContentField(SUMMARY_CONTENT, "Task description"),
     ContentField("event", "Event"),
     ContentField("priority", "Priority"),
     ContentField("column", "Board column", default=False),
+    ContentField("change", "Changes (modified / moved)"),
     ContentField("projects", "Projects"),
     ContentField("tags", "Tags"),
     ContentField("done", "Done (due tasks)"),
@@ -75,23 +85,79 @@ class TaskRow:
     moments: dict[str, datetime | None]
 
 
-def task_rows(
+@dataclass(frozen=True)
+class TaskEvent:
+    """One event of a task: a single moment or one history occurrence."""
+
+    kind: str
+    moment: datetime
+    # "" for single-moment events, else the history row id (keeps ids unique).
+    key: str = ""
+    detail: str = ""
+
+
+def history_events(
     session: Session, window: TimeRange, events: Sequence[str]
-) -> list[TaskRow]:
+) -> dict[str, list[TaskEvent]]:
     """
-    Load tasks with at least one picked event inside the window
+    Load every picked edit and move inside the window
 
     Args:
         session (Session): session
         window (TimeRange): time window
-        events (Sequence[str]): EVENT_COLUMNS keys
+        events (Sequence[str]): picked event kinds
+    Returns:
+        dict[str, list[TaskEvent]]: events per task id
+    """
+    kinds = [kind for kind in events if kind in HISTORY_KINDS]
+    if not kinds:
+        return {}
+    moment = typed_column(TaskHistory.occurred_at, datetime)
+    statement = select(
+        typed_column(TaskHistory.id, str),
+        TaskHistory.task_id,
+        typed_column(TaskHistory.kind, str),
+        moment,
+        typed_column(TaskHistory.detail, str),
+    ).where(
+        typed_column(TaskHistory.kind, str).in_(kinds),
+        moment >= window.start,
+        moment < window.end,
+    )
+    grouped: dict[str, list[TaskEvent]] = {}
+    for row_id, task_id, kind, occurred_at, detail in session.execute(statement):
+        grouped.setdefault(str(task_id), []).append(
+            TaskEvent(str(kind), occurred_at, str(row_id), str(detail or ""))
+        )
+    return grouped
+
+
+def task_rows(
+    session: Session,
+    window: TimeRange,
+    events: Sequence[str],
+    task_ids: Sequence[str],
+) -> list[TaskRow]:
+    """
+    Load tasks with a picked single-moment event inside the window, or listed
+
+    Args:
+        session (Session): session
+        window (TimeRange): time window
+        events (Sequence[str]): picked event kinds
+        task_ids (Sequence[str]): tasks to load anyway (history events)
     Returns:
         list[TaskRow]: tasks
     """
     inside: list[ColumnElement[bool]] = [
         and_(EVENT_COLUMNS[kind] >= window.start, EVENT_COLUMNS[kind] < window.end)
         for kind in events
+        if kind in EVENT_COLUMNS
     ]
+    if task_ids:
+        inside.append(typed_column(Task.id, str).in_(task_ids))
+    if not inside:
+        return []
     statement = select(
         typed_column(Task.id, str),
         typed_column(Task.title, str),
@@ -177,21 +243,43 @@ def matches(context: TaskContext, config: SourceConfig) -> bool:
     return True
 
 
-def task_activity(
-    task: TaskRow, kind: str, moment: datetime, context: TaskContext
-) -> Activity:
+def moment_events(
+    task: TaskRow, events: Sequence[str], window: TimeRange
+) -> list[TaskEvent]:
+    """
+    List the picked single-moment events of a task inside the window
+
+    Args:
+        task (TaskRow): task
+        events (Sequence[str]): picked event kinds
+        window (TimeRange): time window
+    Returns:
+        list[TaskEvent]: events
+    """
+    return [
+        TaskEvent(kind, moment)
+        for kind in events
+        if kind in EVENT_COLUMNS
+        and (moment := task.moments[kind]) is not None
+        and window.contains(moment)
+    ]
+
+
+def task_activity(task: TaskRow, event: TaskEvent, context: TaskContext) -> Activity:
     """
     Build the activity of one task event
 
     Args:
         task (TaskRow): task
-        kind (str): event kind
-        moment (datetime): when it happened
+        event (TaskEvent): what happened and when
         context (TaskContext): board, projects, tags
     Returns:
         Activity: normalized activity
     """
+    kind = event.kind
     details = {"event": EVENT_TITLES[kind], "priority": f"{task.priority:g}"}
+    if event.detail:
+        details["change"] = event.detail
     for name, values in (
         ("column", context.columns),
         ("projects", context.projects),
@@ -201,11 +289,12 @@ def task_activity(
             details[name] = ", ".join(sorted(values))
     if kind == "due":
         details["done"] = "yes" if task.moments["completed"] is not None else "no"
+    suffix = f":{event.key}" if event.key else ""
     return Activity(
-        id=f"work:{kind}:{task.id}",
+        id=f"work:{kind}:{task.id}{suffix}",
         source=WORK_DESCRIPTOR.key,
         kind=kind,
-        occurred_at=moment,
+        occurred_at=event.moment,
         title=task.title,
         summary=excerpt(task.description),
         link="/work",
@@ -314,23 +403,19 @@ class WorkDataSource(DataSource):
         Args:
             window (TimeRange): time window
         Returns:
-            list[Activity]: one activity per task event
+            list[Activity]: one activity per task event (every edit and move)
         """
         config = self.config()
         events = config.choices("events")
         if not events:
             return []
         with session_scope() as session:
-            tasks = task_rows(session, window, events)
+            history = history_events(session, window, events)
+            tasks = task_rows(session, window, events, sorted(history))
             contexts = contexts_of(session, [task.id for task in tasks])
-        activities: list[Activity] = []
-        for task in tasks:
-            if not matches(contexts[task.id], config):
-                continue
-            for kind in events:
-                moment = task.moments[kind]
-                if moment is not None and window.contains(moment):
-                    activities.append(
-                        task_activity(task, kind, moment, contexts[task.id])
-                    )
-        return activities
+        return [
+            task_activity(task, event, contexts[task.id])
+            for task in tasks
+            if matches(contexts[task.id], config)
+            for event in moment_events(task, events, window) + history.get(task.id, [])
+        ]

@@ -41,6 +41,20 @@ import { ViewSettingComponent } from './view-setting';
       </div>
       <div class="row">
         <div class="label">
+          <strong>AI titles</strong
+          ><small class="ac-muted"
+            >The AI names and describes each conversation after its first answer, and renames it
+            when the topic changes. Renaming a conversation by hand stops it for that one.</small
+          >
+        </div>
+        <p-toggleswitch
+          [ngModel]="writer.value('chat_auto_title') !== false"
+          (ngModelChange)="save('chat_auto_title', $event, true)"
+          ariaLabel="AI titles"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
           <strong>Parallel answers</strong
           ><small class="ac-muted">Conversations generating at once.</small>
         </div>

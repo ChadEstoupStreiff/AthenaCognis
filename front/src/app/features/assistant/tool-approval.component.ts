@@ -2,14 +2,16 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  inject,
   input,
   linkedSignal,
   output,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
-import type { ChatPendingCall } from '@domain/contracts';
+import type { ChatPendingCall, ChatToolDecision } from '@domain/contracts';
 
 /**
  * Arguments of a call as `key: value` lines.
@@ -58,6 +60,15 @@ export function argumentLines(call: ChatPendingCall): string[] {
           (onClick)="send(false)"
         />
         <p-button
+          label="Auto until end of message"
+          icon="pi pi-forward"
+          severity="secondary"
+          [outlined]="true"
+          size="small"
+          [disabled]="sending()"
+          (onClick)="confirmAutoApprove()"
+        />
+        <p-button
           [label]="'Run ' + selectedCount() + ' of ' + calls().length"
           icon="pi pi-play"
           size="small"
@@ -97,6 +108,7 @@ export function argumentLines(call: ChatPendingCall): string[] {
     }
     .actions {
       display: flex;
+      flex-wrap: wrap;
       justify-content: flex-end;
       gap: 8px;
     }
@@ -106,8 +118,10 @@ export function argumentLines(call: ChatPendingCall): string[] {
 export class ToolApprovalComponent {
   /** Calls waiting for approval. */
   readonly calls = input.required<readonly ChatPendingCall[]>();
-  /** Decision per call, in order. */
-  readonly decide = output<boolean[]>();
+  /** Decision per call, in order, and whether later calls of this answer run without asking. */
+  readonly decide = output<ChatToolDecision>();
+
+  private readonly confirm = inject(ConfirmationService);
 
   protected readonly approved = linkedSignal<readonly boolean[]>(() =>
     this.calls().map(() => true),
@@ -126,7 +140,9 @@ export class ToolApprovalComponent {
    * @param on - Approved.
    */
   protected toggle(index: number, on: boolean): void {
-    this.approved.update((approved) => approved.map((value, position) => (position === index ? on : value)));
+    this.approved.update((approved) =>
+      approved.map((value, position) => (position === index ? on : value)),
+    );
   }
 
   /**
@@ -136,6 +152,24 @@ export class ToolApprovalComponent {
    */
   protected send(useSelection: boolean): void {
     this.sending.set(true);
-    this.decide.emit(useSelection ? [...this.approved()] : this.calls().map(() => false));
+    const approved = useSelection ? [...this.approved()] : this.calls().map(() => false);
+    this.decide.emit({ approved, autoApproveRest: false });
+  }
+
+  /** Ask for confirmation, then run these calls and every later one of this answer without asking. */
+  protected confirmAutoApprove(): void {
+    this.confirm.confirm({
+      header: 'Run tools automatically',
+      message:
+        'Run these calls and every other tool call of this answer without asking? ' +
+        'Ask first comes back with your next message.',
+      icon: 'pi pi-exclamation-triangle',
+      acceptButtonProps: { label: 'Run automatically' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => {
+        this.sending.set(true);
+        this.decide.emit({ approved: this.calls().map(() => true), autoApproveRest: true });
+      },
+    });
   }
 }

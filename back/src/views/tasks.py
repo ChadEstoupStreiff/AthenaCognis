@@ -13,15 +13,100 @@ from db import (
     TaskContact,
     TaskDependency,
     TaskFile,
+    TaskHistory,
     TaskProject,
     TaskStateEnum,
     TaskTag,
     get_db,
 )
+from db.models import utc_now
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 router = APIRouter(tags=["Tasks"])
+
+# Task fields compared to tell whether an edit changed something.
+TASK_FIELDS = ("title", "description", "start_date", "end_date", "priority")
+# Task links compared too: name → (linked value column, task column).
+TASK_LINKS = {
+    "projects": (TaskProject.project_name, TaskProject.task_id),
+    "tags": (TaskTag.tag, TaskTag.task_id),
+    "files": (TaskFile.file, TaskFile.task_id),
+    "calendars": (TaskCalendar.calendar_id, TaskCalendar.task_id),
+    "contacts": (TaskContact.contact_id, TaskContact.task_id),
+    "dependencies": (TaskDependency.depends_on_task_id, TaskDependency.task_id),
+}
+MAX_HISTORY_DETAIL = 512
+
+
+def stored_value(value: object) -> str:
+    """
+    Render a task field as the database keeps it (moments lose zone and microseconds)
+
+    Args:
+        value (object): field value
+    Returns:
+        str: comparable text, "" for None
+    """
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None, microsecond=0).isoformat()
+    return str(value)
+
+
+def task_snapshot(db: Session, task: Task) -> dict[str, str]:
+    """
+    Capture the fields and links of a task, to compare before and after an edit
+
+    Args:
+        db (Session): session (pending changes are flushed by the queries)
+        task (Task): task
+    Returns:
+        dict[str, str]: field or link name → comparable text
+    """
+    snapshot = {name: stored_value(getattr(task, name)) for name in TASK_FIELDS}
+    for name, (value_column, task_column) in TASK_LINKS.items():
+        values = db.query(value_column).filter(task_column == task.id).all()
+        snapshot[name] = ",".join(sorted(str(value) for (value,) in values))
+    return snapshot
+
+
+def record_history(db: Session, task_id: str, kind: str, detail: str) -> None:
+    """
+    Add one board history event to the session
+
+    Args:
+        db (Session): session
+        task_id (str): task id
+        kind (str): "modified" or "moved"
+        detail (str): changed fields or columns
+    Returns:
+        None
+    """
+    db.add(
+        TaskHistory(
+            task_id=task_id,
+            kind=kind,
+            occurred_at=utc_now(),
+            detail=detail[:MAX_HISTORY_DETAIL],
+        )
+    )
+
+
+def column_name(db: Session, column_id: str) -> str:
+    """
+    Name a Kanban column
+
+    Args:
+        db (Session): session
+        column_id (str): column id
+    Returns:
+        str: column name, its id when the column is gone
+    """
+    column = db.query(KanbanColumn).filter(KanbanColumn.id == column_id).first()
+    return str(column.name) if column else column_id
 
 
 @router.get("/tasks")
@@ -207,6 +292,7 @@ async def update_task(task_id: str, task: TaskCreateRequest):
         existing_task = db.query(Task).filter(Task.id == task_id).first()
         if not existing_task:
             raise HTTPException(status_code=404, detail="Task not found")
+        before = task_snapshot(db, existing_task)
         existing_task.title = task.title
         existing_task.description = task.description
         existing_task.start_date = task.start_date
@@ -248,6 +334,10 @@ async def update_task(task_id: str, task: TaskCreateRequest):
                     status_code=400, detail="A task cannot depend on itself"
                 )
             db.add(TaskDependency(task_id=task_id, depends_on_task_id=depends_on))
+        after = task_snapshot(db, existing_task)
+        changed = [name for name in before if before[name] != after[name]]
+        if changed:
+            record_history(db, task_id, "modified", ", ".join(changed))
         db.commit()
         db.refresh(existing_task)
         return existing_task.__dict__
@@ -770,7 +860,10 @@ async def move_task_to(column_id: str, task_id: str):
         )
         if not entry:
             raise HTTPException(status_code=404, detail="Task not found in any Kanban column")
-        entry.column_id = column_id
+        if entry.column_id != column_id:
+            moved = f"{column_name(db, entry.column_id)} → {column_name(db, column_id)}"
+            entry.column_id = column_id
+            record_history(db, task_id, "moved", moved)
         db.commit()
         return {"detail": "Task moved to new Kanban column"}
     except HTTPException:

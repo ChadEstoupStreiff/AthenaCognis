@@ -111,9 +111,18 @@ export interface ChatPendingCall {
   readonly arguments: Readonly<Record<string, unknown>>;
 }
 
+/** User's answer to the pending tool calls (`POST /chat/{id}/approve`). */
+export interface ChatToolDecision {
+  /** Decision per pending call, in order. */
+  readonly approved: readonly boolean[];
+  /** Run every later call of this answer without asking again. */
+  readonly autoApproveRest: boolean;
+}
+
 /** Generation state (`GET /chat/{id}/is_running`). */
 export interface ChatRunState {
-  readonly state: 'running' | 'not_running';
+  /** `titling`: answer saved, the AI is (re)naming the conversation. */
+  readonly state: 'running' | 'titling' | 'not_running';
   readonly answer?: string;
   /** Tool calls finished so far. */
   readonly tools?: readonly ChatToolCall[];

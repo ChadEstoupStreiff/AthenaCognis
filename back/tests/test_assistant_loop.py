@@ -1,5 +1,7 @@
 """Tool protocol parsing and the tool loop, with a scripted model."""
 
+import threading
+import time
 
 from controllers.assistant.approval import DECLINED_RESULT, ApprovalError, ApprovalGate
 from controllers.assistant.loop import (
@@ -24,6 +26,8 @@ from controllers.assistant.registry import (
     execute,
 )
 
+GATE_WAIT_SECONDS = 5.0
+POLL_STEP_SECONDS = 0.01
 SEARCH_CALL = '```tool\n{"name": "echo", "arguments": {"word": "hi"}}\n```'
 
 
@@ -95,6 +99,47 @@ def test_visible_text_hides_unfinished_blocks() -> None:
     """
     assert visible_text('Searching…\n```tool\n{"name": "ec') == "Searching…"
     assert strip_tool_blocks(f"Before\n{SEARCH_CALL}\nAfter") == "Before\n\nAfter"
+
+
+HARMONY_GENERIC = (
+    'Searching.<|start|>assistant<|channel|>commentary to=tool{\n"name": "echo",\n'
+    '"arguments": {"word": "hi", "nested": {"a": 1}}\n}<|call|>'
+)
+HARMONY_NAMED = '<|channel|>commentary to=functions.echo <|constrain|>json<|message|>{"word": "yo"}<|call|>'
+
+
+def test_native_harmony_calls_are_parsed_and_hidden() -> None:
+    """
+    Read gpt-oss native calls (generic and functions.<name>) as tool calls, never show their tokens
+    """
+    calls = parse_tool_calls(f"{HARMONY_GENERIC}\n{HARMONY_NAMED}")
+    assert [(call.name, call.arguments) for call in calls] == [
+        ("echo", {"word": "hi", "nested": {"a": 1}}),
+        ("echo", {"word": "yo"}),
+    ]
+    assert strip_tool_blocks(HARMONY_GENERIC) == "Searching."
+    assert visible_text(HARMONY_GENERIC) == "Searching."
+    assert strip_tool_blocks("<|channel|>analysis<|message|>think<|end|><|channel|>final<|message|>Done.") == "Done."
+
+
+def test_results_written_by_the_model_are_dropped() -> None:
+    """
+    Cut tool results the model made up, and ignore calls written after them
+    """
+    text = f"Looking.\n--- Tool results ---\n{{\"files\": []}}\n{SEARCH_CALL}"
+    assert parse_tool_calls(text) == []
+    assert strip_tool_blocks(text) == "Looking."
+    assert visible_text(text) == "Looking."
+
+
+def test_loop_runs_native_harmony_calls() -> None:
+    """
+    Run a harmony call like a fenced one instead of returning it as the answer
+    """
+    seen: list[list[Message]] = []
+    result = run_tool_loop([], TOOLS, 3, scripted([HARMONY_NAMED, "Final."], seen))
+    assert result.answer == "Final."
+    assert [outcome.name for outcome in result.outcomes] == ["echo"]
 
 
 def test_execute_reports_unknown_tools_missing_args_and_tool_errors() -> None:
@@ -185,6 +230,23 @@ def test_gate_times_out_and_rejects_bad_decisions() -> None:
     except ApprovalError:
         return
     raise AssertionError("A decision with nothing pending was accepted.")
+
+
+def test_gate_auto_approves_rest_of_answer() -> None:
+    """
+    Approve later calls without asking once the user chose auto until the end of the answer
+    """
+    gate = ApprovalGate(timeout=GATE_WAIT_SECONDS)
+    answer: list[list[bool]] = []
+    waiter = threading.Thread(target=lambda: answer.append(gate.request([ToolCall("echo", {})])))
+    waiter.start()
+    while not gate.pending():
+        time.sleep(POLL_STEP_SECONDS)
+    gate.decide([True], auto_approve_rest=True)
+    waiter.join(timeout=GATE_WAIT_SECONDS)
+    assert answer == [[True]]
+    assert gate.request([ToolCall("echo", {}), ToolCall("echo", {})]) == [True, True]
+    assert gate.pending() == []
 
 
 def test_only_tools_set_to_ask_wait_for_approval() -> None:

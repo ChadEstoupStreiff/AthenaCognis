@@ -7,6 +7,7 @@ import type {
   ChatMessageRequest,
   ChatRunState,
   ChatSession,
+  ChatToolDecision,
   ContextItem,
   ContextKind,
   RagIndexStatus,
@@ -123,10 +124,13 @@ export class ChatApi {
    * Approve or decline the tool calls a running answer waits on.
    *
    * @param id - Session id.
-   * @param approved - Decision per pending call, in order.
+   * @param decision - Decision per pending call, and whether later calls of this answer run without asking.
    */
-  async approve(id: string, approved: readonly boolean[]): Promise<void> {
-    await this.api.post(backendUrl(`/chat/${id}/approve`), { approved });
+  async approve(id: string, decision: ChatToolDecision): Promise<void> {
+    await this.api.post(backendUrl(`/chat/${id}/approve`), {
+      approved: decision.approved,
+      auto_approve_rest: decision.autoApproveRest,
+    });
   }
 
   /**
