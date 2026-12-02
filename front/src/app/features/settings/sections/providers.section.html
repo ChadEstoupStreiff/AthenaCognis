@@ -1,17 +1,29 @@
 <section class="group" id="providers">
   <div class="heading">
     <h2>Providers &amp; keys</h2>
-    <p-button
-      label="Reload models"
-      icon="pi pi-refresh"
-      size="small"
-      severity="secondary"
-      [outlined]="true"
-      [loading]="models.loading()"
-      pTooltip="Ask each provider (and Ollama) again which models your keys can use. Lists load by themselves when a key changes."
-      (onClick)="models.reload()"
-    />
+    <span class="heading-actions">
+      <p-button
+        label="Reload models"
+        icon="pi pi-refresh"
+        size="small"
+        severity="secondary"
+        [outlined]="true"
+        [loading]="models.loading()"
+        pTooltip="Ask each provider (and Ollama) again which models your keys can use. Lists load by themselves when a key changes."
+        (onClick)="models.reload()"
+      />
+      <p-button
+        label="Tokens usage"
+        icon="pi pi-chart-bar"
+        size="small"
+        severity="secondary"
+        [outlined]="true"
+        pTooltip="Tokens each provider and model used, per day and per feature."
+        (onClick)="usageOpen.set(true)"
+      />
+    </span>
   </div>
+  <ac-token-usage-dialog [(visible)]="usageOpen" />
   <p class="ac-muted intro">
     Keys are stored in the backend database. “Check” calls the provider from this browser. AI
     routing offers a provider only once its key is set, with the models the provider reports.

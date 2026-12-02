@@ -34,7 +34,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { type Menu, MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
-import { type Popover, PopoverModule } from 'primeng/popover';
+import { PopoverModule } from 'primeng/popover';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
@@ -1410,20 +1410,6 @@ export class MailPage {
     this.previewing.update((current) => new Set([...current, ...ids]));
     await this.mail.queuePreviews(ids);
     this.watchPreviews();
-  }
-
-  /**
-   * Toggle the Mail Preview popover below its button, generating the preview first when missing.
-   *
-   * @param message - Open message.
-   * @param popover - Mail Preview popover.
-   * @param event - Click (anchors the popover).
-   */
-  protected openPreview(message: MailDetail, popover: Popover, event: Event): void {
-    if (message.preview_title === null && !this.previewing().has(message.id)) {
-      void this.generatePreviews([message.id]);
-    }
-    popover.toggle(event);
   }
 
   /**

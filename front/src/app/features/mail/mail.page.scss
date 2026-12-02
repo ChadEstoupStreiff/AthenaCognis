@@ -524,13 +524,21 @@ span.twisty {
   }
 }
 
+/* Left column of the header: subject, date below, then sender and recipients. */
+.sender-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
 .subject-line {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 2px;
 
-  p-button {
-    flex: none;
+  time {
+    font-size: calc(12px * var(--ac-font-scale));
   }
 }
 
@@ -538,11 +546,6 @@ span.twisty {
   display: flex;
   align-items: center;
   gap: 10px;
-
-  time {
-    flex: none;
-    font-size: calc(12px * var(--ac-font-scale));
-  }
 }
 
 .from-text {

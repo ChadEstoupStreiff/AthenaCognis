@@ -15,6 +15,8 @@ import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
 import { type AttachmentPreviewKind, previewType } from './attachment-preview';
+import { NotifyService } from '../../core/notify/notify.service';
+import { copyEmail } from './mail-addresses.component';
 import { MailFrameComponent } from './mail-frame.component';
 import { collapseHtml, collapseText, type CollapseOptions, isEmptyBody } from './mail-body';
 import { isForward } from './quoted-text';
@@ -23,7 +25,7 @@ import {
   initialsOf,
   mailDateTime,
   mailTime,
-  recipientNames,
+  parseAddressList,
   senderLabel,
 } from './mail-model';
 
@@ -156,6 +158,22 @@ export function cardId(id: string): string {
     NgTemplateOutlet,
   ],
   template: `
+    <ng-template #addressList let-label="label" let-header="header">
+      <span class="address-group"
+        >{{ label }}
+        @for (address of parseAddressList(header); track $index) {
+          <button
+            type="button"
+            class="address"
+            [pTooltip]="address.email + ' · click to copy'"
+            (click)="copy(address.email, $event)"
+            (keydown.enter)="$event.stopPropagation()"
+          >
+            {{ address.name || address.email }}</button
+          >{{ $last ? '' : ',' }}
+        }
+      </span>
+    </ng-template>
     <ol class="feed" aria-label="Conversation">
       @for (mail of ordered(); track mail.id) {
         <li
@@ -192,9 +210,18 @@ export function cardId(id: string): string {
               <span class="who-line">
                 <strong class="name">{{ senderLabel(mail) }}</strong>
                 @if (isExpanded(mail)) {
-                  <span class="to ac-muted"
-                    >to <span class="to-names">{{ recipientNames(mail.recipients) }}</span></span
-                  >
+                  <span class="to ac-muted">
+                    <ng-container
+                      [ngTemplateOutlet]="addressList"
+                      [ngTemplateOutletContext]="{ label: 'to', header: mail.recipients }"
+                    />
+                    @if (mail.cc) {
+                      <ng-container
+                        [ngTemplateOutlet]="addressList"
+                        [ngTemplateOutletContext]="{ label: 'cc', header: mail.cc }"
+                      />
+                    }
+                  </span>
                 }
               </span>
               @if (!isExpanded(mail)) {
@@ -369,8 +396,23 @@ export function cardId(id: string): string {
       text-overflow: ellipsis;
       font-size: calc(13px * var(--ac-font-scale));
     }
-    .to-names {
+    .to {
+      white-space: normal;
+    }
+    .address-group + .address-group {
+      margin-left: 8px;
+    }
+    .address {
+      padding: 0;
+      border: 0;
+      background: none;
       color: var(--p-primary-color);
+      font: inherit;
+      cursor: pointer;
+
+      &:hover {
+        text-decoration: underline;
+      }
     }
     .card-body {
       display: flex;
@@ -477,6 +519,7 @@ export class MailThreadComponent {
   readonly openAttachment = output<ThreadAttachment>();
 
   private readonly document = inject(DOCUMENT);
+  private readonly notify = inject(NotifyService);
   /** Cards opened or closed by hand, reset for each conversation. */
   private readonly toggled = linkedSignal<string, ReadonlyMap<string, boolean>>({
     source: this.openedId,
@@ -508,13 +551,13 @@ export class MailThreadComponent {
   protected readonly senderLabel = senderLabel;
   protected readonly initialsOf = initialsOf;
   protected readonly avatarColorsOf = avatarColorsOf;
-  protected readonly recipientNames = recipientNames;
   protected readonly mailTime = mailTime;
   protected readonly mailDateTime = mailDateTime;
   protected readonly attachmentIcon = attachmentIcon;
   protected readonly attachmentHint = attachmentHint;
   protected readonly cardId = cardId;
   protected readonly isEmptyBody = isEmptyBody;
+  protected readonly parseAddressList = parseAddressList;
 
   /** Scroll to the opened message once loaded, and to messages picked in the tree. */
   constructor() {
@@ -617,6 +660,17 @@ export class MailThreadComponent {
    */
   protected toggleSignature(mail: MailDetail): void {
     this.signaturesShown.update((current) => toggled(current, mail.id));
+  }
+
+  /**
+   * Copy an address clicked in a card header (the card stays as it is).
+   *
+   * @param email - Address.
+   * @param event - Click, kept from toggling the card.
+   */
+  protected copy(email: string, event: Event): void {
+    event.stopPropagation();
+    void copyEmail(email, this.notify);
   }
 
   /**

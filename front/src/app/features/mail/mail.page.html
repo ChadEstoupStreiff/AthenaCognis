@@ -755,7 +755,7 @@
                 [outlined]="true"
                 [loading]="previewing().has(mail.id)"
                 pTooltip="AI title and 40-word summary"
-                (onClick)="openPreview(mail, previewPopover, $event)"
+                (onClick)="previewPopover.toggle($event)"
               />
               <p-button
                 label="Summarize"
@@ -807,49 +807,53 @@
           </nav>
 
           <header class="reader-head ac-panel" [style.border-left-color]="colorOf(mail.account_id)">
-            <div class="subject-line">
-              <h1>{{ mail.subject || '(no subject)' }}</h1>
-            </div>
             <div class="people" [style.--people-columns]="peopleColumns(mail.mailbox === 'inbox')">
-              <div class="from">
-                <span class="avatar-column">
-                  @if (mail.contact_id && mail.mailbox === 'inbox') {
-                    <ac-contact-avatar
-                      [contactId]="mail.contact_id"
-                      [name]="senderLabel(mail)"
-                      [size]="largeAvatarSize"
-                    />
-                  } @else {
-                    <span
-                      class="avatar large"
-                      [style.background]="avatarColors(senderLabel(mail)).background"
-                      [style.color]="avatarColors(senderLabel(mail)).color"
-                      >{{ initials(senderLabel(mail)) }}</span
-                    >
-                  }
-                  @if (mail.preview_title) {
-                    <button
-                      type="button"
-                      class="preview-toggle"
-                      [class.off]="!showsPreview(mail.id)"
-                      [pTooltip]="showsPreview(mail.id) ? 'Hide Mail Preview' : 'Show Mail Preview'"
-                      [attr.aria-pressed]="showsPreview(mail.id)"
-                      aria-label="Toggle Mail Preview"
-                      (click)="togglePreview(mail.id, $event)"
-                    >
-                      <ac-preview-icon />
-                    </button>
-                  }
-                </span>
-                <div class="from-text">
-                  <strong>{{ senderLabel(mail) }}</strong>
-                  <ac-mail-addresses label="From" [value]="mail.sender_email" />
-                  <ac-mail-addresses label="To" [value]="mail.recipients" />
-                  @if (mail.cc) {
-                    <ac-mail-addresses label="Cc" [value]="mail.cc" />
-                  }
+              <div class="sender-column">
+                <div class="subject-line">
+                  <h1>{{ mail.subject || '(no subject)' }}</h1>
+                  <time class="ac-muted">{{ mailDateTime(mail.date) }}</time>
                 </div>
-                <time class="ac-muted">{{ mailDateTime(mail.date) }}</time>
+                <div class="from">
+                  <span class="avatar-column">
+                    @if (mail.contact_id && mail.mailbox === 'inbox') {
+                      <ac-contact-avatar
+                        [contactId]="mail.contact_id"
+                        [name]="senderLabel(mail)"
+                        [size]="largeAvatarSize"
+                      />
+                    } @else {
+                      <span
+                        class="avatar large"
+                        [style.background]="avatarColors(senderLabel(mail)).background"
+                        [style.color]="avatarColors(senderLabel(mail)).color"
+                        >{{ initials(senderLabel(mail)) }}</span
+                      >
+                    }
+                    @if (mail.preview_title) {
+                      <button
+                        type="button"
+                        class="preview-toggle"
+                        [class.off]="!showsPreview(mail.id)"
+                        [pTooltip]="
+                          showsPreview(mail.id) ? 'Hide Mail Preview' : 'Show Mail Preview'
+                        "
+                        [attr.aria-pressed]="showsPreview(mail.id)"
+                        aria-label="Toggle Mail Preview"
+                        (click)="togglePreview(mail.id, $event)"
+                      >
+                        <ac-preview-icon />
+                      </button>
+                    }
+                  </span>
+                  <div class="from-text">
+                    <strong>{{ senderLabel(mail) }}</strong>
+                    <ac-mail-addresses label="From" [value]="mail.sender_email" />
+                    <ac-mail-addresses label="To" [value]="mail.recipients" />
+                    @if (mail.cc) {
+                      <ac-mail-addresses label="Cc" [value]="mail.cc" />
+                    }
+                  </div>
+                </div>
               </div>
               @if (mail.mailbox === 'inbox') {
                 <ac-resize-handle
@@ -962,10 +966,16 @@
                 <strong class="preview-title">{{ mail.preview_title }}</strong>
                 <p class="preview-text">{{ mail.preview_text }}</p>
               } @else {
-                <p class="ac-muted">
-                  <i class="pi pi-spin pi-spinner"></i> Generating the Mail Preview…
-                </p>
+                <p class="ac-muted">AI title and 40-word summary of this mail.</p>
               }
+              <p-button
+                [label]="mail.preview_title ? 'Generate again' : 'Generate Mail Preview'"
+                icon="ac-icon ac-icon-preview"
+                size="small"
+                [outlined]="!!mail.preview_title"
+                [loading]="previewing().has(mail.id)"
+                (onClick)="generatePreviews([mail.id])"
+              />
             </div>
           </p-popover>
 

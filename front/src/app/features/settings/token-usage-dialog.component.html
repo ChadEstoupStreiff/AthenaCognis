@@ -1,0 +1,246 @@
+<p-dialog
+  header="Tokens usage"
+  [modal]="true"
+  [(visible)]="visible"
+  [style]="{ width: '96vw', height: '94vh' }"
+  [contentStyle]="{ flex: '1 1 auto' }"
+  [maximizable]="true"
+  [dismissableMask]="true"
+>
+  <div class="usage">
+    <div class="toolbar">
+      <p-selectbutton
+        [options]="ranges"
+        optionValue="value"
+        [allowEmpty]="false"
+        [ngModel]="range()"
+        (ngModelChange)="range.set($event)"
+        size="small"
+        ariaLabel="Period"
+      />
+      @if (range() === 'custom') {
+        <p-datepicker
+          selectionMode="range"
+          [ngModel]="customDays()"
+          (ngModelChange)="customDays.set($event ?? [])"
+          [maxDate]="today"
+          [readonlyInput]="true"
+          dateFormat="yy-mm-dd"
+          appendTo="body"
+          size="small"
+          ariaLabel="Custom range"
+        />
+      }
+      @if (period(); as period) {
+        <span class="ac-muted">{{ period.firstDay }} → {{ period.lastDay }}</span>
+      }
+      <p-button
+        icon="pi pi-refresh"
+        size="small"
+        severity="secondary"
+        [text]="true"
+        [loading]="usage.isLoading()"
+        pTooltip="Reload"
+        ariaLabel="Reload"
+        (onClick)="usage.reload()"
+      />
+    </div>
+
+    @if (period() === null) {
+      <p class="ac-muted">Pick the last day of the range.</p>
+    } @else if (usage.error()) {
+      <p class="ac-muted">Usage could not be loaded.</p>
+    } @else if (report(); as report) {
+      <div class="tiles">
+        <div class="tile">
+          <span class="ac-muted">Total tokens</span>
+          <strong
+            ><ac-token-count
+              [value]="totalTokens(report.totals)"
+              [estimatedCalls]="report.totals.estimated_calls"
+          /></strong>
+        </div>
+        <div class="tile">
+          <span class="ac-muted">Input</span>
+          <strong
+            ><ac-token-count
+              [value]="report.totals.input_tokens"
+              [estimatedCalls]="report.totals.estimated_calls"
+          /></strong>
+        </div>
+        <div class="tile">
+          <span class="ac-muted">Output</span>
+          <strong
+            ><ac-token-count
+              [value]="report.totals.output_tokens"
+              [estimatedCalls]="report.totals.estimated_calls"
+          /></strong>
+        </div>
+        <div class="tile">
+          <span class="ac-muted">Requests</span>
+          <strong>{{ report.totals.calls | number }}</strong>
+          @if (report.totals.estimated_calls > 0) {
+            <small class="ac-muted">{{ report.totals.estimated_calls | number }} estimated</small>
+          }
+        </div>
+      </div>
+
+      @if (report.totals.calls === 0) {
+        <p class="ac-muted">No AI request in this period.</p>
+      } @else {
+        <section class="ac-panel card">
+          <h3>Tokens per day</h3>
+          <ac-chart [options]="chart()" [height]="chartHeight" />
+        </section>
+
+        <div class="tables">
+          <section class="ac-panel card">
+            <h3>By provider</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th class="number">Models</th>
+                  <th class="number">Requests</th>
+                  <th class="number">Input</th>
+                  <th class="number">Output</th>
+                  <th class="number">Total</th>
+                  <th class="number">Share</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of byProvider(); track row.provider) {
+                  <tr>
+                    <td>{{ providerName(row.provider) }}</td>
+                    <td class="number">{{ row.models }}</td>
+                    <td class="number">{{ row.totals.calls | number }}</td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.input_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.output_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="totalTokens(row.totals)"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      {{ approxMark(row.totals.estimated_calls)
+                      }}{{ sharePercent(totalTokens(row.totals), totalTokens(report.totals)) }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+
+          <section class="ac-panel card">
+            <h3>By model</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Model</th>
+                  <th class="number">Requests</th>
+                  <th class="number">Input</th>
+                  <th class="number">Output</th>
+                  <th class="number">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.by_model; track row.provider + '/' + row.model) {
+                  <tr>
+                    <td>{{ providerName(row.provider) }}</td>
+                    <td class="model">{{ row.model }}</td>
+                    <td class="number">
+                      {{ row.totals.calls | number }}
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.input_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.output_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="totalTokens(row.totals)"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+
+          <section class="ac-panel card">
+            <h3>By task</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th class="number">Requests</th>
+                  <th class="number">Input</th>
+                  <th class="number">Output</th>
+                  <th class="number">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.by_feature; track row.feature) {
+                  <tr>
+                    <td>{{ featureName(row.feature) }}</td>
+                    <td class="number">{{ row.totals.calls | number }}</td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.input_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.output_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="totalTokens(row.totals)"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+        </div>
+      }
+
+      <p class="ac-muted note">
+        Counts come from the providers' answers. “~” before a number: some of its requests got no
+        count from the provider (stopped answer, server without usage) and were estimated locally.
+        @if (trackingSince(); as since) {
+          Recording since {{ since | date: 'medium' }}.
+        } @else {
+          Recording starts with the next AI request.
+        }
+      </p>
+    } @else {
+      <p class="ac-muted"><i class="pi pi-spin pi-spinner"></i> Loading…</p>
+    }
+  </div>
+</p-dialog>

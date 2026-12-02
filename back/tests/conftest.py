@@ -1,11 +1,12 @@
 import queue
-from typing import Callable, Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from controllers.AiUsage import UsageEntry
 from controllers.JobManager import JobManager
 from db.models import Base
 
@@ -72,3 +73,20 @@ def no_background_routing(monkeypatch: pytest.MonkeyPatch) -> None:
     from controllers.mail import rules
 
     monkeypatch.setattr(rules, "queue_routing", lambda message_ids: None)
+
+
+@pytest.fixture(autouse=True)
+def recorded_usage(monkeypatch: pytest.MonkeyPatch) -> list[UsageEntry]:
+    """
+    Collect the AI token usage in memory instead of the database
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        list[UsageEntry]: entries recorded by the test
+    """
+    from tools import ai
+
+    entries: list[UsageEntry] = []
+    monkeypatch.setattr(ai, "record_usage", entries.append)
+    return entries

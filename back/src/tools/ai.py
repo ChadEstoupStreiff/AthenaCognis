@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Set
 
 import requests
 from bs4 import BeautifulSoup
+from controllers.AiUsage import measured_entry, record_usage
 from controllers.ModelCatalog import list_custom
 from tools.custom_providers import (
     SETTING_KEY as CUSTOM_PROVIDERS_KEY,
@@ -18,6 +19,13 @@ from tools.custom_providers import (
 from tools.provider_errors import provider_error
 from tools.prompts import get_prompt
 from tools.token_count import count_tokens
+from tools.token_usage import (
+    UsageMeter,
+    read_claude_usage,
+    read_gemini_usage,
+    read_ollama_usage,
+    read_openai_usage,
+)
 from tools.token_limit import (
     IMAGE_TOKEN_ESTIMATE,
     SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX,
@@ -91,6 +99,8 @@ OPENAI_COMPATIBLE = {
     "DeepSeek": ("https://api.deepseek.com/chat/completions", "deepseek_api_key"),
     "Groq": ("https://api.groq.com/openai/v1/chat/completions", "groq_api_key"),
 }
+# Providers that report token usage in a stream only when asked with stream_options
+STREAM_USAGE_PROVIDERS = ("ChatGPT", "DeepSeek")
 # Providers whose chat API only accepts plain-text message content
 TEXT_ONLY_PROVIDERS = ("DeepSeek",)
 
@@ -222,6 +232,46 @@ def delta_text(data: dict[str, Any]) -> str:
         return ""
     delta = choices[0].get("delta") or {}
     return delta.get("content") or ""
+
+
+def stream_usage_options(ai_type: str) -> dict[str, object]:
+    """
+    Give the payload fields asking a stream to end with its token usage
+
+    Args:
+        ai_type (str): provider value
+    Returns:
+        dict[str, object]: stream_options for providers that need it, else empty
+    """
+    if ai_type not in STREAM_USAGE_PROVIDERS:
+        return {}
+    return {"stream_options": {"include_usage": True}}
+
+
+def finish_call(
+    setting_prefix: str,
+    ai_type: str,
+    model: str,
+    meter: UsageMeter,
+    input_estimate: int,
+    output: str,
+) -> tuple[str, str, str]:
+    """
+    Record the tokens a request used, then give its result
+
+    Args:
+        setting_prefix (str): AI routing setting prefix of the feature
+        ai_type (str): provider value
+        model (str): model
+        meter (UsageMeter): counts the provider reported
+        input_estimate (int): local estimate of the input tokens
+        output (str): answer text
+    Returns:
+        tuple[str, str, str]: AI type, model, answer
+    """
+    identity = (provider_label(ai_type), model, setting_prefix)
+    record_usage(measured_entry(identity, meter, input_estimate, output))
+    return ai_type, model, output
 
 
 def announced_context_windows(provider: CustomProvider) -> dict[str, int]:
@@ -358,7 +408,9 @@ def request_llm(
     if input_text is not None:
         prompt = prompt.replace("{input}", input_text)
     prompt = apply_to_prompt(task_instruction(setting_prefix), prompt)
-    check_request_size(setting_prefix, count_tokens(prompt))
+    input_estimate = count_tokens(prompt)
+    check_request_size(setting_prefix, input_estimate)
+    meter = UsageMeter()
 
     # LLAMA
     if ai_type == "llama":
@@ -388,13 +440,14 @@ def request_llm(
                         part = part[6:]
                     try:
                         data = json.loads(part)
+                        read_ollama_usage(meter, data)
                         chunk = data.get("response", "")
                         output += chunk
                         if stream_callback:
                             stream_callback(chunk)
                     except Exception as e:
                         logging.warning(f"AI >> Malformed llama chunk skipped: {e!r} raw={part!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Mistral
     elif ai_type == "Mistral":
@@ -423,13 +476,14 @@ def request_llm(
                         break
                     try:
                         data = json.loads(line)
+                        read_openai_usage(meter, data)
                         chunk = data["choices"][0]["delta"].get("content", "")
                         output += chunk
                         if stream_callback:
                             stream_callback(chunk)
                     except Exception as e:
                         logging.warning(f"AI >> Malformed Mistral chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # ChatGPT / DeepSeek (OpenAI-compatible)
     elif is_openai_compatible(ai_type):
@@ -442,6 +496,7 @@ def request_llm(
             "model": model,
             "messages": [{"role": "user", "content": prompt}],
             "stream": True,
+            **stream_usage_options(ai_type),
         }
 
         with requests.post(endpoint.url, headers=headers, json=payload, stream=True, timeout=3600) as response:
@@ -456,13 +511,14 @@ def request_llm(
                         break
                     try:
                         data = json.loads(line)
+                        read_openai_usage(meter, data)
                         chunk = delta_text(data)
                         output += chunk
                         if stream_callback:
                             stream_callback(chunk)
                     except Exception as e:
                         logging.warning(f"AI >> Malformed {ai_type} chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Gemini
     elif ai_type == "Gemini":
@@ -482,13 +538,14 @@ def request_llm(
                         line = line[6:]
                     try:
                         data = json.loads(line)
+                        read_gemini_usage(meter, data)
                         chunk = data["candidates"][0]["content"]["parts"][0]["text"]
                         output += chunk
                         if stream_callback:
                             stream_callback(chunk)
                     except Exception as e:
                         logging.warning(f"AI >> Malformed Gemini chunk skipped: {e!r} raw={line!r}")
-        return ai_type, model, output
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Claude (Anthropic)
     elif ai_type == "Claude":
@@ -517,6 +574,7 @@ def request_llm(
                         data_str = line[6:]
                         try:
                             data = json.loads(data_str)
+                            read_claude_usage(meter, data)
                             if data.get("type") == "content_block_delta":
                                 delta = data.get("delta", {})
                                 if delta.get("type") == "text_delta":
@@ -526,7 +584,7 @@ def request_llm(
                                         stream_callback(chunk)
                         except Exception as e:
                             logging.warning(f"AI >> Malformed Claude chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     else:
         raise ValueError(f"Unsupported AI type: {ai_type}")
@@ -548,7 +606,9 @@ def request_chat_llm(
     ai_type, model = read_routing(setting_prefix)
     timeout = get_setting("chat_llm_timeout_seconds", 300)
     messages = apply_to_messages(task_instruction(setting_prefix), messages)
-    check_request_size(setting_prefix, messages_tokens(messages))
+    input_estimate = messages_tokens(messages)
+    check_request_size(setting_prefix, input_estimate)
+    meter = UsageMeter()
 
     def cancelled():
         return cancel_event is not None and cancel_event.is_set()
@@ -595,6 +655,7 @@ def request_chat_llm(
                     continue
                 try:
                     data = json.loads(line.decode("utf-8"))
+                    read_ollama_usage(meter, data)
                     chunk = data.get("message", {}).get("content", "")
                     if chunk:
                         output += chunk
@@ -604,7 +665,7 @@ def request_chat_llm(
                         break
                 except Exception as e:
                     logging.warning(f"AI >> Malformed Ollama chat chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Mistral / ChatGPT / DeepSeek (OpenAI-compatible chat completions)
     elif ai_type == "Mistral" or is_openai_compatible(ai_type):
@@ -635,7 +696,12 @@ def request_chat_llm(
             else:
                 api_messages.append({"role": msg["role"], "content": content_parts})
 
-        payload = {"model": model, "messages": api_messages, "stream": True}
+        payload = {
+            "model": model,
+            "messages": api_messages,
+            "stream": True,
+            **stream_usage_options(ai_type),
+        }
         with requests.post(endpoint.url, headers=headers, json=payload, stream=True, timeout=timeout) as response:
             if response.status_code != 200:
                 raise provider_error(endpoint.label, response.status_code, response.text)
@@ -653,6 +719,7 @@ def request_chat_llm(
                     break
                 try:
                     data = json.loads(line)
+                    read_openai_usage(meter, data)
                     chunk = delta_text(data)
                     if chunk:
                         output += chunk
@@ -660,7 +727,7 @@ def request_chat_llm(
                             stream_callback(chunk)
                 except Exception as e:
                     logging.warning(f"AI >> Malformed {ai_type} chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Gemini
     elif ai_type == "Gemini":
@@ -701,6 +768,7 @@ def request_chat_llm(
                     line = line[6:]
                 try:
                     data = json.loads(line)
+                    read_gemini_usage(meter, data)
                     chunk = data["candidates"][0]["content"]["parts"][0]["text"]
                     if chunk:
                         output += chunk
@@ -708,7 +776,7 @@ def request_chat_llm(
                             stream_callback(chunk)
                 except Exception as e:
                     logging.warning(f"AI >> Malformed Gemini chunk skipped: {e!r} raw={line!r}")
-        return ai_type, model, output
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     # Claude (Anthropic)
     elif ai_type == "Claude":
@@ -762,6 +830,7 @@ def request_chat_llm(
                     data_str = line[6:]
                     try:
                         data = json.loads(data_str)
+                        read_claude_usage(meter, data)
                         if data.get("type") == "content_block_delta":
                             delta = data.get("delta", {})
                             if delta.get("type") == "text_delta":
@@ -772,7 +841,7 @@ def request_chat_llm(
                                         stream_callback(chunk)
                     except Exception as e:
                         logging.warning(f"AI >> Malformed Claude chunk skipped: {e!r} raw={line!r}")
-            return ai_type, model, output
+            return finish_call(setting_prefix, ai_type, model, meter, input_estimate, output)
 
     else:
         raise ValueError(f"Unsupported AI type: {ai_type}")
@@ -788,7 +857,9 @@ def request_vision_llm(
     Returns a tuple of (AI type, model, response).
     """
     ai_type, model = read_routing(setting_prefix)
-    check_request_size(setting_prefix, count_tokens(prompt) + IMAGE_TOKEN_ESTIMATE)
+    input_estimate = count_tokens(prompt) + IMAGE_TOKEN_ESTIMATE
+    check_request_size(setting_prefix, input_estimate)
+    meter = UsageMeter()
 
     mime_type, image_data = encode_image_b64(image_path)
 
@@ -806,7 +877,9 @@ def request_vision_llm(
         )
         if response.status_code != 200:
             raise provider_error("Ollama vision", response.status_code, response.text)
-        return ai_type, model, response.json()["response"]
+        body = response.json()
+        read_ollama_usage(meter, body)
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, body["response"])
 
     elif ai_type == "Mistral":
         api_key = get_setting("mistral_api_key")
@@ -832,7 +905,9 @@ def request_vision_llm(
         )
         if response.status_code != 200:
             raise provider_error("Mistral vision", response.status_code, response.text)
-        return ai_type, model, response.json()["choices"][0]["message"]["content"]
+        body = response.json()
+        read_openai_usage(meter, body)
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, body["choices"][0]["message"]["content"])
 
     elif ai_type == "ChatGPT":
         api_key = get_setting("openai_api_key")
@@ -858,7 +933,9 @@ def request_vision_llm(
         )
         if response.status_code != 200:
             raise provider_error("OpenAI vision", response.status_code, response.text)
-        return ai_type, model, response.json()["choices"][0]["message"]["content"]
+        body = response.json()
+        read_openai_usage(meter, body)
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, body["choices"][0]["message"]["content"])
 
     elif ai_type == "Gemini":
         api_key = get_setting("gemini_api_key")
@@ -874,7 +951,9 @@ def request_vision_llm(
         response = requests.post(url, json=payload, timeout=3600)
         if response.status_code != 200:
             raise provider_error("Gemini vision", response.status_code, response.text)
-        return ai_type, model, response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        body = response.json()
+        read_gemini_usage(meter, body)
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, body["candidates"][0]["content"]["parts"][0]["text"])
 
     # Claude (Anthropic)
     elif ai_type == "Claude":
@@ -903,7 +982,9 @@ def request_vision_llm(
         )
         if response.status_code != 200:
             raise provider_error("Claude vision", response.status_code, response.text)
-        return ai_type, model, response.json()["content"][0]["text"]
+        body = response.json()
+        read_claude_usage(meter, body)
+        return finish_call(setting_prefix, ai_type, model, meter, input_estimate, body["content"][0]["text"])
 
     else:
         raise ValueError(f"Unsupported vision AI type: {ai_type}")

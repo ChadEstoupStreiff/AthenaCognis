@@ -847,3 +847,22 @@ class ManualActivity(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     content: Mapped[str] = mapped_column(LONG_TEXT, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class AiUsage(Base):
+    """Tokens one AI request used, as the provider reported them or estimated."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Naive UTC moment the answer ended.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    # Provider display name (custom providers by their name).
+    provider: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    model: Mapped[str] = mapped_column(String(255), nullable=False)
+    # AI routing setting prefix of the feature that asked (chat, summary...).
+    feature: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    # True when the provider did not report a count and the local tokenizer estimated it.
+    estimated: Mapped[bool] = mapped_column(Boolean, nullable=False)

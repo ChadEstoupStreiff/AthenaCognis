@@ -5,6 +5,17 @@ import { type MailAddress, parseAddressList } from './mail-model';
 
 const COLLAPSED_COUNT = 6;
 
+/**
+ * Copy an email address to the clipboard and confirm it.
+ *
+ * @param email - Address copied.
+ * @param notify - Toast service.
+ */
+export async function copyEmail(email: string, notify: NotifyService): Promise<void> {
+  await navigator.clipboard.writeText(email);
+  notify.info('Email copied', email);
+}
+
 /** Address list (From, To, Cc): every address shown, long lists collapsible, click copies. */
 @Component({
   selector: 'ac-mail-addresses',
@@ -94,7 +105,6 @@ export class MailAddressesComponent {
    * @param address - Address.
    */
   protected async copy(address: MailAddress): Promise<void> {
-    await navigator.clipboard.writeText(address.email);
-    this.notify.info('Email copied', address.email);
+    await copyEmail(address.email, this.notify);
   }
 }

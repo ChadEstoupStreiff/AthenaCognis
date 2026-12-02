@@ -5,6 +5,7 @@ from typing import Self
 
 import pytest
 
+from controllers.AiUsage import UsageEntry
 from tools import ai
 
 SETTINGS = {
@@ -243,3 +244,104 @@ def test_textless_chunks_are_ignored_silently(
         answer = ai.request_llm("chat", "a")[2]
     assert answer == "Hi"
     assert "Malformed" not in caplog.text
+
+
+class UsageStream(FakeStream):
+    """Streamed chat completion ending with a usage chunk."""
+
+    def iter_lines(self) -> Iterator[bytes]:
+        """
+        Yield server-sent events, the last one carrying the usage
+
+        Returns:
+            Iterator[bytes]: lines
+        """
+        yield from list(super().iter_lines())[:-1]
+        usage = {"prompt_tokens": 11, "completion_tokens": 2}
+        yield f"data: {json.dumps({'choices': [], 'usage': usage})}".encode()
+        yield b"data: [DONE]"
+
+
+def test_deepseek_chat_asks_and_records_usage(
+    monkeypatch: pytest.MonkeyPatch, recorded_usage: list[UsageEntry]
+) -> None:
+    """
+    Ask DeepSeek for stream usage and record the counts it reports
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        recorded_usage (list[UsageEntry]): recorded entries
+    Returns:
+        None
+    """
+    sent: dict[str, object] = {}
+
+    def fake_post(url: str, json: Mapping[str, object], **kwargs: object) -> UsageStream:
+        """
+        Record the payload
+
+        Args:
+            url (str): URL
+            json (Mapping[str, object]): payload
+            **kwargs (object): other options
+        Returns:
+            UsageStream: answer
+        """
+        sent.update(payload=json)
+        return UsageStream()
+
+    monkeypatch.setattr(ai, "get_setting", fake_setting)
+    monkeypatch.setattr(ai.requests, "post", fake_post)
+    monkeypatch.setattr(ai, "task_instruction", lambda setting_prefix: "")
+    parts = [{"type": "text", "text": "a"}]
+    assert ai.request_chat_llm("chat", [{"role": "user", "content": parts}])[2] == "Hello"
+    payload = sent["payload"]
+    assert isinstance(payload, dict)
+    assert payload["stream_options"] == {"include_usage": True}
+    assert recorded_usage == [
+        UsageEntry("DeepSeek", "deepseek-chat", "chat", 11, 2, False)
+    ]
+
+
+def test_groq_chat_estimates_without_usage(
+    monkeypatch: pytest.MonkeyPatch, recorded_usage: list[UsageEntry]
+) -> None:
+    """
+    Send no stream_options to Groq and estimate counts it did not report
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        recorded_usage (list[UsageEntry]): recorded entries
+    Returns:
+        None
+    """
+    sent: dict[str, object] = {}
+
+    def fake_post(url: str, json: Mapping[str, object], **kwargs: object) -> FakeStream:
+        """
+        Record the payload
+
+        Args:
+            url (str): URL
+            json (Mapping[str, object]): payload
+            **kwargs (object): other options
+        Returns:
+            FakeStream: answer
+        """
+        sent.update(payload=json)
+        return FakeStream()
+
+    settings = {**SETTINGS, "chat_type": "Groq", "groq_api_key": "gsk"}
+    monkeypatch.setattr(
+        ai, "get_setting", lambda key, default=None: settings.get(key, default)
+    )
+    monkeypatch.setattr(ai.requests, "post", fake_post)
+    monkeypatch.setattr(ai, "task_instruction", lambda setting_prefix: "")
+    parts = [{"type": "text", "text": "a"}]
+    ai.request_chat_llm("chat", [{"role": "user", "content": parts}])
+    payload = sent["payload"]
+    assert isinstance(payload, dict)
+    assert "stream_options" not in payload
+    [entry] = recorded_usage
+    assert entry.estimated
+    assert entry.output_tokens > 0

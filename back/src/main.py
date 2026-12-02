@@ -155,6 +155,10 @@ import views.ai_models
 
 app.include_router(views.ai_models.router)
 
+import views.ai_usage
+
+app.include_router(views.ai_usage.router)
+
 import views.mail
 
 app.include_router(views.mail.router)

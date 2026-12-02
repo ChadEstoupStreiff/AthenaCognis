@@ -12,6 +12,7 @@ import { BytesPipe } from '../../../shared/pipes/bytes.pipe';
 import { API_KEYS, modelCount } from '../ai-routing';
 import { ModelCatalogStore } from '../model-catalog.store';
 import { checkApiKey, type KeyCheck } from '../key-check';
+import { TokenUsageDialogComponent } from '../token-usage-dialog.component';
 import { CustomProvidersComponent } from './custom-providers.component';
 import { SettingsSection } from './settings-section';
 
@@ -34,6 +35,7 @@ interface OllamaModel {
     TooltipModule,
     BytesPipe,
     CustomProvidersComponent,
+    TokenUsageDialogComponent,
   ],
   templateUrl: './providers.section.html',
   styleUrl: './section.scss',
@@ -49,6 +51,7 @@ export class ProvidersSectionComponent extends SettingsSection {
   protected readonly keys = API_KEYS;
   protected readonly checks = signal<Readonly<Record<string, KeyCheck | 'checking'>>>({});
   protected readonly pullName = signal('');
+  protected readonly usageOpen = signal(false);
 
   protected readonly ollamaStatus = resource({
     params: () => ({ url: this.text('ollama_server'), version: this.sync.version('ollama')() }),

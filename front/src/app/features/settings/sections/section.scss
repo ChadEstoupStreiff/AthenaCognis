@@ -60,6 +60,12 @@ h3.subhead,
   }
 }
 
+.heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .heading {
   display: flex;
   align-items: center;
