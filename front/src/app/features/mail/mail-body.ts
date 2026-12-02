@@ -31,6 +31,35 @@ export interface CollapsedBody {
   readonly hasQuote: boolean;
 }
 
+/** Markup that shows something without text (images, media, embeds). */
+const VISIBLE_MARKUP = /<(img|video|audio|iframe|object|embed|svg|canvas)\b/i;
+/** Parts of HTML that are never read: style and script blocks, comments, tags. */
+const HIDDEN_MARKUP = /<(style|script|head)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<[^>]*>/gi;
+/** Entities that render as blank space. */
+const BLANK_ENTITIES = /&(nbsp|#160|#xa0|zwnj|zwj|#8203);/gi;
+
+/**
+ * Whether a message has nothing to show (no text, no image).
+ *
+ * @param body - Plain text and HTML bodies.
+ * @param body.body_text - Plain text body.
+ * @param body.body_html - HTML body, null when none.
+ * @returns True when both bodies are blank.
+ */
+export function isEmptyBody(body: {
+  readonly body_text: string;
+  readonly body_html: string | null;
+}): boolean {
+  if (body.body_text.trim() !== '') {
+    return false;
+  }
+  const html = body.body_html ?? '';
+  if (VISIBLE_MARKUP.test(html)) {
+    return false;
+  }
+  return html.replace(HIDDEN_MARKUP, '').replace(BLANK_ENTITIES, '').trim() === '';
+}
+
 /**
  * Collapse a plain text body.
  *

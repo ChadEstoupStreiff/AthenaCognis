@@ -1,6 +1,7 @@
 """Mail client use cases: sync, read state, AI triage, digest, reply and send."""
 
 import logging
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
@@ -55,6 +56,11 @@ MAILBOX_STEPS: dict[MailboxKind, str] = {
 }
 
 logger = logging.getLogger(__name__)
+
+# Messages whose inline images were already looked up on the server: an unrepairable
+# body (cid: part missing) would otherwise be downloaded again on every open.
+_INLINE_REPAIR_TRIED: set[str] = set()
+_INLINE_REPAIR_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -423,12 +429,46 @@ def repair_inline_images(message_id: str) -> bool:
         markup = store.get_message(session, message_id).body_html
     if not markup or "cid:" not in markup.lower():
         return False
-    _, repaired = extract_bodies(parse_raw_message(fetch_raw(message_id)))
+    if not _claim_inline_repair(message_id):
+        return False
+    try:
+        raw = fetch_raw(message_id)
+    except MailServerError:
+        _release_inline_repair(message_id)
+        raise
+    _, repaired = extract_bodies(parse_raw_message(raw))
     if repaired is None or repaired == markup:
         return False
     with store.session_scope() as session:
         store.get_message(session, message_id).body_html = repaired
     return True
+
+
+def _claim_inline_repair(message_id: str) -> bool:
+    """
+    Reserve the one inline image lookup of a message
+
+    Args:
+        message_id (str): message id
+    Returns:
+        bool: True the first time, False once tried (or being tried)
+    """
+    with _INLINE_REPAIR_LOCK:
+        if message_id in _INLINE_REPAIR_TRIED:
+            return False
+        _INLINE_REPAIR_TRIED.add(message_id)
+        return True
+
+
+def _release_inline_repair(message_id: str) -> None:
+    """
+    Allow a new inline image lookup after a server failure
+
+    Args:
+        message_id (str): message id
+    """
+    with _INLINE_REPAIR_LOCK:
+        _INLINE_REPAIR_TRIED.discard(message_id)
 
 
 def all_attachments(message_id: str) -> list[Attachment]:

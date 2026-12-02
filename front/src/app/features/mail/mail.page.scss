@@ -292,38 +292,6 @@
   white-space: normal;
 }
 
-.mail-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-
-  strong,
-  p {
-    font-style: italic;
-  }
-
-  padding: 12px 16px;
-  border-left: 3px solid var(--p-primary-color);
-
-  p {
-    margin: 0;
-  }
-}
-
-.mail-preview-label {
-  font-size: calc(11px * var(--ac-font-scale));
-  letter-spacing: 0.06em;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  text-transform: uppercase;
-  color: var(--ac-muted);
-
-  ac-preview-icon {
-    color: var(--p-primary-color);
-  }
-}
-
 .account-bar {
   flex: none;
   align-self: stretch;
@@ -584,10 +552,6 @@ span.twisty {
   gap: 2px;
   min-width: 0;
 
-  .role {
-    margin: 4px 0;
-  }
-
   small {
     overflow: hidden;
     white-space: nowrap;
@@ -595,7 +559,6 @@ span.twisty {
   }
 }
 
-.toolbar,
 .body-toggles {
   display: flex;
   flex-wrap: wrap;
@@ -616,20 +579,6 @@ span.twisty {
 
 .spacer {
   flex: 1;
-}
-
-.insight {
-  padding: 12px 16px;
-  border-left: 3px solid var(--p-primary-color);
-
-  p {
-    margin: 0;
-  }
-
-  .action {
-    margin-top: 6px;
-    font-weight: 600;
-  }
 }
 
 .badge {
@@ -658,6 +607,12 @@ span.twisty {
   gap: 8px;
   min-width: 0;
   padding-left: 4px;
+
+  .role {
+    align-self: flex-start;
+    max-width: 100%;
+    overflow-x: auto;
+  }
 }
 
 .contact-actions {
@@ -787,4 +742,86 @@ span.twisty {
 .merged-note {
   flex: none;
   font-size: calc(12px * var(--ac-font-scale));
+}
+
+/* Mail actions: sticks to the top while the conversation scrolls. */
+.action-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.bar-center {
+  justify-content: center;
+}
+
+.bar-right {
+  justify-content: flex-end;
+}
+
+/* Popovers under the Preview, Summarize and Thread tree buttons. */
+.bar-popover {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: min(420px, 86vw);
+
+  p {
+    margin: 0;
+  }
+
+  .action {
+    font-weight: 600;
+  }
+}
+
+.popover-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(11px * var(--ac-font-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ac-muted);
+
+  ac-preview-icon,
+  .pi {
+    color: var(--p-primary-color);
+  }
+}
+
+.preview-title,
+.preview-text {
+  font-style: italic;
+}
+
+.tree-popover {
+  align-items: stretch;
+  width: min(560px, 90vw);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+@media (max-width: 900px) {
+  .action-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bar-center,
+  .bar-right {
+    justify-content: flex-start;
+  }
 }

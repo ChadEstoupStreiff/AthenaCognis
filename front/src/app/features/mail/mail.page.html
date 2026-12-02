@@ -465,7 +465,7 @@
                   (onClick)="digest()"
                 />
                 <p-button
-                  icon="pi pi-star"
+                  icon="ac-icon ac-icon-preview"
                   [text]="true"
                   size="small"
                   [loading]="previewing().size > 0"
@@ -665,8 +665,8 @@
     } @else {
       <section class="reader">
         @if (openMessage(); as mail) {
-          <header class="reader-head ac-panel" [style.border-left-color]="colorOf(mail.account_id)">
-            <div class="toolbar">
+          <nav class="action-bar ac-panel" aria-label="Mail actions">
+            <div class="bar-group bar-left">
               <p-button
                 label="Back"
                 icon="pi pi-arrow-left"
@@ -676,7 +676,6 @@
                 pTooltip="Back to the list (Esc)"
                 (onClick)="backToList()"
               />
-              <span class="spacer"></span>
               @if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
                 <p-button
                   label="Unsubscribe"
@@ -688,50 +687,6 @@
                   (onClick)="confirmUnsubscribe(mail)"
                 />
               }
-              <p-button
-                label="Reply"
-                icon="ac-icon ac-icon-reply"
-                size="small"
-                (onClick)="compose.set({ replyTo: mail, to: null })"
-              />
-              <p-button
-                label="Reply all"
-                icon="ac-icon ac-icon-reply-all"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                (onClick)="compose.set({ replyTo: mail, replyAll: true, to: null })"
-              />
-              <p-button
-                label="Forward"
-                icon="ac-icon ac-icon-forward"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                pTooltip="Forward (attachments are not included)"
-                (onClick)="compose.set({ replyTo: null, forwardOf: mail, to: null })"
-              />
-              @if (!mail.preview_title) {
-                <p-button
-                  label="Mail Preview"
-                  icon="pi pi-star"
-                  size="small"
-                  severity="secondary"
-                  [outlined]="true"
-                  [loading]="previewing().has(mail.id)"
-                  pTooltip="AI title and 40-word summary"
-                  (onClick)="generatePreviews([mail.id])"
-                />
-              }
-              <p-button
-                label="Summarize"
-                icon="pi pi-sparkles"
-                size="small"
-                severity="secondary"
-                [outlined]="true"
-                [loading]="summarizing()"
-                (onClick)="summarize(mail)"
-              />
               <p-button
                 icon="pi pi-thumbtack"
                 size="small"
@@ -791,6 +746,67 @@
                 (onClick)="deleteMessage(mail)"
               />
             </div>
+            <div class="bar-group bar-center">
+              <p-button
+                label="Preview"
+                icon="ac-icon ac-icon-preview"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [loading]="previewing().has(mail.id)"
+                pTooltip="AI title and 40-word summary"
+                (onClick)="openPreview(mail, previewPopover, $event)"
+              />
+              <p-button
+                label="Summarize"
+                icon="pi pi-sparkles"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [loading]="summarizing()"
+                (onClick)="summaryPopover.toggle($event)"
+              />
+              <p-button
+                label="Thread tree"
+                icon="pi pi-sitemap"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                [disabled]="!hasTree()"
+                [pTooltip]="
+                  hasTree() ? 'Conversation as a branch graph' : 'Too few messages for a tree'
+                "
+                (onClick)="treePopover.toggle($event)"
+              />
+            </div>
+            <div class="bar-group bar-right">
+              <p-button
+                label="Reply"
+                icon="ac-icon ac-icon-reply"
+                size="small"
+                (onClick)="compose.set({ replyTo: mail, to: null })"
+              />
+              <p-button
+                label="Reply all"
+                icon="ac-icon ac-icon-reply-all"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                (onClick)="compose.set({ replyTo: mail, replyAll: true, to: null })"
+              />
+              <p-button
+                label="Forward"
+                icon="ac-icon ac-icon-forward"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                pTooltip="Forward (attachments are not included)"
+                (onClick)="compose.set({ replyTo: null, forwardOf: mail, to: null })"
+              />
+            </div>
+          </nav>
+
+          <header class="reader-head ac-panel" [style.border-left-color]="colorOf(mail.account_id)">
             <div class="subject-line">
               <h1>{{ mail.subject || '(no subject)' }}</h1>
             </div>
@@ -827,24 +843,6 @@
                 </span>
                 <div class="from-text">
                   <strong>{{ senderLabel(mail) }}</strong>
-                  @if (mail.mailbox === 'inbox') {
-                    <p-selectbutton
-                      class="role"
-                      [options]="flagOptions"
-                      optionValue="flag"
-                      [ngModel]="mail.sender.flag"
-                      (ngModelChange)="setFlag(mail.sender_email, $event)"
-                      [allowEmpty]="false"
-                      size="small"
-                      ariaLabel="Sender treatment"
-                    >
-                      <ng-template #item let-option>
-                        <span class="role-option" [pTooltip]="option.hint">
-                          <i [class]="option.icon"></i> {{ option.label }}
-                        </span>
-                      </ng-template>
-                    </p-selectbutton>
-                  }
                   <ac-mail-addresses label="From" [value]="mail.sender_email" />
                   <ac-mail-addresses label="To" [value]="mail.recipients" />
                   @if (mail.cc) {
@@ -864,6 +862,22 @@
                   (restore)="contactWidth.set(0)"
                 />
                 <aside class="contact-panel">
+                  <p-selectbutton
+                    class="role"
+                    [options]="flagOptions"
+                    optionValue="flag"
+                    [ngModel]="mail.sender.flag"
+                    (ngModelChange)="setFlag(mail.sender_email, $event)"
+                    [allowEmpty]="false"
+                    size="small"
+                    ariaLabel="Sender treatment"
+                  >
+                    <ng-template #item let-option>
+                      <span class="role-option" [pTooltip]="option.hint">
+                        <i [class]="option.icon"></i> {{ option.label }}
+                      </span>
+                    </ng-template>
+                  </p-selectbutton>
                   <div class="contact-actions">
                     <p-button
                       [label]="mail.sender.contact_id ? 'Open contact' : 'Add to People'"
@@ -895,28 +909,6 @@
               }
             </div>
           </header>
-
-          @if (mail.preview_title && showsPreview(mail.id)) {
-            <div class="mail-preview ac-panel">
-              <span class="mail-preview-label"><ac-preview-icon [size]="12" /> Mail Preview</span>
-              <strong>{{ mail.preview_title }}</strong>
-              <p>{{ mail.preview_text }}</p>
-            </div>
-          }
-
-          @if (mail.summary) {
-            <div class="insight ac-panel">
-              <p><i class="pi pi-sparkles"></i> {{ mail.summary }}</p>
-              @if (mail.suggested_action) {
-                <p class="action">
-                  <i class="pi pi-arrow-right"></i> {{ mail.suggested_action }}
-                  @if (mail.needs_reply) {
-                    <span class="badge">Needs reply</span>
-                  }
-                </p>
-              }
-            </div>
-          }
 
           @if (mail.rule_activity; as activity) {
             @if (activity.undone_at === null) {
@@ -953,6 +945,7 @@
           <ac-mail-thread
             [messages]="conversation()"
             [openedId]="mail.id"
+            [jump]="treeJump()"
             [allowImages]="allowImages()"
             [newestFirst]="settings.get('mail_thread_newest_first')"
             [collapseSignature]="settings.get('mail_collapse_signature')"
@@ -961,6 +954,58 @@
             (forward)="compose.set({ replyTo: null, forwardOf: $event, to: null })"
             (openAttachment)="openThreadAttachment($event)"
           />
+
+          <p-popover #previewPopover>
+            <div class="bar-popover">
+              <span class="popover-label"><ac-preview-icon [size]="12" /> Mail Preview</span>
+              @if (mail.preview_title) {
+                <strong class="preview-title">{{ mail.preview_title }}</strong>
+                <p class="preview-text">{{ mail.preview_text }}</p>
+              } @else {
+                <p class="ac-muted">
+                  <i class="pi pi-spin pi-spinner"></i> Generating the Mail Preview…
+                </p>
+              }
+            </div>
+          </p-popover>
+
+          <p-popover #summaryPopover>
+            <div class="bar-popover">
+              <span class="popover-label"><i class="pi pi-sparkles"></i> Summary</span>
+              @if (mail.summary) {
+                <p>{{ mail.summary }}</p>
+                @if (mail.suggested_action) {
+                  <p class="action">
+                    <i class="pi pi-arrow-right"></i> {{ mail.suggested_action }}
+                    @if (mail.needs_reply) {
+                      <span class="badge">Needs reply</span>
+                    }
+                  </p>
+                }
+              } @else {
+                <p class="ac-muted">AI summary and suggested action for this mail.</p>
+              }
+              <p-button
+                [label]="mail.summary ? 'Summarize again' : 'Generate summary'"
+                icon="pi pi-sparkles"
+                size="small"
+                [outlined]="!!mail.summary"
+                [loading]="summarizing()"
+                (onClick)="summarize(mail)"
+              />
+            </div>
+          </p-popover>
+
+          <p-popover #treePopover>
+            <div class="bar-popover tree-popover">
+              <ac-mail-thread-tree
+                [messages]="conversation()"
+                [newestFirst]="settings.get('mail_thread_newest_first')"
+                [selectedId]="treeSelectedId()"
+                (selected)="jumpTo($event); treePopover.hide()"
+              />
+            </div>
+          </p-popover>
         } @else {
           <p class="ac-muted loading">Loading…</p>
         }

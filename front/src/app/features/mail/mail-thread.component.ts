@@ -16,7 +16,7 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
 import { type AttachmentPreviewKind, previewType } from './attachment-preview';
 import { MailFrameComponent } from './mail-frame.component';
-import { collapseHtml, collapseText, type CollapseOptions } from './mail-body';
+import { collapseHtml, collapseText, type CollapseOptions, isEmptyBody } from './mail-body';
 import { isForward } from './quoted-text';
 import {
   avatarColorsOf,
@@ -101,6 +101,13 @@ export function displayOrder(
   return newestFirst ? [...messages].reverse() : messages;
 }
 
+/** Message picked in the conversation tree (a new object each click, so a repeat click scrolls again). */
+export interface ThreadJump {
+  readonly id: string;
+  /** Border color (the message's lane in the tree). */
+  readonly color: string;
+}
+
 /** Attachment chip clicked in a message card. */
 export interface ThreadAttachment {
   readonly mail: MailDetail;
@@ -155,6 +162,8 @@ export function cardId(id: string): string {
           class="card ac-panel"
           [id]="cardId(mail.id)"
           [class.opened]="mail.id === openedId()"
+          [class.focused]="mail.id === jump()?.id"
+          [style.--focus-color]="mail.id === jump()?.id ? jump()?.color : null"
           [class.collapsed]="!isExpanded(mail)"
         >
           <div
@@ -203,6 +212,7 @@ export function cardId(id: string): string {
           @if (isExpanded(mail)) {
             <div class="card-body">
               @let shown = shownBody(mail);
+
               <ng-template #signatureToggle>
                 @if (shown.hasSignature) {
                   <button
@@ -218,7 +228,9 @@ export function cardId(id: string): string {
                   </button>
                 }
               </ng-template>
-              @if (shown.html !== null) {
+              @if (isEmptyBody(mail)) {
+                <p class="empty-body ac-muted">No content</p>
+              } @else if (shown.html !== null) {
                 <ac-mail-frame [html]="shown.html" [allowImages]="allowImages()">
                   <ng-container [ngTemplateOutlet]="signatureToggle" />
                 </ac-mail-frame>
@@ -305,6 +317,12 @@ export function cardId(id: string): string {
     .card.opened {
       border-color: color-mix(in srgb, var(--p-primary-color) 45%, var(--ac-panel-border));
     }
+    .card.focused {
+      border-color: var(--focus-color, var(--p-primary-color));
+      box-shadow:
+        0 0 0 1px var(--focus-color, var(--p-primary-color)),
+        var(--ac-shadow);
+    }
     .card-head {
       display: flex;
       align-items: center;
@@ -360,6 +378,10 @@ export function cardId(id: string): string {
       gap: 10px;
       margin-top: 12px;
       padding-left: 44px;
+    }
+    .empty-body {
+      margin: 0;
+      font-style: italic;
     }
     .text {
       margin: 0;
@@ -443,6 +465,8 @@ export class MailThreadComponent {
   readonly newestFirst = input(true);
   /** Hide signatures behind the "•••" button (Settings → Mail). */
   readonly collapseSignature = input(false);
+  /** Message picked in the conversation tree: expanded, scrolled to, outlined in its lane color. */
+  readonly jump = input<ThreadJump | null>(null);
   /** Reply to one message. */
   readonly reply = output<MailDetail>();
   /** Reply to everyone in To and Cc. */
@@ -490,8 +514,9 @@ export class MailThreadComponent {
   protected readonly attachmentIcon = attachmentIcon;
   protected readonly attachmentHint = attachmentHint;
   protected readonly cardId = cardId;
+  protected readonly isEmptyBody = isEmptyBody;
 
-  /** Scroll to the opened message once its conversation has loaded around it. */
+  /** Scroll to the opened message once loaded, and to messages picked in the tree. */
   constructor() {
     effect(() => {
       const opened = this.openedId();
@@ -499,6 +524,14 @@ export class MailThreadComponent {
       untracked(() => {
         this.scrollToOpened(opened, isThread);
       });
+    });
+    effect(() => {
+      const jump = this.jump();
+      if (jump !== null) {
+        untracked(() => {
+          this.goTo(jump.id);
+        });
+      }
     });
   }
 
@@ -584,6 +617,20 @@ export class MailThreadComponent {
    */
   protected toggleSignature(mail: MailDetail): void {
     this.signaturesShown.update((current) => toggled(current, mail.id));
+  }
+
+  /**
+   * Expand a message picked in the tree and scroll its card into view.
+   *
+   * @param id - Message id.
+   */
+  private goTo(id: string): void {
+    this.toggled.update((current) => new Map(current).set(id, true));
+    setTimeout(() => {
+      this.document
+        .getElementById(cardId(id))
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
   }
 
   /**

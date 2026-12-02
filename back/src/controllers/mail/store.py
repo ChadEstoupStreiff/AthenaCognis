@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
 from controllers.mail.imap_client import ServerFolder, ServerLogin
-from controllers.mail.parser import ParsedMail, thread_root_of
+from controllers.mail.parser import MESSAGE_ID, ParsedMail, thread_root_of
 from controllers.mail.transport import FOLDER_MAILBOX, AccountLink, FetchCursor
 from db import Contact, MailAccount, MailFolder, MailMessage, MailSender, get_db
 
@@ -1114,6 +1114,7 @@ def message_detail(session: Session, message: MailMessage) -> JsonDict:
         "body_html": message.body_html,
         "attachments": json.loads(message.attachments or "[]"),
         "message_id": message.message_id,
+        "references": MESSAGE_ID.findall(message.thread_refs or ""),
         "sender": sender,
     }
 

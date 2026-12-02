@@ -1626,6 +1626,40 @@ def test_opening_old_mail_embeds_its_inline_images(
     assert "data:image/gif;base64,R0lGODlh" in body
 
 
+def test_unrepairable_inline_images_are_fetched_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Download the original once when its cid: image is missing (regression: every
+    open of the message and of its thread fetched it from the server again)
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    mail = EmailMessage()
+    mail["From"] = "a@x.org"
+    mail.set_content("Look")
+    mail.add_alternative('<img src="cid:gone@x.org">', subtype="html")
+    seed([parsed(1, "a@x.org")])
+    message_id = stored_message_id()
+    with store.session_scope() as session:
+        store.get_message(session, message_id).body_html = '<img src="cid:gone@x.org">'
+    fetches: list[object] = []
+
+    def fetch(message: str) -> bytes:
+        fetches.append(message)
+        return mail.as_bytes()
+
+    monkeypatch.setattr(service, "fetch_raw", fetch)
+    for _ in range(2):
+        assert client.get(f"/mail/messages/{message_id}").status_code == 200
+        assert client.get(f"/mail/messages/{message_id}/thread").status_code == 200
+    assert fetches == [message_id]
+
+
 def test_large_sync_batch_is_inserted_in_chunks(factory: SessionFactory) -> None:
     """
     Split a batch of heavy messages into several INSERTs (regression: one INSERT
@@ -1676,6 +1710,11 @@ def test_thread_gathers_conversation_oldest_first(client: TestClient) -> None:
         "Mail 1",
         "Mail 2",
         "Mail 3",
+    ]
+    assert [mail["references"] for mail in response.json()] == [
+        [],
+        ["<1@x>"],
+        ["<1@x>", "<2@x>"],
     ]
     assert client.get("/mail/messages/nope/thread").status_code == 404
 

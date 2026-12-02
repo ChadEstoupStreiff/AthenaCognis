@@ -1,4 +1,4 @@
-import { collapseHtml, collapseText } from './mail-body';
+import { collapseHtml, collapseText, isEmptyBody } from './mail-body';
 
 const TEXT = [
   'Je suis dispo jeudi.',
@@ -74,5 +74,24 @@ describe('collapseHtml', () => {
   it('returns the body untouched when both are shown', () => {
     const shown = collapseHtml(HTML, { signature: true, showSignature: true, showQuote: true });
     expect(shown.main).toBe(HTML);
+  });
+});
+
+describe('isEmptyBody', () => {
+  it('is empty without text, in either body', () => {
+    expect(isEmptyBody({ body_text: ' \n ', body_html: null })).toBe(true);
+    expect(
+      isEmptyBody({
+        body_text: '',
+        body_html:
+          '<html><head><style>p{}</style></head><body><p>&nbsp;</p><!-- x --></body></html>',
+      }),
+    ).toBe(true);
+  });
+
+  it('is not empty with text or an image', () => {
+    expect(isEmptyBody({ body_text: 'Hi', body_html: null })).toBe(false);
+    expect(isEmptyBody({ body_text: '', body_html: '<div>Hi</div>' })).toBe(false);
+    expect(isEmptyBody({ body_text: '', body_html: '<img src="data:x">' })).toBe(false);
   });
 });

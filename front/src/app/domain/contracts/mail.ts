@@ -133,6 +133,8 @@ export interface MailDetail extends MailSummary {
   readonly body_html: string | null;
   readonly attachments: readonly string[];
   readonly message_id: string | null;
+  /** Message-IDs this message answers (References header), oldest first; last = direct parent. */
+  readonly references?: readonly string[];
   readonly sender: MailSender;
   /** Latest folder-rule activity on this mail (single message view only). */
   readonly rule_activity?: MailRuleActivity | null;

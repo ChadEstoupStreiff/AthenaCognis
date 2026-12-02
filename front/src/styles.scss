@@ -534,6 +534,11 @@
   --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 20h5a8 7 0 0 0 0-14H8'/%3E%3Cpath d='M12 2L8 6l4 4'/%3E%3Cpath d='M7 2L3 6l4 4'/%3E%3C/svg%3E");
 }
 
+/* Mail Preview: summary lines with a small sparkle (same glyph as ac-preview-icon). */
+.ac-icon-preview {
+  --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M1.5 4h7M1.5 8h9M1.5 12h6' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M12.75 1.25l.62 1.63 1.63.62-1.63.62-.62 1.63-.62-1.63-1.63-.62 1.63-.62z' fill='black'/%3E%3Cpath d='M12.25 8.75l.4 1.1 1.1.4-1.1.4-.4 1.1-.4-1.1-1.1-.4 1.1-.4z' fill='black' opacity='0.7'/%3E%3C/svg%3E");
+}
+
 /* Forward: straight arrow left to right. */
 .ac-icon-forward {
   --ac-icon-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M15 6l6 6-6 6'/%3E%3C/svg%3E");

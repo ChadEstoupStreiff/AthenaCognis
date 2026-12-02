@@ -34,7 +34,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { type Menu, MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
-import { PopoverModule } from 'primeng/popover';
+import { type Popover, PopoverModule } from 'primeng/popover';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
@@ -59,7 +59,13 @@ import { MailDraftsStore } from './drafts.store';
 import { MailAddressesComponent } from './mail-addresses.component';
 import { MailFiltersPanelComponent } from './mail-filters-panel.component';
 import { activeFilterCount, EMPTY_FILTERS, filterParams, type MailFilters } from './mail-filters';
-import { MailThreadComponent, type ThreadAttachment } from './mail-thread.component';
+import {
+  MailThreadComponent,
+  type ThreadAttachment,
+  type ThreadJump,
+} from './mail-thread.component';
+import { laneColor, MIN_TREE_MESSAGES, messageLaneColors } from './thread-tree';
+import { ThreadTreeComponent } from './thread-tree.component';
 import { PreviewIconComponent } from './preview-icon.component';
 import {
   type AvatarColors,
@@ -198,6 +204,7 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
     MailDraftsComponent,
     MailAddressesComponent,
     MailThreadComponent,
+    ThreadTreeComponent,
     MailFiltersPanelComponent,
     MenuModule,
     MultiSelectModule,
@@ -338,6 +345,11 @@ export class MailPage {
   protected readonly syncStep = signal<string | null>(null);
   private syncPoll: ReturnType<typeof setInterval> | null = null;
   protected readonly summarizing = signal(false);
+  /** Message last picked in the tree, reset when another mail opens. */
+  protected readonly treeJump = linkedSignal<string | null, ThreadJump | null>({
+    source: () => this.selectedId(),
+    computation: () => null,
+  });
   protected readonly digesting = signal(false);
   protected readonly digestText = signal<string | null>(null);
   /** Open compose dialog: new message, reply or forward. */
@@ -474,11 +486,13 @@ export class MailPage {
   protected readonly unreadCounts = latestValue(this.counts, {});
   /** Listed messages (empty until loaded or on error). */
   protected readonly rows = latestValue(this.list, []);
-  /** Open message, null when none, loading or failed. */
+  /** Last loaded message, kept while a refresh reloads it. */
   private readonly loadedMessage = latestValue<MailDetail | null>(this.message, null);
-  protected readonly openMessage = computed(() =>
-    this.selectedId() === null ? null : this.loadedMessage(),
-  );
+  /** Open message: null when none, failed, or while another mail loads (no stale mail shown). */
+  protected readonly openMessage = computed(() => {
+    const loaded = this.loadedMessage();
+    return loaded !== null && loaded.id === this.selectedId() ? loaded : null;
+  });
   private readonly loadedThread = latestValue<readonly MailDetail[]>(this.thread, []);
   /** Conversation of the open message, oldest first (just the message until loaded). */
   protected readonly conversation = computed<readonly MailDetail[]>(() => {
@@ -491,6 +505,14 @@ export class MailPage {
       ? thread.map((mail) => (mail.id === opened.id ? opened : mail))
       : [opened];
   });
+  /** Conversation long enough for a tree. */
+  protected readonly hasTree = computed(() => this.conversation().length >= MIN_TREE_MESSAGES);
+  /** Tree lane color of each message of the conversation. */
+  private readonly laneColors = computed(() => messageLaneColors(this.conversation()));
+  /** Message highlighted in the tree: last picked, else the opened one. */
+  protected readonly treeSelectedId = computed(
+    () => this.treeJump()?.id ?? this.selectedId() ?? null,
+  );
   /** Some message of the conversation is HTML (remote images may be blocked). */
   protected readonly hasHtml = computed(() =>
     this.conversation().some((mail) => mail.body_html !== null),
@@ -1250,12 +1272,14 @@ export class MailPage {
    * @param unread - Unread messages of the open conversation.
    */
   private markRead(unread: readonly MailDetail[]): void {
-    for (const mail of unread) {
-      if (!this.markedRead.has(mail.id)) {
-        this.markedRead.add(mail.id);
-        void this.mail.setState(mail.id, { is_read: true });
-      }
+    const ids = unread.map((mail) => mail.id).filter((id) => !this.markedRead.has(id));
+    if (ids.length === 0) {
+      return;
     }
+    for (const id of ids) {
+      this.markedRead.add(id);
+    }
+    void this.mail.batch(ids, 'read');
   }
 
   /**
@@ -1386,6 +1410,30 @@ export class MailPage {
     this.previewing.update((current) => new Set([...current, ...ids]));
     await this.mail.queuePreviews(ids);
     this.watchPreviews();
+  }
+
+  /**
+   * Toggle the Mail Preview popover below its button, generating the preview first when missing.
+   *
+   * @param message - Open message.
+   * @param popover - Mail Preview popover.
+   * @param event - Click (anchors the popover).
+   */
+  protected openPreview(message: MailDetail, popover: Popover, event: Event): void {
+    if (message.preview_title === null && !this.previewing().has(message.id)) {
+      void this.generatePreviews([message.id]);
+    }
+    popover.toggle(event);
+  }
+
+  /**
+   * Jump to a message picked in the tree.
+   *
+   * @param id - Message id.
+   */
+  protected jumpTo(id: string): void {
+    const color = this.laneColors().get(id) ?? laneColor(0);
+    this.treeJump.set({ id, color });
   }
 
   /** Mail Preview of the listed received mail that has none yet. */
