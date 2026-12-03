@@ -903,6 +903,8 @@ class SendBody(BaseModel):
     body_html: str | None = None
     quote: str = ""
     reply_to_id: str | None = None
+    # Forwarded message (threads the forward with it).
+    forward_of_id: str | None = None
     # Files uploaded with POST /mail/uploads, in order.
     attachment_ids: list[str] = Field(default_factory=list)
     # Draft the message was written in: removed once queued.
@@ -964,6 +966,7 @@ def send(body: SendBody) -> JsonDict:
         body.body_html,
         body.attachment_ids,
         body.bcc,
+        body.forward_of_id,
     )
     with http_errors():
         return outbox.enqueue(request, body.draft_id, body.send_at)
@@ -1073,6 +1076,8 @@ class DraftBody(BaseModel):
     body_html: str | None = None
     quote: str = ""
     reply_to_id: str | None = None
+    # Forwarded message (threads the forward with it).
+    forward_of_id: str | None = None
     # Files uploaded with POST /mail/uploads, in order.
     attachment_ids: list[str] = Field(default_factory=list)
 
@@ -1093,6 +1098,7 @@ class DraftBody(BaseModel):
             body=self.body,
             quote=self.quote,
             reply_to_id=self.reply_to_id,
+            forward_of_id=self.forward_of_id,
             body_html=self.body_html,
             attachment_ids=self.attachment_ids,
         )

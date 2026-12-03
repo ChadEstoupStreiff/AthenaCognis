@@ -546,6 +546,10 @@ export class MailComposeDialogComponent {
   private readonly replyToId = computed(
     () => this.replyTo()?.id ?? this.savedDraft()?.reply_to_id ?? null,
   );
+  /** Forwarded message id (kept by drafts of forwards). */
+  private readonly forwardOfId = computed(
+    () => this.forwardOf()?.id ?? this.savedDraft()?.forward_of_id ?? null,
+  );
 
   /** Signature of the sending account (follows "From", not editable here). */
   private readonly signature = computed(() => this.signatureOf(this.form().accountId).trim());
@@ -868,6 +872,7 @@ export class MailComposeDialogComponent {
         attachment_ids: attachmentIds(form),
         quote: this.quote(),
         reply_to_id: this.replyToId(),
+        forward_of_id: this.forwardOfId(),
         draft_id: this.draftId(),
         send_at: sendAt?.toISOString() ?? null,
       });
@@ -966,7 +971,12 @@ export class MailComposeDialogComponent {
     const form = this.form();
     this.saving.set(true);
     try {
-      const context = { kind: this.kind(), quote: this.quote(), replyToId: this.replyToId() };
+      const context = {
+        kind: this.kind(),
+        quote: this.quote(),
+        replyToId: this.replyToId(),
+        forwardOfId: this.forwardOfId(),
+      };
       const saved = await this.mail.saveDraft(draftInput(form, context), this.draftId());
       this.draftId.set(saved.id);
       this.savedForm = form;

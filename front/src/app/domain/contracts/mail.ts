@@ -185,6 +185,8 @@ export interface MailOutgoing {
   /** Quoted original (reply) or forwarded message, empty for a new message. */
   readonly quote: string;
   readonly reply_to_id: string | null;
+  /** Forwarded message (the forward joins its conversation), null = not a forward. */
+  readonly forward_of_id?: string | null;
   /** Draft the message was written in (removed from Drafts once queued). */
   readonly draft_id?: string | null;
   /** Scheduled send time (ISO with offset), null/omitted = as soon as possible. */
@@ -212,6 +214,8 @@ export interface MailDraftInput {
   /** Quoted original (reply) or forwarded message, empty for a new message. */
   readonly quote: string;
   readonly reply_to_id: string | null;
+  /** Forwarded message (the forward joins its conversation), null = not a forward. */
+  readonly forward_of_id?: string | null;
 }
 
 /** Saved draft (`GET /mail/drafts`), last edited first. */

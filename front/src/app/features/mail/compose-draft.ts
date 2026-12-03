@@ -23,6 +23,8 @@ export interface DraftContext {
   readonly kind: MailDraftKind;
   readonly quote: string;
   readonly replyToId: string | null;
+  /** Forwarded message id, null = not a forward. */
+  readonly forwardOfId: string | null;
 }
 
 /**
@@ -70,7 +72,7 @@ export function sameForm(left: ComposeForm, right: ComposeForm): boolean {
  * Build the draft saved for a compose form.
  *
  * @param form - Compose form.
- * @param context - Kind, quote and replied message.
+ * @param context - Kind, quote, replied or forwarded message.
  * @returns Body of the draft save.
  */
 export function draftInput(form: ComposeForm, context: DraftContext): MailDraftInput {
@@ -86,6 +88,7 @@ export function draftInput(form: ComposeForm, context: DraftContext): MailDraftI
     attachment_ids: attachmentIds(form),
     quote: context.quote,
     reply_to_id: context.replyToId,
+    forward_of_id: context.forwardOfId,
   };
 }
 

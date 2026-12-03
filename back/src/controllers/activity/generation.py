@@ -340,18 +340,90 @@ def strip_fence(answer: str) -> str:
     return CODE_FENCE.sub("", answer.strip()).strip()
 
 
+def last_day(span: Span, day: str) -> str:
+    """
+    Last calendar day of a period
+
+    Args:
+        span (Span): time span
+        day (str): first day, "YYYY-MM-DD"
+    Returns:
+        str: last day, "YYYY-MM-DD"
+    Raises:
+        GenerationRequestError: malformed day
+    """
+    return period_days(span, parse_day(day))[-1].strftime(DAY_FORMAT)
+
+
+def note_file(root: Path, folder_day: str, span: Span) -> Path:
+    """
+    Generated note of a span inside a day folder
+
+    Args:
+        root (Path): shared root
+        folder_day (str): day folder, "YYYY-MM-DD"
+        span (Span): time span
+    Returns:
+        Path: <root>/<folder_day>/notes/<Span> activity.md
+    """
+    return root / folder_day / NOTES_FOLDER / f"{SPAN_TITLES[span]} activity.md"
+
+
 def note_path(root: Path, span: Span, day: str) -> Path:
     """
-    Path of the generated note of a period
+    Path a generated note of a period is written to: the folder of its last day
 
     Args:
         root (Path): shared root
         span (Span): time span
         day (str): first day, "YYYY-MM-DD"
     Returns:
-        Path: <root>/<day>/notes/<Span> activity.md
+        Path: <root>/<last day>/notes/<Span> activity.md
+    Raises:
+        GenerationRequestError: malformed day
     """
-    return root / day / NOTES_FOLDER / f"{SPAN_TITLES[span]} activity.md"
+    return note_file(root, last_day(span, day), span)
+
+
+def stored_note_path(root: Path, span: Span, day: str) -> Path:
+    """
+    Path of the generated note of a period, also finding notes written before
+    weekly and monthly notes moved to their last day
+
+    Args:
+        root (Path): shared root
+        span (Span): time span
+        day (str): first day, "YYYY-MM-DD"
+    Returns:
+        Path: existing note (last day folder first, then first day folder), else note_path
+    Raises:
+        GenerationRequestError: malformed day
+    """
+    path = note_path(root, span, day)
+    legacy = note_file(root, day, span)
+    if path.is_file() or not is_note_of(legacy, span, day):
+        return path
+    return legacy
+
+
+def is_note_of(path: Path, span: Span, day: str) -> bool:
+    """
+    Tell whether a file is the generated note of a period (by its title line)
+
+    Args:
+        path (Path): candidate note
+        span (Span): time span
+        day (str): first day, "YYYY-MM-DD"
+    Returns:
+        bool: True when the file exists and starts with the period's title
+    """
+    if not path.is_file():
+        return False
+    try:
+        with path.open(encoding="utf-8") as file:
+            return file.readline().rstrip("\n") == note_title(span, day)
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def note_markdown(span: Span, day: str, summary: str) -> str:
@@ -365,7 +437,20 @@ def note_markdown(span: Span, day: str, summary: str) -> str:
     Returns:
         str: note with its title
     """
-    return f"# ⚡ {SPAN_TITLES[span]} activity — {period_label(span, day)}\n\n{strip_fence(summary)}\n"
+    return f"{note_title(span, day)}\n\n{strip_fence(summary)}\n"
+
+
+def note_title(span: Span, day: str) -> str:
+    """
+    Title line of the generated note of a period
+
+    Args:
+        span (Span): time span
+        day (str): first day, "YYYY-MM-DD"
+    Returns:
+        str: "# ⚡ <Span> activity — <period label>"
+    """
+    return f"# ⚡ {SPAN_TITLES[span]} activity — {period_label(span, day)}"
 
 
 def note_body(content: str) -> str:

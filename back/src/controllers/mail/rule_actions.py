@@ -253,6 +253,7 @@ def _forward(mail: MailSnapshot, action: Action) -> Done:
         "",
         quote=forward_quote(mail),
         attachment_ids=[str(item["id"]) for item in stored],
+        forward_of_id=mail.message_id,
     )
     queued = outbox.enqueue(request)
     return Done("forward", f"to {to}", {"outgoing_id": queued["id"]})

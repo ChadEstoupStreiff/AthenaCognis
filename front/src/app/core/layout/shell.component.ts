@@ -31,6 +31,7 @@ import { TelemetryService } from '../telemetry/telemetry.service';
 import { ThemeService } from '../theme/theme.service';
 import { CommandPaletteComponent } from './command-palette.component';
 import { JobsIndicatorComponent } from './jobs-indicator.component';
+import { NotificationBellComponent } from './notification-bell.component';
 import { arrangeNav, MAIN_NAV, NAV_HIDDEN_KEY, NAV_ORDER_KEY, SETTINGS_NAV } from './nav-items';
 import { PaletteService } from './palette.service';
 
@@ -57,6 +58,7 @@ const RAIL_TRANSITION_MS = 200;
     TooltipModule,
     CommandPaletteComponent,
     JobsIndicatorComponent,
+    NotificationBellComponent,
     UploadDialogComponent,
     DropOverlayComponent,
     VoiceDockComponent,

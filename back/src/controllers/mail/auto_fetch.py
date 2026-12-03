@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from controllers.mail import service
+from controllers.notifications import hooks as notification_hooks
 
 ENABLED_KEY = "mail_auto_fetch"
 INTERVAL_KEY = "mail_auto_fetch_minutes"
@@ -82,7 +83,7 @@ def is_due(schedule: FetchSchedule, last_run: float | None, now: float) -> bool:
 
 def log_failures(results: list[service.SyncResult]) -> None:
     """
-    Log the accounts whose sync failed
+    Log the accounts whose sync failed and report outages to the notifications
 
     Args:
         results (list[service.SyncResult]): one result per account
@@ -90,6 +91,9 @@ def log_failures(results: list[service.SyncResult]) -> None:
     for result in results:
         if result.error:
             logger.warning("Auto fetch of account %s failed: %s", result.account_id, result.error)
+            notification_hooks.sync_failed(result.account_id, result.error)
+        else:
+            notification_hooks.sync_succeeded(result.account_id)
 
 
 class MailAutoFetcher:

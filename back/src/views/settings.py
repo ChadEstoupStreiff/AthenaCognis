@@ -3,6 +3,7 @@ import logging
 import traceback
 from typing import Any
 
+from controllers.notifications import defaults as notification_defaults
 from db import Setting, get_db
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -94,7 +95,12 @@ default_settings = {
     # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
     "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
     "chat_auto_title": True,  # the AI names and describes conversations, and renames them when the topic drifts
-    "upload_duplicate_check": True,  # ask before uploading a file whose content already exists
+    "upload_duplicate_check": True,
+    "notifications_enabled": True,  # master switch: off = no event is sent anywhere
+    # Destinations and routing, see controllers/notifications/defaults.py
+    "notification_endpoints": notification_defaults.DEFAULT_ENDPOINTS,
+    "notification_routes": notification_defaults.DEFAULT_ROUTES,
+    **notification_defaults.DEFAULT_SETTINGS,
     "chat_presets": [
         [
             "📄 Generate Academic Summary",

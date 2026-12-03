@@ -11,6 +11,7 @@ from typing import Callable, ClassVar, List, Optional, Tuple, Type
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from controllers.notifications import hooks as notification_hooks
 from db import JobTask, TaskStateEnum, get_db
 
 logger = logging.getLogger(__name__)
@@ -261,8 +262,10 @@ class JobManager:
                 db.rollback()
                 logger.exception(f"{cls.name} >> Failed on {file}")
                 cls.finish(db, (file, added), TaskStateEnum.FAILED, str(error))
+                notification_hooks.job_finished(cls.name, file, True, str(error))
             else:
                 cls.finish(db, (file, added), TaskStateEnum.COMPLETED, result)
+                notification_hooks.job_finished(cls.name, file, False, result)
         cls.notify(file)
 
     @classmethod

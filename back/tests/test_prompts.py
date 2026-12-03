@@ -8,6 +8,8 @@ from tools import prompts
 from tools.prompts import PromptsError, fill, flatten, get_prompt, load_prompts, render
 
 SOURCE_DIR = Path(__file__).resolve().parents[1] / "src"
+# Notification event keys ("mail.received"...) look like prompt keys but are not.
+NOTIFICATIONS_DIR = SOURCE_DIR / "controllers" / "notifications"
 PROMPT_KEY_USE = re.compile(r"""(?:get_prompt|render)\(\s*"([\w.]+)\"""")
 KEY_CONSTANT = re.compile(r""""((?:style|chat|summarize|tree|ocr|research|link|refractor|mail|activity)\.\w+)\"""")
 
@@ -98,7 +100,11 @@ def test_every_used_key_exists_in_repository_file() -> None:
     """
     Find every prompt key referenced by the backend in the real prompts.yaml
     """
-    sources = [path.read_text(encoding="utf-8") for path in SOURCE_DIR.rglob("*.py")]
+    sources = [
+        path.read_text(encoding="utf-8")
+        for path in SOURCE_DIR.rglob("*.py")
+        if NOTIFICATIONS_DIR not in path.parents
+    ]
     used = {key for text in sources for key in PROMPT_KEY_USE.findall(text)}
     used |= {key for text in sources for key in KEY_CONSTANT.findall(text)}
     available = load_prompts(prompts.find_prompts_file())

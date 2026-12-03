@@ -20,6 +20,8 @@ from controllers.ActivityGenerationManager import (
     start_scheduler,
 )
 from controllers.TranscriptionManager import TranscriptionManager
+from controllers.notifications.dispatcher import NotificationDispatcher
+from controllers.notifications.scheduler import NotificationScheduler
 from controllers.InsightStats import collect_insights
 from dataclasses import asdict
 from db import DB, ProjectFile, TagFile, Link, create_default_values, get_db
@@ -191,6 +193,10 @@ import views.timeline
 
 app.include_router(views.timeline.router)
 
+import views.notifications
+
+app.include_router(views.notifications.router)
+
 
 def du_size(path: str) -> int:
     """Approximate `du -sb path` (sum of file sizes, no symlink following)."""
@@ -352,6 +358,8 @@ if __name__ == "__main__":
     mail_service.NEW_MAIL_HOOK = MailManager.queue_new_mail
     OutboxSender.start()
     MailAutoFetcher.start(views.settings.get_setting)
+    NotificationDispatcher.start(views.settings.get_setting)
+    NotificationScheduler.start(views.settings.get_setting)
 
     # if len(list_models()) == 0:
     #     pull_model(get_setting("summarization_model"))

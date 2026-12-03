@@ -5,6 +5,7 @@ import type {
   GenerationRequest,
   GenerationSpan,
   HolidayCountries,
+  JobTask,
   PeriodGeneration,
 } from '@domain/contracts';
 import { ApiClient, backendUrl } from '../api/api-client';
@@ -25,6 +26,17 @@ export class ActivityGenerationApi {
     return this.api.get<PeriodGeneration>(
       backendUrl(`/activity-generation/${span}/${encodeURIComponent(day)}`),
     );
+  }
+
+  /**
+   * Every generation run, labelled.
+   *
+   * @returns Runs, newest first (`file` = job key).
+   */
+  tasks(): Promise<readonly JobTask[]> {
+    return this.api.get<readonly JobTask[]>(backendUrl('/activity-generation/tasks'), {
+      silent: true,
+    });
   }
 
   /**

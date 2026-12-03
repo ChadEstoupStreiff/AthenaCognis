@@ -16,9 +16,11 @@ from controllers.activity.generation import (
     GenerationRequestError,
     SourceSection,
     SummarySection,
+    note_file,
     note_markdown,
     note_path,
     period_days,
+    stored_note_path,
 )
 from controllers.activity.generation_context import generated_sections
 from controllers.activity.generation_prompt import (
@@ -535,17 +537,38 @@ def test_weekly_and_monthly_generation_write_notes(
 ) -> None:
     write_note(tmp_path, "daily", "2026-11-17", "Tuesday work.")
     run(weekly())
-    weekly_note = tmp_path / WEEK / "notes" / "Weekly activity.md"
+    weekly_note = tmp_path / "2026-11-22" / "notes" / "Weekly activity.md"
     assert weekly_note.read_text(encoding="utf-8").startswith(
         "# ⚡ Weekly activity — Week of 2026-11-16"
     )
     assert "Tuesday work." in llm.prompts[0]
     run(monthly())
-    monthly_note = tmp_path / MONTH / "notes" / "Monthly activity.md"
+    monthly_note = tmp_path / "2026-11-30" / "notes" / "Monthly activity.md"
     assert monthly_note.read_text(encoding="utf-8").startswith("# ⚡ Monthly activity — 2026-11")
     assert "Coded the **Activity** page." in llm.prompts[1]
     with session_factory() as db:
         assert db.get(ProjectFile, (ACTIVITY_PROJECT, str(monthly_note))) is not None
+
+
+def test_note_path_uses_last_day_of_period(tmp_path: Path) -> None:
+    assert note_path(tmp_path, "daily", DAY).parent.parent.name == DAY
+    assert note_path(tmp_path, "weekly", WEEK).parent.parent.name == "2026-11-22"
+    assert note_path(tmp_path, "monthly", "2026-02-01").parent.parent.name == "2026-02-28"
+
+
+def test_stored_note_path_finds_legacy_first_day_note(tmp_path: Path) -> None:
+    legacy = note_file(tmp_path, WEEK, "weekly")
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(note_markdown("weekly", WEEK, "Old week."), encoding="utf-8")
+    assert stored_note_path(tmp_path, "weekly", WEEK) == legacy
+    write_note(tmp_path, "weekly", WEEK, "New week.")
+    assert stored_note_path(tmp_path, "weekly", WEEK) == note_path(tmp_path, "weekly", WEEK)
+
+
+def test_stored_note_path_ignores_note_of_week_ending_on_first_day(tmp_path: Path) -> None:
+    write_note(tmp_path, "weekly", "2026-11-10", "Week ending on the 16th.")
+    expected = note_path(tmp_path, "weekly", WEEK)
+    assert stored_note_path(tmp_path, "weekly", WEEK) == expected
 
 
 def test_generated_context_without_summary_fails(

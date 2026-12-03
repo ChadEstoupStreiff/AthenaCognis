@@ -244,3 +244,34 @@ h3.subhead,
     grid-template-columns: 1fr;
   }
 }
+
+// Edit popups: one titled block per field.
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  > label,
+  > .title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
+    font-size: calc(13px * var(--ac-font-scale));
+    font-weight: 600;
+
+    small {
+      font-weight: 400;
+    }
+  }
+
+  textarea {
+    width: 100%;
+  }
+}

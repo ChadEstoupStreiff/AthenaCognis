@@ -311,6 +311,28 @@ class AgendaDataSource(DataSource):
             ]
         return activities
 
+    def timed_events(self, window: TimeRange) -> list[CalendarEvent]:
+        """
+        Events with a start time (no all-day ones) of every linked calendar in the window
+
+        Args:
+            window (TimeRange): time window
+        Returns:
+            list[CalendarEvent]: occurrences, sorted by start
+        Raises:
+            SourceUnavailableError: a calendar could not be read (message names its host)
+        """
+        found: list[CalendarEvent] = []
+        for provider, link in self.links(self.config()):
+            try:
+                events = calendar_events(self.download(link), window)
+            except CalendarError as error:
+                raise SourceUnavailableError(
+                    f"{provider.label} ({self._host(link)}): {error}"
+                ) from error
+            found += [event for event in events if not event.is_all_day]
+        return sorted(found, key=lambda event: event.start)
+
     def all_day_titles(self, day: date) -> tuple[str, ...]:
         """
         Titles of the all-day events spanning a day, in every linked calendar

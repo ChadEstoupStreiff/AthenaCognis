@@ -27,6 +27,7 @@ class DraftContent:
     body: str = ""
     quote: str = ""
     reply_to_id: str | None = None
+    forward_of_id: str | None = None
     body_html: str | None = None
     attachment_ids: list[str] = field(default_factory=list)
 
@@ -53,6 +54,7 @@ def draft_view(draft: MailDraft) -> JsonDict:
         "attachments": _attachments(draft),
         "quote": draft.quote,
         "reply_to_id": draft.reply_to_id,
+        "forward_of_id": draft.forward_of_id,
         "updated": draft.updated.isoformat(),
         "trashed_at": draft.trashed_at.isoformat() if draft.trashed_at else None,
     }
@@ -116,6 +118,7 @@ def fill(draft: MailDraft, content: DraftContent) -> None:
     draft.attachments = uploads.encode_ids(content.attachment_ids)
     draft.quote = content.quote
     draft.reply_to_id = content.reply_to_id
+    draft.forward_of_id = content.forward_of_id
     draft.updated = store.utc_now()
 
 

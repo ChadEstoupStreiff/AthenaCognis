@@ -55,6 +55,20 @@ def reply_subject(subject: str) -> str:
     return f"{REPLY_PREFIX} {stripped}"
 
 
+def thread_references(mail: OutgoingMail) -> str | None:
+    """
+    Build the References header of a reply or forward
+
+    Args:
+        mail (OutgoingMail): message
+    Returns:
+        str | None: original's references then its Message-ID, None when unthreaded
+    """
+    if not mail.in_reply_to:
+        return None
+    return " ".join(filter(None, [mail.thread_refs, mail.in_reply_to]))
+
+
 def build_message(mail: OutgoingMail) -> EmailMessage:
     """
     Build the MIME message, threading headers included
@@ -76,11 +90,10 @@ def build_message(mail: OutgoingMail) -> EmailMessage:
     message["Subject"] = mail.subject
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=mail.sender_email.split("@")[-1])
-    if mail.in_reply_to:
+    references = thread_references(mail)
+    if mail.in_reply_to and references:
         message["In-Reply-To"] = mail.in_reply_to
-        message["References"] = " ".join(
-            filter(None, [mail.thread_refs, mail.in_reply_to])
-        )
+        message["References"] = references
     message.set_content(mail.body)
     if mail.html_body is not None:
         add_html(message, mail.html_body, mail.sender_email.split("@")[-1])

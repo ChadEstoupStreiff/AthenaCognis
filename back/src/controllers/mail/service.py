@@ -41,6 +41,7 @@ from controllers.mail.transport import (
     MessageRef,
     transport_for,
 )
+from controllers.notifications import hooks as notification_hooks
 from db import MailAccount, MailMessage, MailSender
 
 SYNC_LIMIT = 200
@@ -278,6 +279,7 @@ def _sync_mailbox(
         return len(ids)
     if NEW_MAIL_HOOK is not None:
         NEW_MAIL_HOOK(ids)
+    notification_hooks.mail_received(ids)
     # Imported here: rules → actions → outbox import this module (cycle).
     from controllers.mail import rules
 
@@ -627,6 +629,8 @@ class SendRequest:
     body_html: str | None = None
     attachment_ids: list[str] = field(default_factory=list)
     bcc: list[str] = field(default_factory=list)
+    # Forwarded stored message: the forward joins its conversation.
+    forward_of_id: str | None = None
 
 
 def send(request: SendRequest) -> None:
@@ -666,11 +670,32 @@ def server_quotes_original(account: MailAccount, original: MailMessage) -> bool:
     return account.protocol == "ews" and original.remote_id is not None
 
 
+def _threaded_original(session: Session, request: SendRequest) -> MailMessage | None:
+    """
+    Load the message a reply answers or a forward carries (thread source)
+
+    Args:
+        session (Session): session
+        request (SendRequest): message
+    Returns:
+        MailMessage | None: original, None for a new message or a forward of a
+            message deleted meanwhile (sent unthreaded)
+    Raises:
+        NotFoundError: when the replied message does not exist
+    """
+    if request.reply_to_id:
+        return store.get_message(session, request.reply_to_id)
+    if request.forward_of_id:
+        return session.get(MailMessage, request.forward_of_id)
+    return None
+
+
 def _outgoing(
     session: Session, account: MailAccount, request: SendRequest
 ) -> OutgoingMail:
     """
-    Build the outgoing message: signature of the account, threading headers on replies
+    Build the outgoing message: signature of the account, threading headers on
+    replies and forwards
 
     Args:
         session (Session): session
@@ -679,14 +704,12 @@ def _outgoing(
     Returns:
         OutgoingMail: message
     """
-    in_reply_to: str | None = None
-    thread_refs: str | None = None
     quote = request.quote
-    if request.reply_to_id:
-        original = store.get_message(session, request.reply_to_id)
-        in_reply_to, thread_refs = original.message_id, original.thread_refs
-        if server_quotes_original(account, original):
-            quote = ""
+    original = _threaded_original(session, request)
+    in_reply_to = original.message_id if original else None
+    thread_refs = original.thread_refs if original else None
+    if request.reply_to_id and original and server_quotes_original(account, original):
+        quote = ""
     body = compose_body(request.body, account.signature, quote, request.body_html)
     return OutgoingMail(
         sender_email=account.email,

@@ -19,9 +19,9 @@ from controllers.activity.generation import (
     Output,
     Span,
     job_key,
-    note_path,
     period_label,
     split_key,
+    stored_note_path,
 )
 from controllers.activity.generation_prompt import DryRun
 from controllers.activity.generation_schedule import SKIPPED_SETTING
@@ -331,7 +331,7 @@ def read_generation(span: Span, day: str) -> JsonDict:
         HTTPException: 400 malformed day
     """
     date = parse_day(day)
-    path = note_path(ActivityGenerationManager.root, span, day)
+    path = stored_note_path(ActivityGenerationManager.root, span, day)
     note = (
         {"path": str(path), "content": path.read_text(encoding="utf-8")}
         if path.is_file()

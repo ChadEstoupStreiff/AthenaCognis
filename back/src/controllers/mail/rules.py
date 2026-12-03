@@ -23,6 +23,7 @@ from controllers.mail.rule_actions import (
 )
 from controllers.mail.rule_conditions import InvalidRuleError, MailFacts, Node
 from controllers.mail.sync_locks import account_lock
+from controllers.notifications import hooks as notification_hooks
 from db import MailAccount, MailFolder, MailMessage, MailRule
 
 # "Apply to inbox now" looks at this many newest received messages.
@@ -582,6 +583,13 @@ def route(message_ids: Sequence[str], ai: AiHelpers | None = None) -> set[str]:
         rule_log.record(plan.mail.account_id, (rule.id, rule.name), plan.mail, done)
         if done:
             acted.add(plan.mail.message_id)
+            notification_hooks.rule_matched(
+                rule.name,
+                plan.mail.account_id,
+                plan.mail.sender_email,
+                plan.mail.subject,
+                [action.type for action in done],
+            )
     return acted
 
 

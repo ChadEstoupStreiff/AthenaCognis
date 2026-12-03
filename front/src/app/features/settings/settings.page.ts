@@ -9,6 +9,7 @@ import { HomeSectionComponent } from './sections/home.section';
 import { LibrarySectionComponent } from './sections/library.section';
 import { MailSectionComponent } from './sections/mail.section';
 import { NavigationSectionComponent } from './sections/navigation.section';
+import { NotificationsSectionComponent } from './sections/notifications.section';
 import { ProjectsSectionComponent } from './sections/projects.section';
 import { ProvidersSectionComponent } from './sections/providers.section';
 import { ResearchSectionComponent } from './sections/research.section';
@@ -46,6 +47,11 @@ const SECTIONS: readonly SectionEntry[] = [
     id: 'providers',
     label: 'Providers',
     icon: 'pi pi-key',
+  },
+  {
+    id: 'notifications',
+    label: 'Notifications',
+    icon: 'pi pi-bell',
   },
   {
     id: 'home',
@@ -107,6 +113,7 @@ const SECTIONS: readonly SectionEntry[] = [
     LibrarySectionComponent,
     MailSectionComponent,
     NavigationSectionComponent,
+    NotificationsSectionComponent,
     ProjectsSectionComponent,
     ProvidersSectionComponent,
     ResearchSectionComponent,

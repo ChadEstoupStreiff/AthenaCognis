@@ -978,6 +978,53 @@ def test_reply_quotes_original_unless_exchange_does(
     assert sender.sent == [expected]
 
 
+def test_forward_joins_the_original_conversation(
+    client: TestClient, sender: FakeSender
+) -> None:
+    """
+    Send a forward with the original's threading headers (same conversation)
+
+    Args:
+        client (TestClient): client
+        sender (FakeSender): fake transport
+    Returns:
+        None
+    """
+    seed([replace(parsed(1, "ann@x.org"), thread_refs="<0@x>")])
+    with store.session_scope() as session:
+        original_id = session.scalars(select(MailMessage.id)).one()
+    payload = {"account_id": ACCOUNT_ID, "to": ["bob@x.org"], "body": "FYI"}
+    payload |= {"quote": "> q", "forward_of_id": original_id}
+    response = client.post("/mail/send", json=payload)
+    assert response.status_code == 200, response.text
+    assert outbox.send_next() is True
+    assert sender.mails[0].in_reply_to == "<1@x>"
+    assert sender.mails[0].thread_refs == "<0@x>"
+    assert sender.sent == ["FYI\n\n> q"]
+    with store.session_scope() as session:
+        assert store.get_message(session, original_id).is_read is False
+
+
+def test_forward_of_deleted_message_is_sent_unthreaded(
+    client: TestClient, sender: FakeSender
+) -> None:
+    """
+    Still send a forward whose original was deleted meanwhile, without headers
+
+    Args:
+        client (TestClient): client
+        sender (FakeSender): fake transport
+    Returns:
+        None
+    """
+    payload = {"account_id": ACCOUNT_ID, "to": ["bob@x.org"], "body": "FYI"}
+    payload |= {"forward_of_id": "gone"}
+    response = client.post("/mail/send", json=payload)
+    assert response.status_code == 200, response.text
+    assert outbox.send_next() is True
+    assert sender.mails[0].in_reply_to is None
+
+
 def test_send_passes_bcc_to_the_transport(
     client: TestClient, sender: FakeSender
 ) -> None:
@@ -1133,6 +1180,19 @@ def test_draft_keeps_incomplete_fields_and_updates_in_place(client: TestClient) 
         ["bob@x.org"],
         "Plan v2",
     )
+
+
+def test_forward_draft_keeps_the_forwarded_message(client: TestClient) -> None:
+    """
+    Keep the forwarded message id in a forward draft (threading once sent)
+
+    Args:
+        client (TestClient): client
+    Returns:
+        None
+    """
+    draft = save_draft(client, kind="forward", forward_of_id="m1")
+    assert (draft["kind"], draft["forward_of_id"]) == ("forward", "m1")
 
 
 def test_drafts_list_last_edited_first_and_delete(client: TestClient) -> None:

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from controllers.mail import drafts, service, store, uploads
 from controllers.mail.imap_client import MailServerError
+from controllers.notifications import hooks as notification_hooks
 from db import MailOutgoing
 
 QUEUED = "queued"
@@ -106,6 +107,7 @@ def enqueue(
             attachments=uploads.encode_ids(request.attachment_ids),
             quote=request.quote,
             reply_to_id=request.reply_to_id,
+            forward_of_id=request.forward_of_id,
             created=now(),
             state=QUEUED,
             attempts=0,
@@ -217,6 +219,7 @@ def claim_next() -> tuple[str, service.SendRequest] | None:
             subject=outgoing.subject,
             body=outgoing.body,
             reply_to_id=outgoing.reply_to_id,
+            forward_of_id=outgoing.forward_of_id,
             quote=outgoing.quote,
             body_html=outgoing.body_html,
             attachment_ids=uploads.decode_ids(outgoing.attachments),
@@ -252,6 +255,19 @@ def mark_sent(outgoing_id: str) -> None:
             session.delete(outgoing)
 
 
+def _fail(outgoing_id: str, request: service.SendRequest, error: str) -> None:
+    """
+    Mark a message failed and report it to the notifications
+
+    Args:
+        outgoing_id (str): Outbox message id
+        request (service.SendRequest): message
+        error (str): error text
+    """
+    mark_failed(outgoing_id, error)
+    notification_hooks.send_failed(request.account_id, request.to, request.subject, error)
+
+
 def send_next() -> bool:
     """
     Send the oldest queued message, then sync its account so it shows in Sent
@@ -267,11 +283,11 @@ def send_next() -> bool:
         service.send(request)
     except (MailServerError, store.NotFoundError) as error:
         logger.warning("Outbox message %s failed: %s", outgoing_id, error)
-        mark_failed(outgoing_id, str(error))
+        _fail(outgoing_id, request, str(error))
         return True
     except Exception as error:
         logger.exception("Outbox message %s failed unexpectedly", outgoing_id)
-        mark_failed(outgoing_id, f"Unexpected error: {error}")
+        _fail(outgoing_id, request, f"Unexpected error: {error}")
         return True
     mark_sent(outgoing_id)
     uploads.delete_unreferenced(request.attachment_ids)

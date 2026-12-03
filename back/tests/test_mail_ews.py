@@ -425,3 +425,5 @@ def test_new_message_is_sent_with_exchange_mailboxes(
     recipients = sent[0]["to_recipients"]
     assert isinstance(recipients, list)
     assert recipients[0].email_address == "a@corp.org"
+    assert sent[0]["in_reply_to"] is None
+    assert sent[0]["references"] is None

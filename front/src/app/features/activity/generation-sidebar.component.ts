@@ -7,6 +7,7 @@ import {
   linkedSignal,
   model,
   resource,
+  signal,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -18,8 +19,11 @@ import {
   type GenerationSpan,
   type SettingValue,
 } from '@domain/contracts';
+import { parseLocalDate } from '@domain/time';
+import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { DatePickerModule, type DatePickerMonthChangeEvent } from 'primeng/datepicker';
+import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
@@ -27,6 +31,7 @@ import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { ActivityGenerationApi } from '../../core/activity/activity-generation.api';
+import { periodOf } from '../../core/activity/activity-period';
 import {
   HOLIDAYS_COUNTRY_SETTING,
   HOLIDAYS_SUBDIVISION_SETTING,
@@ -49,6 +54,7 @@ import {
   WEEK_START_SETTING,
   contextOptions,
   offersFillWithDaily,
+  periodOptions,
   spanSetting,
   storedBasis,
   type GenerationBasis,
@@ -58,6 +64,8 @@ import { DataSync } from '../../core/state/data-sync.service';
 import { SettingsSection } from '../settings/sections/settings-section';
 import { SettingsWriter } from '../settings/settings-writer';
 import { OffDaysSettingsComponent } from './off-days-settings.component';
+import { RecentGenerationsComponent } from './recent-generations.component';
+import type { RecentGeneration } from './recent-generations';
 
 const SPAN_LABELS: Readonly<Record<GenerationSpan, string>> = {
   daily: 'Daily',
@@ -93,6 +101,8 @@ const LEGEND: readonly { state: DayState; label: string }[] = [
   { state: 'failed', label: 'Failed' },
   { state: 'skipped', label: 'Skipped' },
 ];
+/** Settings popup size: two setting columns on wide screens. */
+const SETTINGS_DIALOG_STYLE = { width: 'min(960px, 96vw)' };
 /** PrimeNG first day of week: 0 = Sunday. */
 const DAYS_PER_WEEK = 7;
 
@@ -102,11 +112,14 @@ const DAYS_PER_WEEK = 7;
   imports: [
     FormsModule,
     NgTemplateOutlet,
+    ButtonModule,
     CheckboxModule,
     DatePickerModule,
+    DialogModule,
     InputTextModule,
     MultiSelectModule,
     OffDaysSettingsComponent,
+    RecentGenerationsComponent,
     SelectModule,
     SelectButtonModule,
     TextareaModule,
@@ -117,13 +130,20 @@ const DAYS_PER_WEEK = 7;
   styleUrl: '../settings/sections/section.scss',
   styles: `
     :host {
-      display: block;
+      display: grid;
+      gap: 12px;
+      align-content: start;
     }
     .group {
       grid-template-columns: minmax(0, 1fr);
       margin-bottom: 0;
     }
-    h2,
+    p-dialog .group {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+      border: 0;
+      padding: 0;
+      background: transparent;
+    }
     h3 {
       display: flex;
       align-items: center;
@@ -140,6 +160,9 @@ const DAYS_PER_WEEK = 7;
       display: flex;
       justify-content: center;
     }
+    .group > p-selectbutton {
+      justify-self: center;
+    }
     .cell {
       position: relative;
       display: inline-flex;
@@ -147,6 +170,12 @@ const DAYS_PER_WEEK = 7;
       justify-content: center;
       width: 100%;
       height: 100%;
+    }
+    .cell.in-period {
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--p-primary-color) 22%, transparent);
+      color: var(--p-primary-color);
+      font-weight: 600;
     }
     .cell.off {
       color: var(--p-text-muted-color);
@@ -232,14 +261,44 @@ export class GenerationSidebarComponent extends SettingsSection {
   protected readonly dayStartKey = DAY_START_SETTING;
   protected readonly weekStartKey = WEEK_START_SETTING;
   protected readonly today = new Date();
+  /** Whether the settings popup is open. */
+  protected readonly settingsOpen = signal(false);
+  protected readonly settingsDialogStyle = SETTINGS_DIALOG_STYLE;
+  /** Period of the picked day. */
+  private readonly period = computed(() =>
+    periodOf(this.span(), this.picked(), periodOptions(this.settings.values())),
+  );
+  /** Job key of the picked period, `<span>/<first day>`. */
+  protected readonly periodKey = computed(() => `${this.span()}/${this.period().key}`);
+  /** Days of the picked week (empty for other spans), `YYYY-MM-DD`. */
+  private readonly weekDays = computed<ReadonlySet<string>>(() => {
+    if (this.span() !== 'weekly') {
+      return new Set();
+    }
+    const first = parseLocalDate(this.period().key) ?? this.picked();
+    return new Set(
+      Array.from({ length: DAYS_PER_WEEK }, (_, offset) =>
+        cellKey({
+          year: first.getFullYear(),
+          month: first.getMonth(),
+          day: first.getDate() + offset,
+        }),
+      ),
+    );
+  });
   protected readonly spanLabel = computed(() => SPAN_LABELS[this.span()]);
   protected readonly scheduleHint = computed(() => SCHEDULE_HINTS[this.span()]);
   /** Context choices as a mutable array (PrimeNG options). */
   protected readonly contextChoices = computed(() => [...contextOptions(this.span())]);
   protected readonly hasContextChoice = computed(() => this.contextChoices().length > 0);
   protected readonly sourceOptions = computed(() => [...this.sources()]);
-  /** Month shown by the calendar: the picked one until the user browses. */
-  protected readonly viewMonth = linkedSignal(() => monthOf(this.picked()));
+  /** Calendar settings PrimeNG reads once; the calendar is recreated when they change. */
+  protected readonly calendarLayout = computed(() => `${this.span()}/${this.firstDayOfWeek()}`);
+  /** Month shown by the calendar: the picked one until the user browses or it is recreated. */
+  protected readonly viewMonth = linkedSignal({
+    source: () => ({ picked: this.picked(), layout: this.calendarLayout() }),
+    computation: ({ picked }) => monthOf(picked),
+  });
   /** Status of the shown days; refetched after generations and settings changes. */
   private readonly statuses = resource({
     params: () => ({
@@ -394,6 +453,30 @@ export class GenerationSidebarComponent extends SettingsSection {
    */
   protected titleOf(cell: CalendarCell): string {
     return statusTitle(this.statusByDay().get(cellKey(cell)));
+  }
+
+  /**
+   * Whether a calendar day belongs to the picked week.
+   *
+   * @param cell - Calendar cell.
+   * @returns True for the 7 days of the picked week in the weekly timeline.
+   */
+  protected isInPeriod(cell: CalendarCell): boolean {
+    return this.weekDays().has(cellKey(cell));
+  }
+
+  /**
+   * Show a generation picked in the recent list.
+   *
+   * @param item - Generation.
+   */
+  protected openGeneration(item: RecentGeneration): void {
+    const day = parseLocalDate(item.day);
+    if (day === null) {
+      return;
+    }
+    this.span.set(item.span);
+    this.picked.set(day);
   }
 
   /**

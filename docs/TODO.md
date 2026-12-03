@@ -8,8 +8,6 @@ Ideas:
 - Un vrai index vectoriel. La recherche recharge aujourd'hui tous les vecteurs stockés en JSON à chaque requête, ce qui ne tiendra pas au-delà de quelques milliers de fichiers.
 - Sauvegarde et export en un clic. Héberger soi-même ses données, c'est aussi être responsable de leur sauvegarde. Export import de parametres d'application, BD, fichiers etc en 1 zip.
 
-- Notification system: with push, app notif, discord, webhook etc. Can configure which things to send message, activity, mail, task etc.
-
 Bugs:
 
 

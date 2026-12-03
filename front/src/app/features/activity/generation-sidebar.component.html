@@ -1,8 +1,6 @@
-<section class="group" aria-label="Activity generation">
-  <div class="heading">
-    <h2><i class="pi pi-bolt" aria-hidden="true"></i> Activity generation</h2>
-  </div>
+<p-button label="Settings" icon="pi pi-cog" [fluid]="true" (onClick)="settingsOpen.set(true)" />
 
+<section class="group" aria-label="Activity generation">
   <p-selectbutton
     [options]="spanOptions"
     optionValue="value"
@@ -14,27 +12,35 @@
   />
 
   <div class="calendar">
-    <p-datepicker
-      [inline]="true"
-      [view]="span() === 'monthly' ? 'month' : 'date'"
-      [showWeek]="span() === 'weekly'"
-      [firstDayOfWeek]="firstDayOfWeek()"
-      [maxDate]="today"
-      [ngModel]="picked()"
-      (ngModelChange)="pick($event)"
-      (onMonthChange)="browse($event)"
-      (onYearChange)="browse($event)"
-      ariaLabel="Period"
-    >
-      <ng-template #date let-cell>
-        <ng-container *ngTemplateOutlet="dayCell; context: { $implicit: cell }" />
-      </ng-template>
-      <ng-template #disabledDate let-cell>
-        <ng-container *ngTemplateOutlet="dayCell; context: { $implicit: cell }" />
-      </ng-template>
-    </p-datepicker>
+    <!-- PrimeNG builds week numbers, month view and week start once: recreate on change. -->
+    @for (layout of [calendarLayout()]; track layout) {
+      <p-datepicker
+        [inline]="true"
+        [view]="span() === 'monthly' ? 'month' : 'date'"
+        [showWeek]="span() === 'weekly'"
+        [firstDayOfWeek]="firstDayOfWeek()"
+        [maxDate]="today"
+        [ngModel]="picked()"
+        (ngModelChange)="pick($event)"
+        (onMonthChange)="browse($event)"
+        (onYearChange)="browse($event)"
+        ariaLabel="Period"
+      >
+        <ng-template #date let-cell>
+          <ng-container *ngTemplateOutlet="dayCell; context: { $implicit: cell }" />
+        </ng-template>
+        <ng-template #disabledDate let-cell>
+          <ng-container *ngTemplateOutlet="dayCell; context: { $implicit: cell }" />
+        </ng-template>
+      </p-datepicker>
+    }
     <ng-template #dayCell let-cell>
-      <span class="cell" [class.off]="isOff(cell)" [title]="titleOf(cell)">
+      <span
+        class="cell"
+        [class.off]="isOff(cell)"
+        [class.in-period]="isInPeriod(cell)"
+        [title]="titleOf(cell)"
+      >
         {{ cell.day }}
         @if (dotOf(cell)) {
           <span [class]="'dot ' + dotOf(cell)" aria-hidden="true"></span>
@@ -49,158 +55,185 @@
       }
     </div>
   }
+</section>
 
-  <h3><i class="pi pi-clock" aria-hidden="true"></i> Schedule · {{ spanLabel() }}</h3>
+<ac-recent-generations [activeKey]="periodKey()" (opened)="openGeneration($event)" />
 
-  <div class="row">
-    <div class="label">
-      <strong>{{ flag(key('enabled')) ? 'Enabled' : 'Disabled' }}</strong>
-      <small class="ac-muted">{{ scheduleHint() }}</small>
-    </div>
-    <p-toggleswitch
-      [ngModel]="flag(key('enabled'))"
-      (ngModelChange)="saveSchedule(key('enabled'), $event, true)"
-      [ariaLabel]="'Enable ' + spanLabel() + ' schedule'"
+<p-dialog
+  header="Activity generation settings"
+  [modal]="true"
+  [style]="settingsDialogStyle"
+  [draggable]="false"
+  [visible]="settingsOpen()"
+  (visibleChange)="settingsOpen.set($event)"
+>
+  <section class="group" aria-label="Activity generation settings">
+    <p-selectbutton
+      [options]="spanOptions"
+      optionValue="value"
+      [allowEmpty]="false"
+      [ngModel]="span()"
+      (ngModelChange)="span.set($event)"
+      size="small"
+      ariaLabel="Settings timeline"
     />
-  </div>
 
-  @if (span() === 'daily') {
+    <h3><i class="pi pi-clock" aria-hidden="true"></i> Schedule · {{ spanLabel() }}</h3>
+
     <div class="row">
       <div class="label">
-        <strong>Day starts at</strong>
-        <small class="ac-muted">Also bounds the days you generate by hand.</small>
+        <strong>{{ flag(key('enabled')) ? 'Enabled' : 'Disabled' }}</strong>
+        <small class="ac-muted">{{ scheduleHint() }}</small>
       </div>
-      <input
-        pInputText
-        type="time"
-        [ngModel]="dayStart()"
-        (ngModelChange)="saveSchedule(dayStartKey, $event || '00:00')"
-        aria-label="Day starts at"
+      <p-toggleswitch
+        [ngModel]="flag(key('enabled'))"
+        (ngModelChange)="saveSchedule(key('enabled'), $event, true)"
+        [ariaLabel]="'Enable ' + spanLabel() + ' schedule'"
       />
     </div>
-    <div class="row stacked">
-      <div class="label">
-        <strong>Generate on</strong>
-        <small class="ac-muted">
-          Each picked day is generated at its end (next day start). None picked: every day.
-        </small>
-      </div>
-      <p-multiselect
-        [options]="dailyWeekdayOptions"
-        optionLabel="label"
-        optionValue="value"
-        [ngModel]="dailyWeekdays()"
-        (ngModelChange)="saveSchedule(key('weekdays'), $event ?? [])"
-        display="chip"
-        placeholder="Every day"
-        [showToggleAll]="true"
-        appendTo="body"
-        ariaLabel="Generate on"
-      />
-    </div>
-    <ac-off-days-settings />
-  } @else if (span() === 'weekly') {
-    <div class="row">
-      <div class="label"><strong>Week starts on</strong></div>
-      <p-select
-        [options]="weekdays"
-        optionLabel="label"
-        optionValue="value"
-        [ngModel]="weekStart()"
-        (ngModelChange)="saveSchedule(weekStartKey, $event, true)"
-        appendTo="body"
-        ariaLabel="Week starts on"
-      />
-    </div>
-  } @else {
-    <small class="ac-muted">Months start on the 1st, at the day start.</small>
-  }
 
-  @if (hasContextChoice()) {
-    <div class="row stacked">
-      <div class="label"><strong>Context</strong></div>
-      <p-selectbutton
-        [options]="contextChoices()"
-        optionValue="value"
-        [allowEmpty]="false"
-        [ngModel]="basis()"
-        (ngModelChange)="saveSchedule(key('basis'), $event, true)"
-        size="small"
-        ariaLabel="Context"
-      />
-    </div>
-    @if (showsFillWithDaily()) {
+    @if (span() === 'daily') {
       <div class="row">
         <div class="label">
-          <strong>{{ fillWithDailyLabel }}</strong>
+          <strong>Day starts at</strong>
+          <small class="ac-muted">Also bounds the days you generate by hand.</small>
         </div>
-        <p-toggleswitch
-          [ngModel]="flag(key('fill_daily'))"
-          (ngModelChange)="saveSchedule(key('fill_daily'), $event, true)"
-          [ariaLabel]="fillWithDailyLabel"
+        <input
+          pInputText
+          type="time"
+          [ngModel]="dayStart()"
+          (ngModelChange)="saveSchedule(dayStartKey, $event || '00:00')"
+          aria-label="Day starts at"
+        />
+      </div>
+      <div class="row stacked">
+        <div class="label">
+          <strong>Generate on</strong>
+          <small class="ac-muted">
+            Each picked day is generated at its end (next day start). None picked: every day.
+          </small>
+        </div>
+        <p-multiselect
+          [options]="dailyWeekdayOptions"
+          optionLabel="label"
+          optionValue="value"
+          [ngModel]="dailyWeekdays()"
+          (ngModelChange)="saveSchedule(key('weekdays'), $event ?? [])"
+          display="chip"
+          placeholder="Every day"
+          [showToggleAll]="true"
+          appendTo="body"
+          ariaLabel="Generate on"
+        />
+      </div>
+      <ac-off-days-settings />
+    } @else if (span() === 'weekly') {
+      <div class="row">
+        <div class="label"><strong>Week starts on</strong></div>
+        <p-select
+          [options]="weekdays"
+          optionLabel="label"
+          optionValue="value"
+          [ngModel]="weekStart()"
+          (ngModelChange)="saveSchedule(weekStartKey, $event, true)"
+          appendTo="body"
+          ariaLabel="Week starts on"
+        />
+      </div>
+    } @else {
+      <small class="ac-muted">Months start on the 1st, at the day start.</small>
+    }
+
+    @if (hasContextChoice()) {
+      <div class="row stacked">
+        <div class="label"><strong>Context</strong></div>
+        <p-selectbutton
+          [options]="contextChoices()"
+          optionValue="value"
+          [allowEmpty]="false"
+          [ngModel]="basis()"
+          (ngModelChange)="saveSchedule(key('basis'), $event, true)"
+          size="small"
+          ariaLabel="Context"
+        />
+      </div>
+      @if (showsFillWithDaily()) {
+        <div class="row">
+          <div class="label">
+            <strong>{{ fillWithDailyLabel }}</strong>
+          </div>
+          <p-toggleswitch
+            [ngModel]="flag(key('fill_daily'))"
+            (ngModelChange)="saveSchedule(key('fill_daily'), $event, true)"
+            [ariaLabel]="fillWithDailyLabel"
+          />
+        </div>
+      }
+    }
+
+    @if (usesSources()) {
+      <div class="row stacked">
+        <div class="label">
+          <strong>Data sources</strong>
+          <small class="ac-muted">None picked: every enabled data source.</small>
+        </div>
+        <p-multiselect
+          [options]="sourceOptions()"
+          optionLabel="label"
+          optionValue="key"
+          [ngModel]="pickedSources()"
+          (ngModelChange)="saveSchedule(key('sources'), $event ?? [])"
+          display="chip"
+          placeholder="All enabled sources"
+          appendTo="body"
+          ariaLabel="Data sources"
         />
       </div>
     }
-  }
 
-  @if (usesSources()) {
+    @if (span() === 'daily') {
+      <div class="row stacked">
+        <div class="label"><strong>Generate</strong></div>
+        <div class="outputs">
+          @for (option of outputOptions; track option.value) {
+            <label class="output">
+              <p-checkbox
+                [binary]="true"
+                [ngModel]="dailyOutputs().includes(option.value)"
+                (ngModelChange)="toggleOutput(option.value, $event)"
+                [ariaLabel]="option.label"
+              />
+              <i class="pi pi-bolt" aria-hidden="true"></i>
+              {{ option.label }}
+            </label>
+          }
+        </div>
+      </div>
+    }
+
     <div class="row stacked">
       <div class="label">
-        <strong>Data sources</strong>
-        <small class="ac-muted">None picked: every enabled data source.</small>
+        <strong>Custom instruction</strong>
+        <small class="ac-muted"
+          >Added to every {{ spanLabel().toLowerCase() }} summary prompt.</small
+        >
       </div>
-      <p-multiselect
-        [options]="sourceOptions()"
-        optionLabel="label"
-        optionValue="key"
-        [ngModel]="pickedSources()"
-        (ngModelChange)="saveSchedule(key('sources'), $event ?? [])"
-        display="chip"
-        placeholder="All enabled sources"
-        appendTo="body"
-        ariaLabel="Data sources"
-      />
+      <textarea
+        pTextarea
+        rows="3"
+        [autoResize]="true"
+        [maxlength]="maxInstructionLength"
+        [ngModel]="instruction()"
+        (ngModelChange)="saveSchedule(key('instruction'), $event)"
+        placeholder="Optional, e.g. write in French, focus on the client project"
+        [attr.aria-label]="spanLabel() + ' custom instruction'"
+      ></textarea>
     </div>
-  }
 
-  @if (span() === 'daily') {
-    <div class="row stacked">
-      <div class="label"><strong>Generate</strong></div>
-      <div class="outputs">
-        @for (option of outputOptions; track option.value) {
-          <label class="output">
-            <p-checkbox
-              [binary]="true"
-              [ngModel]="dailyOutputs().includes(option.value)"
-              (ngModelChange)="toggleOutput(option.value, $event)"
-              [ariaLabel]="option.label"
-            />
-            <i class="pi pi-bolt" aria-hidden="true"></i>
-            {{ option.label }}
-          </label>
-        }
-      </div>
-    </div>
-  }
-
-  <div class="row stacked">
-    <div class="label">
-      <strong>Custom instruction</strong>
-      <small class="ac-muted">Added to every {{ spanLabel().toLowerCase() }} summary prompt.</small>
-    </div>
-    <textarea
-      pTextarea
-      rows="3"
-      [autoResize]="true"
-      [maxlength]="maxInstructionLength"
-      [ngModel]="instruction()"
-      (ngModelChange)="saveSchedule(key('instruction'), $event)"
-      placeholder="Optional, e.g. write in French, focus on the client project"
-      [attr.aria-label]="spanLabel() + ' custom instruction'"
-    ></textarea>
-  </div>
-
-  @if (lastRun()) {
-    <small class="ac-muted">Last scheduled {{ spanLabel().toLowerCase() }}: {{ lastRun() }}</small>
-  }
-</section>
+    @if (lastRun()) {
+      <small class="ac-muted"
+        >Last scheduled {{ spanLabel().toLowerCase() }}: {{ lastRun() }}</small
+      >
+    }
+  </section>
+</p-dialog>

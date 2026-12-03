@@ -762,6 +762,8 @@ class MailOutgoing(Base):
     quote: Mapped[str] = mapped_column(LONG_TEXT, nullable=False, default="")
     # Replied message (no foreign key: the original may be deleted meanwhile).
     reply_to_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Forwarded message (no foreign key), threads the forward with it.
+    forward_of_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     # "queued", "sending" or "failed".
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="queued")
@@ -800,6 +802,8 @@ class MailDraft(Base):
     quote: Mapped[str] = mapped_column(LONG_TEXT, nullable=False, default="")
     # Replied message (no foreign key: the original may be deleted meanwhile).
     reply_to_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Forwarded message (no foreign key), threads the forward with it.
+    forward_of_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     # Trash: set when deleted, removed for good after the retention period.
     trashed_at: Mapped[datetime | None] = mapped_column(
@@ -866,3 +870,36 @@ class AiUsage(Base):
     output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
     # True when the provider did not report a count and the local tokenizer estimated it.
     estimated: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class NotificationLog(Base):
+    """One notification delivery attempt (route × endpoint), kept for the settings log."""
+
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Naive UTC moment the delivery ended.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    event: Mapped[str] = mapped_column(String(128), nullable=False)
+    route: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    endpoint: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    title: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    # True when the endpoint accepted the message.
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    error: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
+
+
+class AppNotification(Base):
+    """One message delivered to the in-app bell."""
+
+    __tablename__ = "app_notification"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # Naive UTC moment it was delivered.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    event: Mapped[str] = mapped_column(String(128), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    body: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
+    # low, normal or high.
+    priority: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

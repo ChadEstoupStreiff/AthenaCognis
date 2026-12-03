@@ -15,3 +15,4 @@ export * from './tree';
 export * from './work';
 export * from './update';
 export * from './timeline';
+export * from './notifications';

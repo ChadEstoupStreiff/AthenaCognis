@@ -22,7 +22,7 @@ from exchangelib.folders import Folder
 
 from controllers.mail.imap_client import FetchedMail, MailServerError
 from controllers.mail.inline_images import extract_inline_images
-from controllers.mail.smtp_client import OutgoingMail
+from controllers.mail.smtp_client import OutgoingMail, thread_references
 from controllers.mail.transport import (
     INBOX,
     AccountLink,
@@ -491,7 +491,8 @@ class EwsTransport:
 
     def send(self, mail: OutgoingMail, reply_to: MessageRef | None) -> None:
         """
-        Send, as an Exchange reply when answering a stored message (keeps the thread)
+        Send, as an Exchange reply when answering a stored message (keeps the thread),
+        else with threading headers when set (forwards)
 
         Args:
             mail (OutgoingMail): message
@@ -518,4 +519,6 @@ class EwsTransport:
                 cc_recipients=[Mailbox(email_address=address) for address in mail.cc],
                 bcc_recipients=[Mailbox(email_address=address) for address in mail.bcc],
                 attachments=attachments,
+                in_reply_to=mail.in_reply_to,
+                references=thread_references(mail),
             ).send_and_save()

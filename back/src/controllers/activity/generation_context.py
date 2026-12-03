@@ -11,8 +11,8 @@ from controllers.activity.generation import (
     Span,
     SummarySection,
     note_body,
-    note_path,
     period_days,
+    stored_note_path,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ def read_note(root: Path, span: Span, day: date) -> str | None:
     Returns:
         str | None: body without title, None when missing, unreadable or empty
     """
-    path = note_path(root, span, day.strftime(DAY_FORMAT))
+    path = stored_note_path(root, span, day.strftime(DAY_FORMAT))
     if not path.is_file():
         return None
     try:
