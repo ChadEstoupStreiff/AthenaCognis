@@ -13,6 +13,8 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
@@ -149,6 +151,12 @@ export class AssistantPage {
   protected readonly managingPresets = signal(false);
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
   protected readonly withDescription = signal(false);
+  /** Phone and portrait tablet: the conversation list folds into the page bubble. */
+  protected readonly conversations = pageSidebar(
+    'Conversations',
+    'pi pi-history',
+    inject(ViewportService).stacked,
+  );
 
   protected readonly sessions = resource({
     params: () => this.sync.version('chat')(),
@@ -499,6 +507,7 @@ export class AssistantPage {
 
   /** Start a fresh conversation. */
   protected newConversation(): void {
+    this.conversations.close();
     this.files.set([]);
     this.calendars.set([]);
     this.draft.set('');
@@ -511,6 +520,7 @@ export class AssistantPage {
    * @param id - Session id.
    */
   protected open(id: string): void {
+    this.conversations.close();
     this.files.set([]);
     this.calendars.set([]);
     void this.router.navigate(['/assistant'], { queryParams: { session: id, attach: null } });

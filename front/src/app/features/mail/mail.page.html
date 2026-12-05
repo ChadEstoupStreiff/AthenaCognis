@@ -1,5 +1,10 @@
 @if (hasAccounts()) {
-  <div class="mail" [style.--mail-side-width.px]="sideWidth()">
+  <div
+    class="mail"
+    [class.side-open]="folderPanel.open()"
+    [class.reading]="selectedId() !== null"
+    [style.--mail-side-width.px]="sideWidth()"
+  >
     <aside class="side">
       <div class="side-panel ac-panel">
         <p-button

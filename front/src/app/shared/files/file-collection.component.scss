@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(var(--ac-card-min, 250px), 1fr));
@@ -173,5 +175,31 @@
 
   .list-summary {
     display: none;
+  }
+}
+
+/* Tablet: summary under the name instead of a squeezed third column. */
+@include r.tablet {
+  .list-row {
+    grid-template-columns: 180px minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
+  }
+
+  .list-thumb,
+  .list-check {
+    grid-row: 1 / span 2;
+  }
+
+  .list-summary {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+  }
+}
+
+/* No hover on touch: selection boxes stay visible. */
+@include r.touch {
+  .card-check {
+    opacity: 1;
   }
 }

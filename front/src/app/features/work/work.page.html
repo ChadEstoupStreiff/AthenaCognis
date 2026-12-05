@@ -1,6 +1,6 @@
-<header class="toolbar">
+<header class="toolbar" [class.filters-open]="filterPanel.open()">
   <div class="titles">
-    <h1>Boards</h1>
+    <h1 class="ac-section-title">Boards</h1>
     <div class="board-select">
       <p-select
         [options]="boardOptions()"
@@ -223,7 +223,7 @@
                 (cdkDropListDropped)="dropTask($event)"
               >
                 @for (task of visibleTasks(column); track task.id) {
-                  <div cdkDrag [cdkDragData]="task">
+                  <div cdkDrag [cdkDragData]="task" [cdkDragStartDelay]="cardDragDelay">
                     <ng-container *ngTemplateOutlet="card; context: { $implicit: task }" />
                   </div>
                 }

@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 /* Layer order: PrimeNG component styles first, app styles override them. */
 @layer theme, base, primeng, app;
 
@@ -510,6 +512,152 @@
 
     li.active .remove {
       visibility: visible;
+    }
+  }
+}
+
+/* ---------- Phones and tablets. Desktop never matches these queries. ---------- */
+@layer app {
+  /* Floating cards (see the floating-card mixin) rise from the bubbles. */
+  @keyframes ac-card-rise {
+    from {
+      transform: translateY(16px) scale(0.97);
+      opacity: 0;
+    }
+  }
+
+  /* Height of the routed page area: viewport minus the content padding (bottom keeps the bubble clear). */
+  @include r.handheld {
+    :root {
+      --ac-page-height: calc(100dvh - max(12px, env(safe-area-inset-top)) - #{r.$bubble-clearance});
+    }
+  }
+
+  @include r.touch {
+    a,
+    button,
+    [role='button'],
+    .p-button {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Tooltips need hover: on touch they only flash after a tap and cover the target. */
+    .p-tooltip {
+      display: none !important;
+    }
+
+    /* Icon-only buttons grow to a comfortable tap target. */
+    .p-button.p-button-icon-only {
+      min-width: 2.5rem;
+      min-height: 2.5rem;
+    }
+
+    .p-select-option,
+    .p-multiselect-option,
+    .p-autocomplete-option,
+    .p-menu-item-link,
+    .p-tieredmenu-item-link,
+    .p-contextmenu-item-link {
+      min-height: 44px;
+    }
+
+    .p-checkbox,
+    .p-radiobutton {
+      padding: 4px;
+      box-sizing: content-box;
+    }
+  }
+
+  @include r.handheld {
+    /* Popovers and overlays never overflow the screen. */
+    .p-popover,
+    .p-menu-overlay,
+    .p-tieredmenu-overlay {
+      max-width: calc(100vw - 16px);
+    }
+
+    .p-popover-content {
+      max-height: 70dvh;
+      overflow-y: auto;
+    }
+  }
+
+  @include r.phone {
+    /* Section names already show in the app bubble. */
+    .ac-section-title {
+      display: none !important;
+    }
+
+    /* iOS zooms into any field with text under 16px: keep fields at 16px. */
+    input:not([type='checkbox'], [type='radio'], [type='range']),
+    textarea,
+    select,
+    .p-inputtext,
+    .p-select-label,
+    .p-multiselect-label {
+      font-size: max(16px, 1em);
+    }
+
+    /* Dialogs: nearly full width, never taller than the visible screen (inline sizes, hence !important). */
+    .p-dialog {
+      min-width: 0 !important;
+      max-width: calc(100vw - 16px) !important;
+      max-height: calc(100dvh - 16px - env(safe-area-inset-top)) !important;
+      margin: 0;
+    }
+
+    .p-dialog:not(.p-dialog-maximized) {
+      width: calc(100vw - 16px) !important;
+    }
+
+    .p-dialog-header,
+    .p-dialog-content,
+    .p-dialog-footer {
+      padding-inline: 16px;
+    }
+
+    .p-dialog-footer {
+      flex-wrap: wrap;
+      padding-bottom: max(16px, env(safe-area-inset-bottom));
+    }
+
+    .p-confirmdialog {
+      width: calc(100vw - 32px) !important;
+    }
+
+    /* Side drawers fill the phone. */
+    .p-drawer-left .p-drawer,
+    .p-drawer-right .p-drawer {
+      max-width: 100vw;
+    }
+
+    .p-drawer-left .p-drawer:not(.ac-keep-width),
+    .p-drawer-right .p-drawer:not(.ac-keep-width) {
+      width: 100vw !important;
+    }
+
+    .p-drawer-header {
+      padding-top: max(16px, env(safe-area-inset-top));
+    }
+
+    .p-toast {
+      width: calc(100vw - 24px) !important;
+      max-width: 420px;
+    }
+
+    .p-toast-top-right,
+    .p-toast-bottom-right {
+      right: 12px !important;
+    }
+
+    /* Toasts float above the app bubble. */
+    .p-toast-bottom-right {
+      bottom: #{r.$bubble-clearance} !important;
+    }
+
+    .p-datepicker-panel {
+      max-width: calc(100vw - 16px);
     }
   }
 }

@@ -1,6 +1,6 @@
-<div class="settings">
+<div class="settings" [class.nav-open]="sectionsNav.open()">
   <aside class="nav">
-    <h1>Settings</h1>
+    <h1 class="ac-section-title">Settings</h1>
     <nav aria-label="Settings sections">
       @for (section of sections; track section.id) {
         <button type="button" (click)="jump(section.id)">
@@ -30,6 +30,7 @@
         </p-message>
       </div>
     }
+    <ac-auth-section />
     <ac-general-section />
     <ac-navigation-section />
     <ac-ai-section />

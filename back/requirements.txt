@@ -39,6 +39,9 @@ torchvision
 # MAIL (Exchange EWS)
 exchangelib
 
+# AUTH (passkeys)
+webauthn
+
 # AGENDA (ICS calendars, recurrence expansion)
 icalendar
 recurring-ical-events

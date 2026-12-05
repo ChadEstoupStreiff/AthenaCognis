@@ -9,6 +9,7 @@
 
 <section
   class="sources"
+  [class.open]="sourcePicker.open()"
   [attr.aria-label]="sourcesLoaded() ? 'Data sources' : 'Loading data sources'"
   [attr.aria-busy]="!sourcesLoaded()"
 >

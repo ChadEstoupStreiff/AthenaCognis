@@ -1,0 +1,85 @@
+@use 'responsive' as r;
+
+/* Phone and portrait tablet: one column; folders fold into the page bubble, the reader takes the page. */
+@include r.stacked {
+  .mail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .splitter,
+  .side,
+  .side-panel > p-button:first-child {
+    display: none;
+  }
+
+  .list,
+  .senders {
+    position: static;
+    max-height: none;
+  }
+
+  .senders {
+    grid-column: auto;
+  }
+
+  .mail.side-open .side {
+    @include r.floating-card;
+
+    display: flex;
+    padding: 8px;
+    background: var(--ac-app-background);
+  }
+}
+
+/* Reader actions float just above the bubbles, within thumb reach, as one swipeable row. */
+@include r.stacked {
+  .action-bar {
+    position: fixed;
+    top: auto;
+    right: calc(#{r.$bubble-offset} + env(safe-area-inset-right));
+    bottom: r.$above-dock;
+    left: calc(#{r.$bubble-offset} + env(safe-area-inset-left));
+    z-index: 999;
+    display: flex;
+    gap: 4px;
+    max-width: 720px;
+    margin-inline: auto;
+    padding: 6px 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    border-radius: 999px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  }
+
+  .bar-group {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  /* Back, then Reply / Reply all / Forward, then the other actions. */
+  .bar-left {
+    display: contents;
+
+    > :not(:first-child) {
+      order: 2;
+    }
+  }
+
+  .bar-right {
+    order: 1;
+    padding-inline: 4px;
+    border-inline: 1px solid var(--ac-panel-border);
+  }
+
+  .bar-center {
+    order: 3;
+    padding-left: 4px;
+    border-left: 1px solid var(--ac-panel-border);
+  }
+
+  /* Room for the floating action bar under the conversation. */
+  .reader {
+    padding-bottom: 64px;
+  }
+}

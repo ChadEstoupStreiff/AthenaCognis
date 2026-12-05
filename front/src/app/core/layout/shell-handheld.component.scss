@@ -1,0 +1,289 @@
+@use 'responsive' as r;
+
+/* ---------- Phone and tablet: full-width content under a floating bubble pinned bottom-left. ---------- */
+@include r.handheld {
+  .shell,
+  .shell.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .content {
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      #{r.$bubble-clearance} max(12px, env(safe-area-inset-left));
+    overscroll-behavior: contain;
+    scrollbar-gutter: auto;
+  }
+}
+
+@include r.tablet {
+  .content {
+    padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right));
+  }
+}
+
+/* Bottom dock: logo | actions pill (centered) | page sidebar and page action bubbles. */
+.dock {
+  position: fixed;
+  right: calc(#{r.$bubble-offset} + env(safe-area-inset-right));
+  bottom: calc(#{r.$bubble-offset} + env(safe-area-inset-bottom));
+  left: calc(#{r.$bubble-offset} + env(safe-area-inset-left));
+  z-index: 1001;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+
+  .logo-bubble {
+    justify-self: end;
+  }
+}
+
+/* Phone: no room to keep the actions pill dead center, center the group instead. */
+@include r.phone {
+  .dock {
+    display: flex;
+    justify-content: center;
+  }
+}
+
+/* Pill shared by the dock's bubbles. */
+.bubble {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: r.$bubble-height;
+  padding: 0 6px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ac-rail-background) 92%, transparent);
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 0.08),
+    0 10px 30px rgb(0 0 0 / 0.14);
+  backdrop-filter: blur(12px);
+}
+
+.page-bubble {
+  flex: none;
+  justify-content: center;
+  justify-self: start;
+  width: r.$bubble-height;
+  padding: 0;
+  color: var(--p-primary-color);
+  font: inherit;
+  font-size: 1.15rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  animation: ac-card-rise 0.2s ease;
+
+  &.open,
+  &.page-action {
+    background: var(--p-primary-color);
+    border-color: var(--p-primary-color);
+    color: var(--p-primary-contrast-color);
+  }
+}
+
+/* Home logo. */
+.logo-bubble {
+  flex: none;
+  justify-content: center;
+  width: r.$bubble-height;
+  padding: 0;
+
+  .logo {
+    display: block;
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+  }
+}
+
+/* Page sidebar and page action bubbles. */
+.dock-end {
+  display: flex;
+  gap: 8px;
+}
+
+/* Menu, search, notifications, new. */
+.app-bubble {
+  flex: none;
+}
+
+.bar-menu {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+  color: var(--p-primary-color);
+  font-size: 1.2rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  &.open {
+    background: var(--p-primary-color);
+    color: var(--p-primary-contrast-color);
+  }
+
+  .update-dot {
+    top: 6px;
+    right: 6px;
+  }
+}
+
+.bar-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ac-muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+
+  &:active {
+    background: var(--p-content-hover-background);
+  }
+}
+
+.bar-new {
+  width: 36px;
+  height: 36px;
+  margin-left: 2px;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+
+  &:active {
+    background: var(--p-primary-hover-color);
+  }
+}
+
+/* Menu sheet: rises above the bar, which stays usable (its button closes the sheet). */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--p-mask-background, rgb(0 0 0 / 0.4));
+  animation: sheet-fade 0.2s ease;
+}
+
+/* Menu: a floating card above the bubbles, which stay usable (their buttons close it). */
+.sheet {
+  @include r.floating-card;
+
+  padding: 16px 12px 8px;
+}
+
+@keyframes sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding-bottom: 8px;
+}
+
+.sheet-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 2px;
+  border-radius: 14px;
+  color: var(--p-text-color);
+  font-size: calc(12px * var(--ac-font-scale));
+  font-weight: 500;
+  text-align: center;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+
+  &.active {
+    color: var(--p-primary-color);
+
+    .sheet-icon {
+      background: color-mix(in srgb, var(--p-primary-color) 14%, transparent);
+      color: var(--p-primary-color);
+    }
+  }
+
+  &:active .sheet-icon {
+    background: var(--p-content-hover-background);
+  }
+}
+
+.sheet-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--ac-app-background);
+  color: var(--ac-muted);
+  font-size: 1.25rem;
+
+  .nav-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 18px;
+    padding: 0 4px;
+    font-size: calc(10px * var(--ac-font-scale));
+    line-height: 17px;
+  }
+
+  .update-dot {
+    top: 4px;
+    right: 4px;
+  }
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--ac-panel-border);
+  background: none;
+  color: var(--p-text-color);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+
+  i {
+    width: 20px;
+    color: var(--ac-muted);
+    font-size: 1.1rem;
+    text-align: center;
+  }
+}
+
+.sheet-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}

@@ -57,6 +57,16 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(LoggingMiddleware)
 
+import views.auth
+
+# Added last = outermost: no other code runs for a refused request.
+app.add_middleware(views.auth.AuthMiddleware)
+app.include_router(views.auth.router)
+
+import views.passkeys
+
+app.include_router(views.passkeys.router)
+
 import views.duplicates
 
 app.include_router(views.duplicates.router)

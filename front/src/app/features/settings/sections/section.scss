@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .group {
   container-type: inline-size;
   break-inside: avoid;
@@ -273,5 +275,17 @@ h3.subhead,
 
   textarea {
     width: 100%;
+  }
+}
+
+/* Phone: tighter cards. */
+@include r.phone {
+  .group {
+    padding: 14px;
+  }
+
+  /* Rows stack as columns here: a width basis would turn into a tall empty gap. */
+  .row > * {
+    flex-basis: auto;
   }
 }

@@ -50,6 +50,19 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
+    # Browser address for the backend (signed-in devices list, login throttling).
+    proxy_set_header X-Real-IP $remote_addr;
+
+    # Session check of non-API locations: FastAPI answers 204 when signed in (or no password
+    # is set), 401 otherwise. The browser cookie is forwarded with the original headers.
+    location = /_auth {
+        internal;
+        proxy_pass http://$backend/auth/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+
     location /api/ {
         proxy_pass http://$backend$api_uri;
         proxy_http_version 1.1;
@@ -61,6 +74,7 @@ server {
 
     # Paper metadata extraction (State of the Art library).
     location /grobid/ {
+        auth_request /_auth;
         proxy_pass http://$grobid$grobid_uri;
         proxy_http_version 1.1;
         proxy_read_timeout 300s;
@@ -84,6 +98,7 @@ server {
 
     # Read-only /shared mount: inline display with Range support (video seeking, PDF, text heads).
     location /raw/ {
+        auth_request /_auth;
         alias /shared/;
         add_header X-Content-Type-Options nosniff always;
         add_header Content-Security-Policy $raw_csp always;

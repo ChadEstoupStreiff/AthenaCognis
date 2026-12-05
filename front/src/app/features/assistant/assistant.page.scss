@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .assistant {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -366,4 +368,37 @@
 a.chip {
   color: inherit;
   text-decoration: none;
+}
+
+/* Phone and portrait tablet: the chat fills the page; past conversations fold into the page bubble. */
+@include r.stacked {
+  .assistant {
+    grid-template-columns: minmax(0, 1fr);
+    height: var(--ac-page-height);
+  }
+
+  .sessions {
+    display: none;
+  }
+
+  .assistant.sessions-open .sessions {
+    @include r.floating-card;
+
+    display: flex;
+  }
+
+  .messages {
+    max-height: none;
+  }
+
+  .message {
+    max-width: 94%;
+  }
+
+  .head ac-markdown-view {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
 }

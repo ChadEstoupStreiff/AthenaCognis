@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   template: `
     <header class="header">
       <div class="titles">
-        <h1>{{ title() }}</h1>
+        <h1 class="ac-section-title">{{ title() }}</h1>
         @if (subtitle(); as text) {
           <p class="ac-muted">{{ text }}</p>
         }

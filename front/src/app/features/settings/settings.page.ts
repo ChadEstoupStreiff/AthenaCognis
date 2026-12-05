@@ -1,8 +1,11 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { MessageModule } from 'primeng/message';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { UpdateCheck } from '../../core/update/update-check';
 import { AiSectionComponent } from './sections/ai.section';
+import { AuthSectionComponent } from './sections/auth.section';
 import { AssistantSectionComponent } from './sections/assistant.section';
 import { GeneralSectionComponent } from './sections/general.section';
 import { HomeSectionComponent } from './sections/home.section';
@@ -26,8 +29,16 @@ interface SectionEntry {
   readonly icon: string;
 }
 
-/** Sections in page order: app-wide first, then one per page (rail order), then data and privacy. */
+/**
+ * Sections in page order: authentication, app-wide, then one per page (rail order), then data
+ * and privacy.
+ */
 const SECTIONS: readonly SectionEntry[] = [
+  {
+    id: 'auth',
+    label: 'Authentication',
+    icon: 'pi pi-lock',
+  },
   {
     id: 'general',
     label: 'General',
@@ -107,6 +118,7 @@ const SECTIONS: readonly SectionEntry[] = [
   imports: [
     MessageModule,
     AiSectionComponent,
+    AuthSectionComponent,
     AssistantSectionComponent,
     GeneralSectionComponent,
     HomeSectionComponent,
@@ -130,6 +142,12 @@ const SECTIONS: readonly SectionEntry[] = [
 export class SettingsPage {
   protected readonly updateCheck = inject(UpdateCheck);
   protected readonly sections = SECTIONS;
+  /** Phone and portrait tablet: section shortcuts fold into the page bubble. */
+  protected readonly sectionsNav = pageSidebar(
+    'Sections',
+    'pi pi-list',
+    inject(ViewportService).stacked,
+  );
 
   /** Scroll to the section named by the URL fragment (`/settings#research`). */
   constructor() {
@@ -147,6 +165,7 @@ export class SettingsPage {
    * @param id - Section id.
    */
   protected jump(id: string): void {
+    this.sectionsNav.close();
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 }

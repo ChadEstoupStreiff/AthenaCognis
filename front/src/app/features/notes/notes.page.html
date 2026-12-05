@@ -1,5 +1,11 @@
-<div class="notes" [class.collapsed]="sidebarCollapsed()">
-  @if (sidebarCollapsed()) {
+<div
+  class="notes"
+  [class.collapsed]="sidebarCollapsed()"
+  [class.has-note]="notePath() !== null"
+  [class.list-open]="postIts.open()"
+  [class.search-open]="searchPanel.open()"
+>
+  @if (sidebarCollapsed() && !viewport.handheld()) {
     <aside class="rail ac-panel">
       <p-button
         icon="pi pi-angle-double-right"
@@ -167,7 +173,7 @@
         />
         <p-menu #exportMenu [model]="exportItems" [popup]="true" appendTo="body" />
         <p-selectbutton
-          [options]="layouts"
+          [options]="layoutOptions()"
           optionValue="value"
           [allowEmpty]="false"
           [ngModel]="layout()"

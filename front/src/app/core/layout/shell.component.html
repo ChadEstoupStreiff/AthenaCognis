@@ -4,130 +4,244 @@
   [class.compact]="compact()"
   [style.--ac-rail-width.px]="railWidth()"
 >
-  <aside class="rail" aria-label="Main navigation">
-    <a class="brand" routerLink="/home" aria-label="AthenaCognis — Home">
-      <img src="logo.png" alt="" class="logo" />
-      @if (!compact()) {
-        <span class="name">AthenaCognis</span>
+  @if (!viewport.handheld()) {
+    <aside class="rail" aria-label="Main navigation">
+      <a class="brand" routerLink="/home" aria-label="AthenaCognis — Home">
+        <img src="logo.png" alt="" class="logo" />
+        @if (!compact()) {
+          <span class="name">AthenaCognis</span>
+        }
+      </a>
+
+      <nav class="nav">
+        @for (item of mainNav(); track item.route) {
+          <a
+            class="nav-item"
+            [routerLink]="item.route"
+            routerLinkActive="active"
+            [pTooltip]="collapsed() ? item.label : undefined"
+            tooltipPosition="right"
+          >
+            <i [class]="item.icon" aria-hidden="true"></i>
+            <span class="label">{{ item.label }}</span>
+            @if (item.route === mailRoute && mailBadge.text(); as unread) {
+              <span class="nav-badge" [attr.aria-label]="unread + ' unread'">{{ unread }}</span>
+            }
+          </a>
+        }
+      </nav>
+
+      @if (lastFile(); as file) {
+        <div class="last-file">
+          <span class="last-file-title label">Last opened file</span>
+          <a
+            class="nav-item"
+            [routerLink]="file.commands"
+            [pTooltip]="collapsed() ? 'Last opened: ' + file.name : file.name"
+            tooltipPosition="right"
+            [attr.aria-label]="'Last opened file: ' + file.name"
+          >
+            <i [class]="file.icon" aria-hidden="true"></i>
+            <span class="label last-file-name">{{ file.name }}</span>
+          </a>
+        </div>
       }
-    </a>
 
-    <nav class="nav">
-      @for (item of mainNav(); track item.route) {
-        <a
-          class="nav-item"
-          [routerLink]="item.route"
-          routerLinkActive="active"
-          [pTooltip]="collapsed() ? item.label : undefined"
+      <div class="rail-footer">
+        <button
+          type="button"
+          class="search-trigger"
+          [pTooltip]="collapsed() ? 'Search' : undefined"
           tooltipPosition="right"
+          aria-label="Search or jump to"
+          (click)="palette.open.set(true)"
         >
-          <i [class]="item.icon" aria-hidden="true"></i>
-          <span class="label">{{ item.label }}</span>
-          @if (item.route === mailRoute && mailBadge.text(); as unread) {
-            <span class="nav-badge" [attr.aria-label]="unread + ' unread'">{{ unread }}</span>
-          }
-        </a>
-      }
-    </nav>
-
-    @if (lastFile(); as file) {
-      <div class="last-file">
-        <span class="last-file-title label">Last opened file</span>
-        <a
-          class="nav-item"
-          [routerLink]="file.commands"
-          [pTooltip]="collapsed() ? 'Last opened: ' + file.name : file.name"
-          tooltipPosition="right"
-          [attr.aria-label]="'Last opened file: ' + file.name"
-        >
-          <i [class]="file.icon" aria-hidden="true"></i>
-          <span class="label last-file-name">{{ file.name }}</span>
-        </a>
+          <i class="pi pi-search" aria-hidden="true"></i>
+          <span class="label">Search or jump to…</span>
+          <kbd class="label">{{ isMac ? '⌘' : 'Ctrl' }} K</kbd>
+        </button>
+        <div class="rail-tools">
+          <p-button
+            [label]="compact() ? undefined : 'New'"
+            icon="pi pi-plus"
+            size="small"
+            ariaLabel="New"
+            class="new-button"
+            (onClick)="newMenu.toggle($event)"
+          />
+          <p-menu #newMenu [model]="newItems" [popup]="true" appendTo="body" />
+        </div>
+        <div class="rail-actions">
+          <a
+            class="nav-item"
+            [routerLink]="settingsNav.route"
+            routerLinkActive="active"
+            [pTooltip]="
+              updateCheck.available() ? 'Settings — new version available' : settingsNav.label
+            "
+            tooltipPosition="right"
+            [attr.aria-label]="settingsNav.label"
+          >
+            <i [class]="settingsNav.icon" aria-hidden="true"></i>
+            @if (updateCheck.available()) {
+              <span class="update-dot" aria-label="New version available"></span>
+            }
+          </a>
+          <ac-notification-bell />
+          <ac-jobs-indicator />
+          <p-button
+            [icon]="themeIcon()"
+            [text]="true"
+            [rounded]="true"
+            severity="secondary"
+            [ariaLabel]="'Theme: ' + theme.mode()"
+            pTooltip="Theme: {{ theme.mode() }}"
+            (onClick)="theme.cycle()"
+          />
+          <p-button
+            [icon]="collapsed() ? 'pi pi-angle-double-right' : 'pi pi-angle-double-left'"
+            [text]="true"
+            [rounded]="true"
+            severity="secondary"
+            class="collapse-toggle"
+            [ariaLabel]="collapsed() ? 'Expand navigation' : 'Collapse navigation'"
+            (onClick)="toggleRail()"
+          />
+        </div>
       </div>
-    }
+    </aside>
 
-    <div class="rail-footer">
-      <button
-        type="button"
-        class="search-trigger"
-        [pTooltip]="collapsed() ? 'Search' : undefined"
-        tooltipPosition="right"
-        aria-label="Search or jump to"
-        (click)="palette.open.set(true)"
-      >
-        <i class="pi pi-search" aria-hidden="true"></i>
-        <span class="label">Search or jump to…</span>
-        <kbd class="label">{{ isMac ? '⌘' : 'Ctrl' }} K</kbd>
-      </button>
-      <div class="rail-tools">
-        <p-button
-          [label]="compact() ? undefined : 'New'"
-          icon="pi pi-plus"
-          size="small"
-          ariaLabel="New"
-          class="new-button"
-          (onClick)="newMenu.toggle($event)"
-        />
-        <p-menu #newMenu [model]="newItems" [popup]="true" appendTo="body" />
-      </div>
-      <div class="rail-actions">
-        <a
-          class="nav-item"
-          [routerLink]="settingsNav.route"
-          routerLinkActive="active"
-          [pTooltip]="
-            updateCheck.available() ? 'Settings — new version available' : settingsNav.label
-          "
-          tooltipPosition="right"
-          [attr.aria-label]="settingsNav.label"
-        >
-          <i [class]="settingsNav.icon" aria-hidden="true"></i>
-          @if (updateCheck.available()) {
-            <span class="update-dot" aria-label="New version available"></span>
-          }
-        </a>
-        <ac-notification-bell />
-        <ac-jobs-indicator />
-        <p-button
-          [icon]="themeIcon()"
-          [text]="true"
-          [rounded]="true"
-          severity="secondary"
-          [ariaLabel]="'Theme: ' + theme.mode()"
-          pTooltip="Theme: {{ theme.mode() }}"
-          (onClick)="theme.cycle()"
-        />
-        <p-button
-          [icon]="collapsed() ? 'pi pi-angle-double-right' : 'pi pi-angle-double-left'"
-          [text]="true"
-          [rounded]="true"
-          severity="secondary"
-          class="collapse-toggle"
-          [ariaLabel]="collapsed() ? 'Expand navigation' : 'Collapse navigation'"
-          (onClick)="toggleRail()"
-        />
-      </div>
-    </div>
-  </aside>
-
-  <ac-resize-handle
-    class="rail-handle"
-    panel="before"
-    [(width)]="railWidth"
-    [(collapsed)]="collapsed"
-    [min]="railMinWidth"
-    [max]="railMaxWidth"
-    [snap]="railSnapDistance"
-    [reserve]="0"
-    label="Resize navigation"
-    (restore)="resetRail()"
-  />
+    <ac-resize-handle
+      class="rail-handle"
+      panel="before"
+      [(width)]="railWidth"
+      [(collapsed)]="collapsed"
+      [min]="railMinWidth"
+      [max]="railMaxWidth"
+      [snap]="railSnapDistance"
+      [reserve]="0"
+      label="Resize navigation"
+      (restore)="resetRail()"
+    />
+  }
 
   <div class="main">
     <main class="content">
       <router-outlet />
     </main>
   </div>
+
+  @if (viewport.handheld()) {
+    @if (moreOpen() || pageSidebar.open()) {
+      <div class="sheet-backdrop" aria-hidden="true" (click)="closeMenu()"></div>
+    }
+    @if (moreOpen()) {
+      <div id="phone-menu" class="sheet" role="dialog" aria-modal="true" aria-label="Navigate">
+        <nav class="sheet-grid" aria-label="All sections">
+          @for (item of sheetNav(); track item.route) {
+            <a
+              class="sheet-item"
+              [routerLink]="item.route"
+              routerLinkActive="active"
+              (click)="moreOpen.set(false)"
+            >
+              <span class="sheet-icon">
+                <i [class]="item.icon" aria-hidden="true"></i>
+                @if (item.route === mailRoute && mailBadge.text(); as unread) {
+                  <span class="nav-badge" [attr.aria-label]="unread + ' unread'">{{ unread }}</span>
+                }
+                @if (item.route === settingsNav.route && updateCheck.available()) {
+                  <span class="update-dot" aria-label="New version available"></span>
+                }
+              </span>
+              <span>{{ item.label }}</span>
+            </a>
+          }
+        </nav>
+        @if (lastFile(); as file) {
+          <a class="sheet-row" [routerLink]="file.commands" (click)="moreOpen.set(false)">
+            <i [class]="file.icon" aria-hidden="true"></i>
+            <span class="sheet-row-text">
+              <small class="ac-muted">Last opened file</small>
+              <span class="last-file-name">{{ file.name }}</span>
+            </span>
+          </a>
+        }
+        <a class="sheet-row" routerLink="/jobs" (click)="moreOpen.set(false)">
+          <i class="pi pi-server" aria-hidden="true"></i>
+          <span class="sheet-row-text">Background jobs</span>
+        </a>
+        <button type="button" class="sheet-row" (click)="theme.cycle()">
+          <i [class]="themeIcon()" aria-hidden="true"></i>
+          <span class="sheet-row-text">Theme: {{ theme.mode() }}</span>
+        </button>
+      </div>
+    }
+
+    <div class="dock">
+      <a class="bubble logo-bubble" routerLink="/home" aria-label="AthenaCognis — Home">
+        <img src="logo.png" alt="" class="logo" />
+      </a>
+      <nav class="bubble app-bubble" aria-label="App bar">
+        <button
+          type="button"
+          class="bar-menu"
+          [class.open]="moreOpen()"
+          aria-controls="phone-menu"
+          [attr.aria-expanded]="moreOpen()"
+          [attr.aria-label]="moreOpen() ? 'Close menu' : 'Open menu'"
+          (click)="toggleMenu()"
+        >
+          <i [class]="moreOpen() ? 'pi pi-times' : 'pi pi-bars'" aria-hidden="true"></i>
+          @if (menuBadge() && !moreOpen()) {
+            <span class="update-dot" aria-hidden="true"></span>
+          }
+        </button>
+        <button
+          type="button"
+          class="bar-button"
+          aria-label="Search or jump to"
+          (click)="palette.open.set(true)"
+        >
+          <i class="pi pi-search" aria-hidden="true"></i>
+        </button>
+        <ac-notification-bell />
+        <button
+          type="button"
+          class="bar-button bar-new"
+          aria-label="New"
+          (click)="newMenu.toggle($event)"
+        >
+          <i class="pi pi-plus" aria-hidden="true"></i>
+        </button>
+        <p-menu #newMenu [model]="newItems" [popup]="true" appendTo="body" />
+      </nav>
+      <div class="dock-end">
+        @if (pageSidebar.active(); as sidebar) {
+          <button
+            type="button"
+            class="bubble page-bubble"
+            [class.open]="pageSidebar.open()"
+            [attr.aria-expanded]="pageSidebar.open()"
+            [attr.aria-label]="sidebar.label"
+            (click)="togglePageSidebar()"
+          >
+            <i [class]="pageSidebar.open() ? 'pi pi-times' : sidebar.icon" aria-hidden="true"></i>
+          </button>
+        }
+        @if (pageSidebar.action(); as action) {
+          <button
+            type="button"
+            class="bubble page-bubble page-action"
+            [attr.aria-label]="action.label"
+            (click)="runPageAction(action)"
+          >
+            <i [class]="action.icon" aria-hidden="true"></i>
+          </button>
+        }
+      </div>
+    </div>
+  }
 </div>
 
 @defer (when palette.open()) {

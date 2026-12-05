@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .panel,
 .top,
 .filters {
@@ -167,5 +169,23 @@ h3 {
     border-color: var(--p-primary-color);
     background: color-mix(in srgb, var(--p-primary-color) 14%, transparent);
     color: var(--p-primary-color);
+  }
+}
+
+/* Phone: depth and engine pickers wrap instead of running off the screen. */
+@include r.phone {
+  .panel.wide .depth {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .depth p-selectbutton {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .panel.wide .filters {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -12,6 +12,9 @@ from tools.prompts import get_prompt
 router = APIRouter(tags=["Settings"])
 
 default_settings = {
+    "auth_session_days": 30,  # lifetime of a sign-in (auth cookie), 1-365
+    "auth_session_sliding": True,  # each visit restarts the lifetime
+    "auth_cookie_secure": False,  # cookie sent over HTTPS only (enable behind TLS)
     # "summarization_model": "llama3.2:3b",
     # "summarization_model": "llama3.1:8b",
     "search_limit": 50,

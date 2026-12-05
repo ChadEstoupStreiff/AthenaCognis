@@ -7,6 +7,7 @@ import {
   linkedSignal,
   resource,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -24,6 +25,8 @@ import {
   type ActivityWindow,
 } from '../../core/activity/activity-range';
 import { ActivityApi } from '../../core/activity/activity.api';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { latestValue } from '../../core/state/latest-value';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
@@ -116,6 +119,12 @@ export class ActivityPage {
   protected readonly progressLine = progressLine;
   protected readonly adding = signal(false);
   protected readonly selectedKey = signal<string | null>(null);
+  /** Phone: the source picker folds into the page bubble. */
+  protected readonly sourcePicker = pageSidebar(
+    'Sources',
+    'pi pi-database',
+    inject(ViewportService).phone,
+  );
   protected readonly range = signal<ActivityRange>('today');
   /** Activity generation timeline and picked day (sidebar ↔ results). */
   protected readonly span = signal<GenerationSpan>('daily');
@@ -189,6 +198,12 @@ export class ActivityPage {
   });
 
   constructor() {
+    effect(() => {
+      this.selectedKey();
+      untracked(() => {
+        this.sourcePicker.close();
+      });
+    });
     effect((onCleanup) => {
       const key = this.selected()?.key;
       this.scan.set(null);

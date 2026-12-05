@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .library {
   display: flex;
   flex-direction: column;
@@ -27,4 +29,18 @@
 
 .search {
   padding: 14px 16px;
+}
+
+/* Phone: the search form folds into the page bubble and opens as a floating card. */
+@include r.phone {
+  .search {
+    display: none;
+  }
+
+  .library.search-open .search {
+    @include r.floating-card;
+
+    display: block;
+    padding: 14px;
+  }
 }

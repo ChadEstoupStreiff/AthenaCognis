@@ -13,6 +13,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SelectButtonModule } from 'primeng/selectbutton';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { type RepresentationMode, representationModeOf } from '@domain/contracts';
 import { FileSearch } from '../../core/search/file-search';
 import { SettingsStore } from '../../core/settings/settings.store';
@@ -71,6 +73,12 @@ function initialFiltersOpen(): boolean {
 })
 export class LibraryPage {
   protected readonly search = inject(FileSearch);
+  /** Phone: the search form folds into the page bubble. */
+  protected readonly searchPanel = pageSidebar(
+    'Search',
+    'pi pi-search',
+    inject(ViewportService).phone,
+  );
   private readonly settings = inject(SettingsStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

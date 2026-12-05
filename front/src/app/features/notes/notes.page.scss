@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .notes {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -298,4 +300,74 @@
 
 .generated {
   color: var(--p-primary-color);
+}
+
+/* Phone and portrait tablet: the list, or the open post-it with the list folded into the page bubble. */
+@include r.stacked {
+  .notes,
+  .notes.collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    height: var(--ac-page-height);
+  }
+
+  .notes:not(.has-note) .workspace,
+  .notes.has-note .sidebar,
+  .sidebar-head p-button {
+    display: none;
+  }
+
+  .notes.has-note.list-open .sidebar {
+    @include r.floating-card;
+
+    display: flex;
+    padding: 12px;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+
+    .name {
+      flex: 1 1 100%;
+      width: auto;
+      min-width: 0;
+    }
+
+    .spacer,
+    .stats {
+      display: none;
+    }
+  }
+
+  .panes {
+    min-height: 0;
+  }
+
+  .note-link {
+    min-height: 44px;
+  }
+}
+
+@include r.touch {
+  .pin-toggle {
+    opacity: 0.45;
+
+    &.pinned {
+      opacity: 1;
+    }
+  }
+}
+
+/* Phone, list shown: the search field folds into the page bubble and opens as a floating card. */
+@include r.phone {
+  .notes:not(.has-note) .sidebar-head {
+    display: none;
+  }
+
+  .notes:not(.has-note).search-open .sidebar-head {
+    @include r.floating-card;
+
+    display: flex;
+    padding: 12px;
+  }
 }

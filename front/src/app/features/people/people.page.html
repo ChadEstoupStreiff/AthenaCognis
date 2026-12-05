@@ -1,4 +1,8 @@
-<div class="people">
+<div
+  class="people"
+  [class.has-selection]="id() !== undefined"
+  [class.list-open]="peopleList.open()"
+>
   <aside class="list ac-panel">
     <div class="list-head">
       <p-iconfield>

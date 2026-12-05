@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
+import { authGuard, loginGuard } from './core/auth/auth.guard';
 import { CaptureService } from './core/capture/capture.service';
 import { ShellComponent } from './core/layout/shell.component';
 
@@ -16,8 +17,15 @@ function openUploadRedirect(): ReturnType<Router['createUrlTree']> {
 /** Application routes. */
 export const routes: Routes = [
   {
+    path: 'login',
+    title: 'Sign in · AthenaCognis',
+    canActivate: [loginGuard],
+    loadComponent: () => import('./features/login/login.page').then((m) => m.LoginPage),
+  },
+  {
     path: '',
     component: ShellComponent,
+    canActivate: [authGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
       {

@@ -43,6 +43,8 @@ import { MailApi } from '../../core/mail/mail.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AutosaveController } from '../../core/state/autosave';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { pageAction, pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { latestValue } from '../../core/state/latest-value';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
@@ -217,7 +219,7 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
   ],
   templateUrl: './mail.page.html',
   host: { '(document:keydown.escape)': 'onEscape()' },
-  styleUrl: './mail.page.scss',
+  styleUrls: ['./mail.page.scss', './mail-handheld.page.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MailPage {
@@ -322,6 +324,9 @@ export class MailPage {
   /** Open merged folder (same name in several accounts), null when none. */
   protected readonly sharedFolder = signal<SharedFolder | null>(null);
   protected readonly limit = signal(PAGE_SIZE);
+  private readonly viewport = inject(ViewportService);
+  /** Phone and portrait tablet: the folders panel folds into the page bubble (Compose gets its own bubble). */
+  protected readonly folderPanel = pageSidebar('Folders', 'pi pi-folder', this.viewport.stacked);
   /** Open message: the `open` query parameter (browser Back returns to the list). */
   protected readonly selectedId = computed(() => this.open() ?? null);
   /** The open message was reached from the list: Back pops history instead of navigating. */
@@ -531,8 +536,38 @@ export class MailPage {
     inject(DestroyRef),
   );
 
+  /** Phone and portrait tablet: Compose as a bubble next to the app bubble. */
+  private offerCompose(): void {
+    pageAction({
+      label: 'Compose',
+      icon: 'pi pi-pencil',
+      run: () => {
+        this.compose.set({ replyTo: null, to: null });
+      },
+      available: this.viewport.stacked,
+    });
+  }
+
+  /** Fold the phone folders panel once a view, folder, account or message is picked. */
+  private foldSideOnNavigation(): void {
+    effect(() => {
+      this.mode();
+      this.view();
+      this.folder();
+      this.sharedFolder();
+      this.accountIds();
+      this.senderFilter();
+      this.selectedId();
+      untracked(() => {
+        this.folderPanel.close();
+      });
+    });
+  }
+
   /** Load the sender note, mark the conversation read, sync on open, refresh with background fetches. */
   constructor() {
+    this.foldSideOnNavigation();
+    this.offerCompose();
     effect(() => {
       const message = this.openMessage() ?? undefined;
       untracked(() => {

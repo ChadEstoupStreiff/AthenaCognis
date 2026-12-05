@@ -6,7 +6,9 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { filter, map } from 'rxjs';
 import type { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MenuModule } from 'primeng/menu';
@@ -33,7 +35,9 @@ import { CommandPaletteComponent } from './command-palette.component';
 import { JobsIndicatorComponent } from './jobs-indicator.component';
 import { NotificationBellComponent } from './notification-bell.component';
 import { arrangeNav, MAIN_NAV, NAV_HIDDEN_KEY, NAV_ORDER_KEY, SETTINGS_NAV } from './nav-items';
+import { type PageAction, PageSidebarService } from './page-sidebar.service';
 import { PaletteService } from './palette.service';
+import { ViewportService } from './viewport.service';
 
 const MAIL_ROUTE = '/mail';
 const THEME_ICONS = { light: 'pi pi-sun', dark: 'pi pi-moon', system: 'pi pi-desktop' } as const;
@@ -67,8 +71,9 @@ const RAIL_TRANSITION_MS = 200;
     ResizeHandleComponent,
   ],
   templateUrl: './shell.component.html',
-  styleUrl: './shell.component.scss',
+  styleUrls: ['./shell.component.scss', './shell-handheld.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(document:keydown.escape)': 'closeMenu()' },
 })
 export class ShellComponent {
   private readonly router = inject(Router);
@@ -84,12 +89,31 @@ export class ShellComponent {
   protected readonly mailRoute = MAIL_ROUTE;
 
   private readonly settings = inject(SettingsStore);
+  protected readonly viewport = inject(ViewportService);
+  /** Sidebar the current page folds into the bubble next to the app bubble. */
+  protected readonly pageSidebar = inject(PageSidebarService);
+  /** Current URL, updated after each navigation. */
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => event.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
 
   /** Rail sections in the user's order, hidden ones removed (still reachable by ⌘K and `g` keys). */
   protected readonly mainNav = computed(() =>
     arrangeNav(MAIN_NAV, this.settings.list(NAV_ORDER_KEY), this.settings.list(NAV_HIDDEN_KEY)),
   );
   protected readonly settingsNav = SETTINGS_NAV;
+  /** Phone menu sheet: every visible section, then Settings. */
+  protected readonly sheetNav = computed(() => [...this.mainNav(), SETTINGS_NAV]);
+  /** Phone menu sheet visibility. */
+  protected readonly moreOpen = signal(false);
+  /** Something inside the phone menu needs attention (unread mail, new version). */
+  protected readonly menuBadge = computed(
+    () => this.mailBadge.text() !== null || this.updateCheck.available(),
+  );
   protected readonly collapsed = signal(false);
   /** Icon-only content; lags `collapsed` on expand so labels appear once the rail is wide. */
   protected readonly compact = signal(false);
@@ -155,6 +179,11 @@ export class ShellComponent {
         void this.telemetry.pingIfDue();
       }
     });
+    effect(() => {
+      this.url();
+      this.moreOpen.set(false);
+      this.pageSidebar.setOpen(false);
+    });
     effect((onCleanup) => {
       if (this.collapsed()) {
         this.compact.set(true);
@@ -167,6 +196,34 @@ export class ShellComponent {
         clearTimeout(timer);
       });
     });
+  }
+
+  /** Close the menu and the page sidebar (backdrop tap, Escape key). */
+  protected closeMenu(): void {
+    this.moreOpen.set(false);
+    this.pageSidebar.setOpen(false);
+  }
+
+  /** Open or close the menu (closes the page sidebar). */
+  protected toggleMenu(): void {
+    this.pageSidebar.setOpen(false);
+    this.moreOpen.update((open) => !open);
+  }
+
+  /**
+   * Run the page action bubble (closes the menu and the page sidebar).
+   *
+   * @param action - Action to run.
+   */
+  protected runPageAction(action: PageAction): void {
+    this.closeMenu();
+    action.run();
+  }
+
+  /** Open or close the page sidebar (closes the menu). */
+  protected togglePageSidebar(): void {
+    this.moreOpen.set(false);
+    this.pageSidebar.toggle();
   }
 
   /** Collapse or expand the navigation rail. */

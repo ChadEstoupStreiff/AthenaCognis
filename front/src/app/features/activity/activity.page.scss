@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 :host {
   display: block;
 }
@@ -235,5 +237,22 @@ button.entry {
 @keyframes placeholder-pulse {
   to {
     opacity: 0.5;
+  }
+}
+
+/* Phone: the source picker folds into the page bubble and opens as a floating card. */
+@include r.phone {
+  .sources {
+    display: none;
+  }
+
+  .sources.open {
+    @include r.floating-card;
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+    padding: 12px;
   }
 }

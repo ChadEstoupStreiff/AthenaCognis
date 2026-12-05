@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 :host {
   display: block;
 }
@@ -88,5 +90,28 @@
 
   .nav {
     position: static;
+  }
+}
+
+/* Phone and portrait tablet: section shortcuts fold into the page bubble. */
+@include r.stacked {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .settings.nav-open .nav {
+    @include r.floating-card;
+
+    display: flex;
+    padding: 12px;
+
+    nav button {
+      min-height: 44px;
+    }
   }
 }

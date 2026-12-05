@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .hero {
   display: flex;
   align-items: center;
@@ -146,5 +148,32 @@
 
   .pi-bolt {
     color: var(--p-primary-color);
+  }
+}
+
+/* Phone: title takes the row, status or actions go under it. */
+@include r.phone {
+  .hero {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 12px;
+
+    .swatch {
+      width: 8px;
+    }
+  }
+
+  .titles {
+    flex-basis: calc(100% - 20px);
+
+    h1 {
+      font-size: calc(21px * var(--ac-font-scale));
+    }
+  }
+
+  .locked,
+  .actions {
+    padding-left: 20px;
+    font-size: calc(13px * var(--ac-font-scale));
   }
 }

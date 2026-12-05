@@ -43,6 +43,8 @@ import { ProjectsApi } from '../../core/projects/projects.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AutosaveController } from '../../core/state/autosave';
 import { DataSync } from '../../core/state/data-sync.service';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
 import { viewerCommands } from '../../shared/files/file-row';
 import {
@@ -190,7 +192,23 @@ export class NotesPage {
   /** Query parameter: `1` creates a note on arrival (from the New menu or palette). */
   readonly create = input<string | undefined>(undefined);
 
-  protected readonly layouts = LAYOUTS;
+  protected readonly viewport = inject(ViewportService);
+  /** Phone and portrait tablet: while a post-it is open, the list folds into the page bubble. */
+  protected readonly postIts = pageSidebar(
+    'Post-its',
+    'pi pi-list',
+    computed(() => this.viewport.stacked() && this.notePath() !== null),
+  );
+  /** Phone: with no post-it open, the search field folds into the page bubble. */
+  protected readonly searchPanel = pageSidebar(
+    'Search post-its',
+    'pi pi-search',
+    computed(() => this.viewport.phone() && this.notePath() === null),
+  );
+  /** Phones have no room for side-by-side panes: no split layout. */
+  protected readonly layoutOptions = computed(() =>
+    this.viewport.phone() ? LAYOUTS.filter((option) => option.value !== 'split') : LAYOUTS,
+  );
   protected readonly outlineIndent = OUTLINE_INDENT_PX;
   protected readonly layout = signal<NotesLayout>('split');
   protected readonly content = signal('');
@@ -287,6 +305,11 @@ export class NotesPage {
 
   /** Load the note whenever the path changes; keep the scroll sync attached. */
   constructor() {
+    effect(() => {
+      if (this.viewport.phone() && this.layout() === 'split') {
+        this.layout.set('edit');
+      }
+    });
     effect(() => {
       const path = this.notePath();
       untracked(() => void this.load(path));

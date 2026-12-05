@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .palette {
   display: flex;
   flex-direction: column;
@@ -124,5 +126,17 @@
 @media (max-width: 600px) {
   .tips .keys {
     display: none;
+  }
+}
+
+/* Touch: no keyboard, so no shortcut hints; taller rows. */
+@include r.touch {
+  .hint,
+  .tips .keys {
+    display: none;
+  }
+
+  .item {
+    min-height: 44px;
   }
 }

@@ -903,3 +903,47 @@ class AppNotification(Base):
     # low, normal or high.
     priority: Mapped[str] = mapped_column(String(16), nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class AuthCredential(Base):
+    """App password (one row at most): its presence turns authentication on."""
+
+    __tablename__ = "auth_credential"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # scrypt$<n>$<r>$<p>$<salt b64>$<hash b64>, never the password itself.
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Naive UTC moment the password was set.
+    updated: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
+class AuthSession(Base):
+    """One signed-in device: the cookie holds a random token, the table its SHA-256."""
+
+    __tablename__ = "auth_session"
+
+    # Public id, safe to show and to revoke by.
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    # Naive UTC moments.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    expires: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    user_agent: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+
+
+class AuthPasskey(Base):
+    """WebAuthn credential that signs in without the password (needs auth enabled)."""
+
+    __tablename__ = "auth_passkey"
+
+    # Credential id, base64url (as the browser reports it).
+    id: Mapped[str] = mapped_column(String(512), primary_key=True)
+    # COSE public key, base64url.
+    public_key: Mapped[str] = mapped_column(TEXT, nullable=False)
+    sign_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Naive UTC moments.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_used: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

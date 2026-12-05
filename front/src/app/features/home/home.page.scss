@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .hero {
   display: flex;
   align-items: flex-end;
@@ -87,5 +89,12 @@
 @media (max-width: 960px) {
   .actions {
     justify-content: flex-start;
+  }
+}
+
+/* Phone and tablet: the app bubble's + button already offers these. */
+@include r.handheld {
+  .actions {
+    display: none;
   }
 }

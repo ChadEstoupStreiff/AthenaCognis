@@ -1,7 +1,7 @@
-<div class="library">
+<div class="library" [class.search-open]="searchPanel.open()">
   <header class="toolbar">
     <div class="title">
-      <h1>Library</h1>
+      <h1 class="ac-section-title">Library</h1>
       <ac-search-status [search]="search" />
     </div>
     <p-selectbutton

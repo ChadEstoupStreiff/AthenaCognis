@@ -24,6 +24,8 @@ import { CatalogStore } from '../../core/catalog/catalog.store';
 import { type ContactLink, ContactsApi } from '../../core/people/contacts.api';
 import { AutosaveController } from '../../core/state/autosave';
 import { TimelineApi } from '../../core/timeline/timeline.api';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { FileCollectionComponent } from '../../shared/files/file-collection.component';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
@@ -79,10 +81,17 @@ export class PeoplePage {
   private readonly confirm = inject(ConfirmationService);
   private readonly capture = inject(CaptureService);
   protected readonly catalog = inject(CatalogStore);
+  private readonly viewport = inject(ViewportService);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Route parameter: selected contact. */
   readonly id = input<string | undefined>(undefined);
+  /** Phone and portrait tablet: while a person is open, the list folds into the page bubble. */
+  protected readonly peopleList = pageSidebar(
+    'People',
+    'pi pi-users',
+    computed(() => this.viewport.stacked() && this.id() !== undefined),
+  );
   /** Query parameter: `1` opens the create dialog. */
   readonly new = input<string | undefined>(undefined);
 

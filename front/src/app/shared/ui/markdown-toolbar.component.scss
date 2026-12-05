@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 :host {
   display: block;
 }
@@ -206,5 +208,25 @@
 
   code {
     font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  }
+}
+
+/* Phone: one swipeable row of bigger tools instead of three wrapped rows. */
+@include r.phone {
+  .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .tool,
+  .separator {
+    flex: none;
+  }
+
+  .tool {
+    min-width: 38px;
+    height: 38px;
   }
 }

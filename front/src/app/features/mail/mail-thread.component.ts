@@ -329,6 +329,7 @@ export function cardId(id: string): string {
     </ol>
   `,
   styles: `
+    @use 'responsive' as r;
     .feed {
       display: flex;
       flex-direction: column;
@@ -491,6 +492,21 @@ export function cardId(id: string): string {
     @media (max-width: 720px) {
       .card-body {
         padding-left: 0;
+      }
+    }
+    @include r.phone {
+      .who-line {
+        flex-wrap: wrap;
+      }
+      .name {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .to {
+        flex-basis: 100%;
       }
     }
   `,

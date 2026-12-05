@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -429,4 +431,51 @@
 
 .left {
   margin-right: auto;
+}
+
+/* Handheld: columns snap into place while swiping the board. */
+@include r.handheld {
+  .board {
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 2px;
+    overscroll-behavior-x: contain;
+  }
+
+  .column,
+  .column-slot {
+    scroll-snap-align: start;
+  }
+
+  .column {
+    max-height: calc(var(--ac-page-height) - 140px);
+  }
+}
+
+/* Phone: one column at a time, the next one peeking in. */
+@include r.phone {
+  .column,
+  .column-slot {
+    flex-basis: 84%;
+    min-width: 0;
+  }
+
+  .toolbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  /* Filters fold into the page bubble and open as a floating card. */
+  .filters {
+    display: none;
+  }
+
+  .toolbar.filters-open .filters {
+    @include r.floating-card;
+
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px;
+  }
 }

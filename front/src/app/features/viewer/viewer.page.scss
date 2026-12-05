@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 /* Fill the content area: toolbar on top, preview and inspector take the remaining height. */
 :host {
   display: flex;
@@ -132,5 +134,44 @@
   .actions {
     flex-wrap: wrap;
     justify-content: flex-end;
+  }
+}
+
+/* Handheld: the stacked preview keeps its frame (flex-basis 0 collapsed it in the auto-height column). */
+@include r.handheld {
+  .stage,
+  :host(.sized) .stage {
+    flex: none;
+    height: 70dvh;
+  }
+
+  .stage-handle {
+    display: none;
+  }
+}
+
+@include r.phone {
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-bottom: 12px;
+  }
+
+  .titles {
+    flex: 1 1 calc(100% - 96px);
+  }
+
+  .actions {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .stage,
+  :host(.sized) .stage {
+    height: 62dvh;
+    padding: 6px;
   }
 }

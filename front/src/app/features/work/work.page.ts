@@ -29,6 +29,8 @@ import { formatLocalDate } from '@domain/time';
 import { CatalogStore } from '../../core/catalog/catalog.store';
 import { PeekService } from '../../core/files/peek.service';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { WorkApi } from '../../core/work/work.api';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
@@ -70,6 +72,8 @@ const VIEWS = [
 ];
 const DEFAULT_COLUMN_COLOR = '#7700a7';
 const CARD_DESCRIPTION_LINES = 8;
+/** Task cards: a touch drag starts after a short hold so swipes still scroll the board; mouse drags stay instant. */
+const CARD_DRAG_DELAY = { touch: 250, mouse: 0 } as const;
 
 /** Work: kanban boards with drag and drop, plus calendar and timeline views of due dates. */
 @Component({
@@ -115,6 +119,13 @@ export class WorkPage {
 
   protected readonly views = VIEWS;
   protected readonly descriptionLines = CARD_DESCRIPTION_LINES;
+  protected readonly cardDragDelay = CARD_DRAG_DELAY;
+  /** Phone: the filters fold into the page bubble. */
+  protected readonly filterPanel = pageSidebar(
+    'Filters',
+    'pi pi-filter',
+    inject(ViewportService).phone,
+  );
   protected readonly visibleColumns = computed(() =>
     visibleColumnCount(this.settings.get('work_max_visible_columns'), this.columns().length),
   );

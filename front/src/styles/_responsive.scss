@@ -1,0 +1,73 @@
+// Handheld breakpoints. Desktop (mouse/trackpad, wide window) never matches any of these.
+// Keep in sync with core/layout/viewport.service.ts.
+
+/** Phone: narrow viewport, any pointer. */
+$phone: '(max-width: 767.98px)';
+/** Tablet: touch-first device wider than a phone (iPad portrait and landscape). */
+$tablet: '(min-width: 768px) and (max-width: 1366px) and (hover: none) and (pointer: coarse)';
+/** Single-column layouts: phone, or tablet held upright (sidebars fold into the page bubble). */
+$stacked: '#{$phone}, #{$tablet} and (orientation: portrait)';
+/** Touch-first device of any size. */
+$touch: '(hover: none) and (pointer: coarse)';
+
+/** Floating app bubble (phone and tablet): height and distance from the screen corner. */
+$bubble-height: 52px;
+$bubble-offset: 12px;
+/** Bottom edge of panels floating just above the bubbles. */
+$above-dock: calc(#{$bubble-height} + 2 * #{$bubble-offset} + env(safe-area-inset-bottom));
+/** Bottom space content keeps free so the bubble never covers it. */
+$bubble-clearance: calc(#{$bubble-height} + 3 * #{$bubble-offset} + env(safe-area-inset-bottom));
+
+@mixin phone {
+  @media #{$phone} {
+    @content;
+  }
+}
+
+@mixin tablet {
+  @media #{$tablet} {
+    @content;
+  }
+}
+
+/** Phone or tablet. */
+@mixin handheld {
+  @media #{$phone}, #{$tablet} {
+    @content;
+  }
+}
+
+@mixin stacked {
+  @media #{$stacked} {
+    @content;
+  }
+}
+
+/** Panel floating above the bottom bubbles (menu, page sidebars): full width on phones, centered on tablets. */
+@mixin floating-card {
+  position: fixed;
+  top: auto;
+  right: calc(#{$bubble-offset} + env(safe-area-inset-right));
+  bottom: $above-dock;
+  left: calc(#{$bubble-offset} + env(safe-area-inset-left));
+  z-index: 1001;
+  max-height: calc(100dvh - #{$bubble-clearance} - 48px);
+  margin-inline: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--ac-panel-background);
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 24px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.2);
+  animation: ac-card-rise 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+
+  @media #{$tablet} {
+    width: 420px;
+  }
+}
+
+@mixin touch {
+  @media #{$touch} {
+    @content;
+  }
+}

@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .people {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
@@ -181,5 +183,42 @@
   .list {
     position: static;
     max-height: 40vh;
+  }
+}
+
+/* Phone and portrait tablet: the list, or one person with the list folded into the page bubble. */
+@include r.stacked {
+  .people {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .list {
+    position: static;
+    max-height: none;
+  }
+
+  .people:not(.has-selection) .detail,
+  .people.has-selection .list {
+    display: none;
+  }
+
+  .people.has-selection.list-open .list {
+    @include r.floating-card;
+
+    display: flex;
+  }
+
+  .entry {
+    min-height: 52px;
+  }
+}
+
+@include r.phone {
+  .hero {
+    flex-wrap: wrap;
+  }
+
+  .titles {
+    flex-basis: calc(100% - 120px);
   }
 }
