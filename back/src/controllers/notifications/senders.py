@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from html import escape
 
 import requests
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,6 +13,12 @@ from controllers.notifications import inbox
 from controllers.notifications.config import APP_ENDPOINT_KIND, Endpoint
 from controllers.notifications.events import Event
 from controllers.notifications.routing import Message
+from controllers.notifications.style import (
+    APP_NAME,
+    footer_of,
+    label_of,
+    style_of,
+)
 
 REQUEST_TIMEOUT_SECONDS = 15
 MAX_ERROR_CHARS = 300
@@ -19,6 +26,12 @@ NTFY_PRIORITIES = {"low": 2, "normal": 3, "high": 5}
 GOTIFY_PRIORITIES = {"low": 2, "normal": 5, "high": 8}
 TELEGRAM_API = "https://api.telegram.org"
 EMAIL_SUBJECT_PREFIX = "[AthenaCognis] "
+APP_ICON_PATH = "/logo.png"
+# Slack section text limit is 3000 characters.
+SLACK_MAX_TEXT_CHARS = 3_000
+# Telegram caps a message at 4096 characters; room left for HTML escapes.
+TELEGRAM_MAX_BODY_CHARS = 3_500
+MAIL_SIGNATURE = "\n\n-- \n"
 
 logger = logging.getLogger(__name__)
 
@@ -41,14 +54,27 @@ MailSender = Callable[[str, str, str, str], None]
 BellStore = Callable[[str, str, str, str], None]
 
 
+def _with_emoji(title: str, event: Event) -> str:
+    """
+    Prefix a title with the event emoji, for channels without their own icon
+
+    Args:
+        title (str): title
+        event (Event): event
+    Returns:
+        str: `<emoji> <title>`
+    """
+    return f"{style_of(event.key).emoji} {title}"
+
+
 def _ntfy(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build an ntfy JSON publish call (UTF-8 titles, unlike the header form)
+    Build an ntfy JSON publish call (UTF-8 titles, emoji tag, tap opens the app)
 
     Args:
         endpoint (Endpoint): ntfy endpoint
         message (Message): text
-        event (Event): event (tag)
+        event (Event): event (emoji tag)
     Returns:
         HttpCall: call
     """
@@ -58,8 +84,12 @@ def _ntfy(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
         "title": message.title,
         "message": message.body or message.title,
         "priority": NTFY_PRIORITIES[message.priority],
-        "tags": [event.key],
+        "tags": [style_of(event.key).ntfy_tag],
     }
+    app_url = options.get("click", "").rstrip("/")
+    if app_url:
+        body["click"] = app_url
+        body["icon"] = f"{app_url}{APP_ICON_PATH}"
     token = options.get("token", "")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     return HttpCall(options["server"].rstrip("/"), json_body=body, headers=headers)
@@ -67,70 +97,113 @@ def _ntfy(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
 
 def _gotify(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build a Gotify message call
+    Build a Gotify message call (emoji title, tap opens the app)
 
     Args:
         endpoint (Endpoint): Gotify endpoint
         message (Message): text
-        event (Event): event (unused, same signature as the others)
+        event (Event): event (emoji)
     Returns:
         HttpCall: call
     """
     options = endpoint.options
     body: dict[str, object] = {
-        "title": message.title,
+        "title": _with_emoji(message.title, event),
         "message": message.body or message.title,
         "priority": GOTIFY_PRIORITIES[message.priority],
     }
+    app_url = options.get("click", "").rstrip("/")
+    if app_url:
+        body["extras"] = {"client::notification": {"click": {"url": app_url}}}
     url = f"{options['server'].rstrip('/')}/message"
     return HttpCall(url, json_body=body, headers={"X-Gotify-Key": options["token"]})
 
 
 def _discord(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build a Discord webhook call
+    Build a Discord webhook call: one embed with the event color and a footer
 
     Args:
         endpoint (Endpoint): Discord endpoint
         message (Message): text
-        event (Event): event (unused)
+        event (Event): event (color, emoji, footer)
     Returns:
         HttpCall: call
     """
-    content = f"**{message.title}**\n{message.body}".strip()
-    return HttpCall(endpoint.options["url"], json_body={"content": content})
+    embed: dict[str, object] = {
+        "title": _with_emoji(message.title, event),
+        "color": style_of(event.key).color,
+        "footer": {"text": footer_of(event.key)},
+        "timestamp": datetime.now(UTC).isoformat(),
+    }
+    if message.body:
+        embed["description"] = message.body
+    body: dict[str, object] = {"username": APP_NAME, "embeds": [embed]}
+    return HttpCall(endpoint.options["url"], json_body=body)
+
+
+def _slack_escape(text: str) -> str:
+    """
+    Escape the characters Slack mrkdwn treats as markup
+
+    Args:
+        text (str): raw text
+    Returns:
+        str: escaped text
+    """
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _slack(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build a Slack incoming webhook call
+    Build a Slack incoming webhook call: colored attachment, bold title, footer
 
     Args:
         endpoint (Endpoint): Slack endpoint
         message (Message): text
-        event (Event): event (unused)
+        event (Event): event (color, emoji, footer)
     Returns:
         HttpCall: call
     """
-    text = f"*{message.title}*\n{message.body}".strip()
-    return HttpCall(endpoint.options["url"], json_body={"text": text})
+    title = _with_emoji(message.title, event)
+    text = f"*{_slack_escape(title)}*\n{_slack_escape(message.body)}".strip()
+    blocks: list[dict[str, object]] = [
+        {
+            "type": "section",
+            "text": {"type": "mrkdwn", "text": text[:SLACK_MAX_TEXT_CHARS]},
+        },
+        {
+            "type": "context",
+            "elements": [{"type": "mrkdwn", "text": footer_of(event.key)}],
+        },
+    ]
+    attachment = {"color": style_of(event.key).hex_color, "blocks": blocks}
+    return HttpCall(
+        endpoint.options["url"], json_body={"text": title, "attachments": [attachment]}
+    )
 
 
 def _telegram(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build a Telegram bot sendMessage call (low priority = silent)
+    Build a Telegram bot sendMessage call: emoji, bold title (low priority = silent)
 
     Args:
         endpoint (Endpoint): Telegram endpoint
         message (Message): text
-        event (Event): event (unused)
+        event (Event): event (emoji)
     Returns:
         HttpCall: call
     """
     options = endpoint.options
+    title = escape(_with_emoji(message.title, event), quote=False)
+    text = (
+        f"<b>{title}</b>\n{escape(message.body[:TELEGRAM_MAX_BODY_CHARS], quote=False)}"
+    )
     body: dict[str, object] = {
         "chat_id": options["chat_id"],
-        "text": f"{message.title}\n{message.body}".strip(),
+        "text": text.strip(),
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
         "disable_notification": message.priority == "low",
     }
     return HttpCall(
@@ -140,7 +213,7 @@ def _telegram(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
 
 def _webhook(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     """
-    Build a generic JSON webhook call carrying the event and its fields
+    Build a generic JSON webhook call carrying the event, its fields and its look
 
     Args:
         endpoint (Endpoint): webhook endpoint
@@ -149,11 +222,15 @@ def _webhook(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
     Returns:
         HttpCall: call
     """
+    style = style_of(event.key)
     body: dict[str, object] = {
         "event": event.key,
+        "label": label_of(event.key),
         "title": message.title,
         "message": message.body,
         "priority": message.priority,
+        "emoji": style.emoji,
+        "color": style.hex_color,
         "fields": event.fields,
         "sent_at": datetime.now(UTC).isoformat(),
     }
@@ -257,6 +334,19 @@ def store_in_app(event: str, title: str, body: str, priority: str) -> None:
         raise DeliveryError(f"Database error: {error}"[:MAX_ERROR_CHARS]) from error
 
 
+def _mail_body(message: Message, event: Event) -> str:
+    """
+    Plain text body of a notification mail, with a signature footer
+
+    Args:
+        message (Message): text
+        event (Event): event (footer)
+    Returns:
+        str: body
+    """
+    return f"{message.body or message.title}{MAIL_SIGNATURE}{footer_of(event.key)}"
+
+
 def deliver(
     endpoint: Endpoint,
     message: Message,
@@ -282,12 +372,12 @@ def deliver(
         bell(event.key, message.title, message.body, message.priority)
         return
     if endpoint.kind == "email":
-        subject = f"{EMAIL_SUBJECT_PREFIX}{message.title}"
+        subject = f"{EMAIL_SUBJECT_PREFIX}{_with_emoji(message.title, event)}"
         mail(
             endpoint.options["account_id"],
             endpoint.options["to"],
             subject,
-            message.body,
+            _mail_body(message, event),
         )
         return
     post(build_call(endpoint, message, event))

@@ -6,6 +6,7 @@ import { ButtonModule } from 'primeng/button';
 import { PopoverModule } from 'primeng/popover';
 import { TooltipModule } from 'primeng/tooltip';
 import { NotificationInbox } from '../notifications/notification-inbox';
+import { notificationLook } from '../notifications/notification-look';
 
 /** Sidebar bell with the in-app notifications. */
 @Component({
@@ -59,7 +60,10 @@ import { NotificationInbox } from '../notifications/notification-inbox';
             [attr.data-priority]="item.priority"
             (click)="open(item)"
           >
-            <span class="dot" aria-hidden="true"></span>
+            @let look = lookOf(item.event);
+            <span class="icon" [attr.data-tone]="look.tone" aria-hidden="true">
+              <i [class]="look.icon"></i>
+            </span>
             <span class="text">
               <strong>{{ item.title }}</strong>
               @if (item.body) {
@@ -67,6 +71,7 @@ import { NotificationInbox } from '../notifications/notification-inbox';
               }
               <small class="ac-muted">{{ item.created + 'Z' | date: 'short' }}</small>
             </span>
+            <span class="dot" aria-hidden="true"></span>
           </button>
         } @empty {
           <small class="ac-muted">No notification yet.</small>
@@ -189,10 +194,48 @@ import { NotificationInbox } from '../notifications/notification-inbox';
       }
     }
 
+    .icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      flex: none;
+      color: var(--look);
+      background: color-mix(in srgb, var(--look) 15%, transparent);
+      font-size: calc(14px * var(--ac-font-scale));
+
+      &[data-tone='blue'] {
+        --look: var(--p-blue-500);
+      }
+      &[data-tone='purple'] {
+        --look: var(--p-violet-500);
+      }
+      &[data-tone='orange'] {
+        --look: var(--p-orange-500);
+      }
+      &[data-tone='red'] {
+        --look: var(--p-red-500);
+      }
+      &[data-tone='green'] {
+        --look: var(--p-green-500);
+      }
+      &[data-tone='teal'] {
+        --look: var(--p-teal-500);
+      }
+      &[data-tone='yellow'] {
+        --look: var(--p-yellow-500);
+      }
+      &[data-tone='gray'] {
+        --look: var(--p-surface-500);
+      }
+    }
+
     .dot {
       width: 8px;
       height: 8px;
-      margin-top: 6px;
+      margin: 6px 0 0 auto;
       border-radius: 50%;
       background: var(--p-primary-color);
       flex: none;
@@ -215,6 +258,7 @@ import { NotificationInbox } from '../notifications/notification-inbox';
 })
 export class NotificationBellComponent {
   protected readonly inbox = inject(NotificationInbox);
+  protected readonly lookOf = notificationLook;
 
   /**
    * Mark a message read when clicked.

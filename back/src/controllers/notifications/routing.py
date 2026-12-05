@@ -3,16 +3,17 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from string import Formatter
 
 from controllers.notifications.config import Condition, Route
 from controllers.notifications.events import BUILTIN_BY_KEY, TEST_EVENT, Event
+from controllers.notifications.style import label_of
 
 WILDCARD = "*"
 GROUP_SUFFIX = ".*"
 EVENT_FIELD = "event"
 MAX_TITLE_CHARS = 250
 MAX_MESSAGE_CHARS = 4_000
-FALLBACK_TITLE = "{event}"
 
 
 @dataclass(frozen=True)
@@ -135,6 +136,50 @@ def render(template: str, event: Event) -> str:
         return template
 
 
+def _placeholders(line: str) -> list[str]:
+    """
+    Names of the `{placeholders}` of a template line
+
+    Args:
+        line (str): template line
+    Returns:
+        list[str]: names, empty for a malformed line
+    """
+    try:
+        return [name for _, name, _, _ in Formatter().parse(line) if name]
+    except ValueError:
+        return []
+
+
+def _is_blank_line(line: str, event: Event) -> bool:
+    """
+    Tell whether every placeholder of a line has an empty value
+
+    Args:
+        line (str): template line
+        event (Event): event
+    Returns:
+        bool: True when the line only holds empty fields (unknown ones count as filled)
+    """
+    names = _placeholders(line)
+    return bool(names) and all(event.fields.get(name) == "" for name in names)
+
+
+def render_lines(template: str, event: Event) -> str:
+    """
+    Render a template, dropping lines whose fields are all empty
+
+    Args:
+        template (str): text with placeholders, one item per line
+        event (Event): event
+    Returns:
+        str: rendered text
+    """
+    lines = template.split("\n")
+    kept = (render(line, event) for line in lines if not _is_blank_line(line, event))
+    return "\n".join(kept)
+
+
 def default_templates(event_key: str) -> tuple[str, str]:
     """
     Title and message used when a route leaves them empty
@@ -161,8 +206,7 @@ def compose(route: Route, event: Event) -> Message:
         Message: title, body, priority
     """
     default_title, default_message = default_templates(event.key)
-    title = render(route.title or default_title, event).strip() or render(
-        FALLBACK_TITLE, event
-    )
-    body = render(route.message or default_message, event).strip()
+    title = render_lines(route.title or default_title, event).strip()
+    title = title or label_of(event.key)
+    body = render_lines(route.message or default_message, event).strip()
     return Message(title[:MAX_TITLE_CHARS], body[:MAX_MESSAGE_CHARS], route.priority)

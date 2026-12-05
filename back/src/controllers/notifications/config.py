@@ -86,6 +86,15 @@ class EndpointKind:
         }
 
 
+# Tapping the phone notification opens this address; its /logo.png becomes the icon.
+OPEN_URL_FIELD = EndpointField(
+    "click",
+    "AthenaCognis URL (opened on tap)",
+    required=False,
+    is_url=True,
+    placeholder="https://athena.example",
+)
+
 ENDPOINT_KINDS: tuple[EndpointKind, ...] = (
     EndpointKind(APP_ENDPOINT_KIND, "In-app (bell)", ()),
     EndpointKind(
@@ -97,6 +106,7 @@ ENDPOINT_KINDS: tuple[EndpointKind, ...] = (
             ),
             EndpointField("topic", "Topic", placeholder="my-athena-alerts"),
             EndpointField("token", "Access token", required=False, secret=True),
+            OPEN_URL_FIELD,
         ),
     ),
     EndpointKind(
@@ -107,6 +117,7 @@ ENDPOINT_KINDS: tuple[EndpointKind, ...] = (
                 "server", "Server", is_url=True, placeholder="https://gotify.example"
             ),
             EndpointField("token", "Application token", secret=True),
+            OPEN_URL_FIELD,
         ),
     ),
     EndpointKind(

@@ -127,11 +127,11 @@ def digest_fields(day: date, counts: DigestCounts) -> dict[str, object]:
         dict[str, object]: fields of `digest.daily`
     """
     lines = [
-        f"{counts.unread_mails} unread mail ({counts.priority_mails} priority)",
-        f"{counts.tasks_today} task(s) due today",
+        f"📬 {counts.unread_mails} unread mail ({counts.priority_mails} priority)",
+        f"✅ {counts.tasks_today} task(s) due today",
     ]
     if counts.tasks_overdue:
-        lines.append(f"{counts.tasks_overdue} overdue task(s)")
+        lines.append(f"🔥 {counts.tasks_overdue} overdue task(s)")
     return {
         "date": day.strftime(DATE_FORMAT),
         "unread_mails": counts.unread_mails,

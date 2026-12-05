@@ -324,7 +324,9 @@ def test_digest_goes_once_a_day_within_its_window(
     assert clock.check(datetime(2026, 12, 3, 7, 1), paris, at, recorder(sent))
     assert not clock.check(datetime(2026, 12, 3, 7, 2), paris, at, recorder(sent))
     assert not clock.check(datetime(2026, 12, 4, 9, 0), paris, at, recorder(sent))
-    assert sent[0][1]["summary"] == "4 unread mail (1 priority)\n2 task(s) due today"
+    assert sent[0][1]["summary"] == (
+        "📬 4 unread mail (1 priority)\n✅ 2 task(s) due today"
+    )
 
 
 def test_digest_counts_tasks_of_the_local_day(bell_db: SessionFactory) -> None:

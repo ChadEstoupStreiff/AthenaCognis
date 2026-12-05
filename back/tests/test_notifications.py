@@ -20,13 +20,21 @@ from controllers.notifications.dispatcher import (
     record,
 )
 from controllers.notifications.events import Event
-from controllers.notifications.routing import Message, compose, holds, matches, render
+from controllers.notifications.routing import (
+    Message,
+    compose,
+    holds,
+    matches,
+    render,
+    render_lines,
+)
 from controllers.notifications.senders import (
     DeliveryError,
     HttpCall,
     build_call,
     deliver,
 )
+from controllers.notifications.style import style_of
 from db.models import NotificationLog, Task
 from tests.conftest import SessionFactory
 
@@ -197,7 +205,7 @@ def test_compose_uses_event_defaults_when_route_text_is_empty() -> None:
     message = compose(
         route, Event("job.failed", {"job": "OCR", "file": "a.pdf", "error": "x"})
     )
-    assert message == Message("OCR failed", "a.pdf: x", "high")
+    assert message == Message("OCR failed", "📄 a.pdf\nx", "high")
 
 
 def test_builds_calls_for_each_http_endpoint() -> None:
@@ -212,21 +220,123 @@ def test_builds_calls_for_each_http_endpoint() -> None:
     assert ntfy.url == "https://ntfy.sh"
     assert ntfy.json_body["topic"] == "athena"
     assert ntfy.json_body["priority"] == 5
+    assert ntfy.json_body["tags"] == ["envelope"]
+    assert "click" not in ntfy.json_body
     assert "Authorization" not in ntfy.headers
     discord = build_call(parse_endpoints([DISCORD])[0], message, BOSS_MAIL)
-    assert discord.json_body == {"content": "**Title**\nBody"}
+    embed = discord.json_body["embeds"][0]  # type: ignore[index]
+    assert embed["title"] == "📧 Title"
+    assert embed["description"] == "Body"
+    assert embed["color"] == 0x3B82F6
+    assert embed["footer"] == {"text": "AthenaCognis · Mail received"}
     telegram = Endpoint(
         "t", "T", "telegram", True, {"bot_token": "123:abc", "chat_id": "42"}
     )
     call = build_call(telegram, Message("T", "B", "low"), BOSS_MAIL)
     assert call.url == "https://api.telegram.org/bot123:abc/sendMessage"
     assert call.json_body["disable_notification"] is True
+    assert call.json_body["parse_mode"] == "HTML"
     hook = Endpoint(
         "w", "W", "webhook", True, {"url": "https://x", "authorization": "Bearer k"}
     )
     webhook = build_call(hook, message, BOSS_MAIL)
     assert webhook.headers == {"Authorization": "Bearer k"}
     assert webhook.json_body["fields"] == BOSS_MAIL.fields
+
+
+def test_compose_drops_lines_whose_fields_are_empty() -> None:
+    """
+    Skip a default line when its only field is empty, keep unknown placeholders
+
+    Returns:
+        None
+    """
+    route = parse_routes([route_with(title="", message="", events=["*"])])[0]
+    meeting = Event(
+        "calendar.event_soon",
+        {"title": "Standup", "minutes": "15", "start": "09:00", "location": ""},
+    )
+    assert compose(route, meeting).body == "🕒 09:00"
+    assert render_lines("{missing}\n{location}", meeting) == "{missing}"
+
+
+def test_compose_falls_back_to_the_event_label_for_an_empty_title() -> None:
+    """
+    Use the event label when the title renders empty
+
+    Returns:
+        None
+    """
+    route = parse_routes([route_with(title="{sender_name}")])[0]
+    message = compose(route, Event("mail.received", {"sender_name": ""}))
+    assert message.title == "Mail received"
+
+
+@pytest.mark.parametrize(
+    ("event_key", "emoji", "tag"),
+    [
+        ("mail.received", "📧", "envelope"),
+        ("mail.sync_failed", "⚠️", "warning"),
+        ("job.failed", "⚠️", "warning"),
+        ("custom.thing", "🔔", "bell"),
+    ],
+)
+def test_style_of_events(event_key: str, emoji: str, tag: str) -> None:
+    """
+    Give each event kind its emoji and ntfy tag, failures share one look
+
+    Args:
+        event_key (str): event kind
+        emoji (str): expected emoji
+        tag (str): expected ntfy tag
+    Returns:
+        None
+    """
+    style = style_of(event_key)
+    assert (style.emoji, style.ntfy_tag) == (emoji, tag)
+
+
+def test_phone_endpoints_open_the_app_on_tap() -> None:
+    """
+    Add click URL and icon to ntfy, click extras to Gotify, when the URL is set
+
+    Returns:
+        None
+    """
+    message = Message("Title", "Body", "normal")
+    ntfy = parse_endpoints(
+        [{**NTFY, "options": {**NTFY["options"], "click": "https://athena.lan/"}}]  # type: ignore[dict-item]
+    )[0]
+    call = build_call(ntfy, message, BOSS_MAIL)
+    assert call.json_body["click"] == "https://athena.lan"
+    assert call.json_body["icon"] == "https://athena.lan/logo.png"
+    gotify = Endpoint(
+        "g",
+        "G",
+        "gotify",
+        True,
+        {"server": "https://g.lan", "token": "k", "click": "https://athena.lan"},
+    )
+    body = build_call(gotify, message, BOSS_MAIL).json_body
+    assert body["title"] == "📧 Title"
+    assert body["extras"] == {
+        "client::notification": {"click": {"url": "https://athena.lan"}}
+    }
+
+
+def test_slack_call_escapes_markup_and_colors_the_attachment() -> None:
+    """
+    Escape Slack markup and color the attachment with the event accent
+
+    Returns:
+        None
+    """
+    slack = Endpoint("s", "S", "slack", True, {"url": "https://hooks.slack"})
+    body = build_call(slack, Message("A<b>", "x & y", "normal"), BOSS_MAIL).json_body
+    attachment = body["attachments"][0]  # type: ignore[index]
+    assert attachment["color"] == "#3b82f6"
+    assert attachment["blocks"][0]["text"]["text"] == "*📧 A&lt;b&gt;*\nx &amp; y"
+    assert body["text"] == "📧 A<b>"
 
 
 def test_email_endpoint_sends_mail_instead_of_http() -> None:
@@ -259,7 +369,14 @@ def test_email_endpoint_sends_mail_instead_of_http() -> None:
     deliver(
         endpoint, Message("Hi", "Body", "normal"), BOSS_MAIL, posted.append, fake_mail
     )
-    assert sent == [("acc", "me@x.org", "[AthenaCognis] Hi", "Body")]
+    assert sent == [
+        (
+            "acc",
+            "me@x.org",
+            "[AthenaCognis] 📧 Hi",
+            "Body\n\n-- \nAthenaCognis · Mail received",
+        )
+    ]
     assert posted == []
 
 

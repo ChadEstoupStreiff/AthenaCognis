@@ -82,16 +82,16 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "Mail rule matched",
         "A mail rule acted on a received message.",
         ("account", "rule", "sender", "subject", "actions"),
-        "Rule {rule} matched",
-        "{sender}: {subject} ({actions})",
+        "Rule “{rule}” matched",
+        "{subject}\n✉️ {sender}\n⚙️ {actions}",
     ),
     EventType(
         MAIL_SEND_FAILED,
         "Mail not sent",
         "A message of the Outbox could not be sent.",
         ("account", "to", "subject", "error"),
-        "Mail not sent",
-        "{subject} to {to}: {error}",
+        "Mail not sent: {subject}",
+        "✉️ To {to}\n{error}",
     ),
     EventType(
         MAIL_SYNC_FAILED,
@@ -107,7 +107,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "An event of a linked agenda (Activity → Agenda) starts soon.",
         ("title", "start", "minutes", "location", "calendar"),
         "In {minutes} min: {title}",
-        "{start} {location}",
+        "🕒 {start}\n📍 {location}",
     ),
     EventType(
         TASK_DUE_SOON,
@@ -115,7 +115,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "An open task reaches its end date soon.",
         ("title", "description", "due", "minutes", "priority"),
         "Due in {minutes} min: {title}",
-        "Due {due}\n{description}",
+        "🕒 Due {due}\n{description}",
     ),
     EventType(
         TASK_DUE,
@@ -123,7 +123,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "An open task reached its end date.",
         ("title", "description", "due", "priority"),
         "Task due: {title}",
-        "Due {due}\n{description}",
+        "🕒 Due {due}\n{description}",
     ),
     EventType(
         ACTIVITY_GENERATED,
@@ -131,7 +131,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "An activity summary or time entries were generated.",
         ("period", "result"),
         "Activity report ready",
-        "{period}: {result}",
+        "🗓️ {period}\n{result}",
     ),
     EventType(
         ACTIVITY_FAILED,
@@ -139,7 +139,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "An activity summary could not be generated.",
         ("period", "error"),
         "Activity generation failed",
-        "{period}: {error}",
+        "🗓️ {period}\n{error}",
     ),
     EventType(
         JOB_COMPLETED,
@@ -147,7 +147,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "A background job (OCR, summary, transcription, preview...) finished.",
         ("job", "file", "result"),
         "{job} finished",
-        "{file}",
+        "📄 {file}",
     ),
     EventType(
         JOB_FAILED,
@@ -155,7 +155,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "A background job (OCR, summary, transcription, preview...) failed.",
         ("job", "file", "error"),
         "{job} failed",
-        "{file}: {error}",
+        "📄 {file}\n{error}",
     ),
     EventType(
         UPDATE_AVAILABLE,
@@ -163,7 +163,7 @@ BUILTIN_EVENTS: tuple[EventType, ...] = (
         "A new AthenaCognis version is on GitHub.",
         ("behind_by", "branch"),
         "AthenaCognis update available",
-        "{behind_by} new change(s) on {branch}. Run the start launcher to update.",
+        "{behind_by} new change(s) on {branch}.\nRun the start launcher to update.",
     ),
     EventType(
         DISK_LOW,
