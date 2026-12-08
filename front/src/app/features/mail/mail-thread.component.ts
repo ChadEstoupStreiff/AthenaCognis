@@ -117,12 +117,27 @@ export interface ThreadAttachment {
 }
 
 /**
+ * Key of one attachment in the downloading set.
+ *
+ * @param messageId - Message id.
+ * @param index - Attachment position.
+ * @returns Unique key.
+ */
+export function attachmentKey(messageId: string, index: number): string {
+  return `${messageId}#${String(index)}`;
+}
+
+/**
  * Icon of an attachment chip.
  *
  * @param filename - File name.
+ * @param isDownloading - Download in progress (spinner).
  * @returns PrimeIcons class (download icon when it has no preview).
  */
-export function attachmentIcon(filename: string): string {
+export function attachmentIcon(filename: string, isDownloading = false): string {
+  if (isDownloading) {
+    return 'pi pi-spin pi-spinner';
+  }
   const kind = previewType(filename)?.kind;
   return kind === undefined ? 'pi pi-download' : ATTACHMENT_ICONS[kind];
 }
@@ -281,13 +296,16 @@ export function cardId(id: string): string {
               @if (mail.attachments.length) {
                 <div class="attachments" aria-label="Attachments">
                   @for (name of mail.attachments; track $index) {
+                    @let isDownloading = downloading().has(attachmentKey(mail.id, $index));
                     <button
                       type="button"
                       class="attachment"
                       [title]="attachmentHint(name)"
+                      [disabled]="isDownloading"
+                      [attr.aria-busy]="isDownloading"
                       (click)="openAttachment.emit({ mail, index: $index })"
                     >
-                      <i [class]="attachmentIcon(name)"></i>
+                      <i [class]="attachmentIcon(name, isDownloading)"></i>
                       <span>{{ name }}</span>
                     </button>
                   }
@@ -483,6 +501,10 @@ export function cardId(id: string): string {
       &:hover {
         border-color: var(--p-primary-color);
       }
+
+      &:disabled {
+        cursor: progress;
+      }
     }
     .card-actions {
       display: flex;
@@ -531,6 +553,8 @@ export class MailThreadComponent {
   readonly replyAll = output<MailDetail>();
   /** Forward one message. */
   readonly forward = output<MailDetail>();
+  /** Attachments being downloaded ({@link attachmentKey}), shown with a spinner. */
+  readonly downloading = input<ReadonlySet<string>>(new Set());
   /** Attachment chip clicked. */
   readonly openAttachment = output<ThreadAttachment>();
 
@@ -571,6 +595,7 @@ export class MailThreadComponent {
   protected readonly mailDateTime = mailDateTime;
   protected readonly attachmentIcon = attachmentIcon;
   protected readonly attachmentHint = attachmentHint;
+  protected readonly attachmentKey = attachmentKey;
   protected readonly cardId = cardId;
   protected readonly isEmptyBody = isEmptyBody;
   protected readonly parseAddressList = parseAddressList;

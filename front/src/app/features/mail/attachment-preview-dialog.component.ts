@@ -13,7 +13,8 @@ import {
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
-import { triggerDownload } from '../../core/files/files.api';
+import { saveBlob, triggerDownload } from '../../core/files/files.api';
+import { NotifyService } from '../../core/notify/notify.service';
 import { MailApi } from '../../core/mail/mail.api';
 import { type AttachmentPreviewKind, type AttachmentRef, previewType } from './attachment-preview';
 
@@ -70,7 +71,12 @@ interface LoadedAttachment {
         }
       </div>
       <ng-template #footer>
-        <p-button label="Download" icon="pi pi-download" (onClick)="download()" />
+        <p-button
+          label="Download"
+          icon="pi pi-download"
+          [loading]="downloading()"
+          (onClick)="download()"
+        />
       </ng-template>
     </p-dialog>
   `,
@@ -111,6 +117,7 @@ interface LoadedAttachment {
 export class MailAttachmentPreviewComponent {
   private readonly mail = inject(MailApi);
   private readonly sanitizer = inject(DomSanitizer);
+  private readonly notify = inject(NotifyService);
 
   /** Attachment shown. */
   readonly attachment = input.required<AttachmentRef>();
@@ -121,6 +128,8 @@ export class MailAttachmentPreviewComponent {
     params: () => this.attachment(),
     loader: ({ params }) => this.load(params),
   });
+  /** Download fetching the file (preview not loaded yet). */
+  protected readonly downloading = signal(false);
   /** Object URL of the loaded blob (revoked when replaced or closed). */
   protected readonly objectUrl = signal<string | null>(null);
   /** Same URL outside the signal graph (the effect must not track what it writes). */
@@ -142,10 +151,25 @@ export class MailAttachmentPreviewComponent {
     });
   }
 
-  /** Save the file: the loaded blob when ready, else a direct download. */
-  protected download(): void {
+  /** Save the file: the loaded blob when ready, else fetch it first (button spinner). */
+  protected async download(): Promise<void> {
     const { messageId, index, filename } = this.attachment();
-    triggerDownload(this.objectUrl() ?? this.mail.attachmentUrl(messageId, index), filename);
+    const loadedUrl = this.objectUrl();
+    if (loadedUrl !== null) {
+      triggerDownload(loadedUrl, filename);
+      return;
+    }
+    if (this.downloading()) {
+      return;
+    }
+    this.downloading.set(true);
+    try {
+      saveBlob(await this.mail.attachment(messageId, index), filename);
+    } catch {
+      this.notify.error('Download failed', filename);
+    } finally {
+      this.downloading.set(false);
+    }
   }
 
   /**

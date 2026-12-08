@@ -38,6 +38,8 @@ torchvision
 
 # MAIL (Exchange EWS)
 exchangelib
+# MAIL (IMAP IDLE push)
+imapclient==3.0.*
 
 # AUTH (passkeys)
 webauthn

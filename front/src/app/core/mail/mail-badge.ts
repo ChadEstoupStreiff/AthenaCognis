@@ -4,12 +4,13 @@ import { SettingsStore } from '../settings/settings.store';
 import { DataSync } from '../state/data-sync.service';
 import { latestValue } from '../state/latest-value';
 import { MailApi } from './mail.api';
+import { MailEvents } from './mail-events';
 
 /** Box whose unread mail the navigation badge counts. */
 export const MAIL_BADGE_VIEW: MailView = 'inbox';
 /** Largest count shown as is; above it the badge reads `99+`. */
 export const MAIL_BADGE_MAX = 99;
-/** Mail is fetched in the background by the backend: re-read the count this often. */
+/** Fallback while the live mail stream is down: re-read the count this often. */
 const MAIL_BADGE_REFRESH_MS = 60_000;
 
 /**
@@ -31,6 +32,7 @@ export class MailBadge {
   private readonly mail = inject(MailApi);
   private readonly settings = inject(SettingsStore);
   private readonly sync = inject(DataSync);
+  private readonly events = inject(MailEvents);
   private readonly tick = signal(0);
 
   private readonly counts = resource({
@@ -47,10 +49,12 @@ export class MailBadge {
     this.settings.get('mail_nav_badge') ? badgeText(this.latest()[MAIL_BADGE_VIEW] ?? 0) : null,
   );
 
-  /** Poll the count while the app is open. */
+  /** Follow live mail changes; poll the count only while the stream is down. */
   constructor() {
     const timer = setInterval(() => {
-      this.tick.update((value) => value + 1);
+      if (!this.events.connected()) {
+        this.tick.update((value) => value + 1);
+      }
     }, MAIL_BADGE_REFRESH_MS);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);

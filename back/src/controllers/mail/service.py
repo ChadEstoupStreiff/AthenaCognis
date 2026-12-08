@@ -8,7 +8,14 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from controllers.mail import activity_flags, store, sync_progress, trash, uploads
+from controllers.mail import (
+    activity_flags,
+    live_events,
+    store,
+    sync_progress,
+    trash,
+    uploads,
+)
 from controllers.mail.assistant import (
     MAX_DIGEST_MAILS,
     LlmCall,
@@ -19,6 +26,7 @@ from controllers.mail.assistant import (
 )
 from controllers.mail.compose import compose_body
 from controllers.mail.imap_client import FetchedMail, MailServerError
+from controllers.mail.live_events import MailEvent
 from controllers.mail.parser import (
     Attachment,
     AttachmentNotFoundError,
@@ -147,7 +155,9 @@ def _sync_account_locked(account_id: str, limit: int) -> SyncResult:
         _record_sync(account_id, str(error))
         return SyncResult(account_id, 0, str(error))
     _record_sync(account_id, None)
-    _sync_folders(link, account_id, limit)
+    stored_in_folders = _sync_folders(link, account_id, limit)
+    if count + stored_in_folders:
+        live_events.publish(MailEvent("synced", account_id, count + stored_in_folders))
     sync_progress.set_step(account_id, sync_progress.STEP_TRASH)
     trash.trash_due()
     return SyncResult(account_id, count)

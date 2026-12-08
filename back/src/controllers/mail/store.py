@@ -780,6 +780,50 @@ class MessageFilters:
     category: str | None = None
     unread: bool | None = None
     attachments: bool | None = None
+    subject_text: str | None = None
+
+
+def _like_pattern(text: str | None) -> str | None:
+    """
+    Build a LIKE pattern matching a text anywhere
+
+    Args:
+        text (str | None): searched text
+    Returns:
+        str | None: `%text%`, None when blank
+    """
+    if text is None or not text.strip():
+        return None
+    return f"%{text.strip()}%"
+
+
+def text_conditions(filters: MessageFilters) -> list[ColumnElement[bool]]:
+    """
+    SQL conditions of the sender, recipient and subject text filters
+
+    Args:
+        filters (MessageFilters): filters
+    Returns:
+        list[ColumnElement[bool]]: conditions, all required
+    """
+    conditions: list[ColumnElement[bool]] = []
+    from_pattern = _like_pattern(filters.from_text)
+    if from_pattern is not None:
+        conditions.append(
+            or_(
+                MailMessage.sender_email.like(from_pattern),
+                MailMessage.sender_name.like(from_pattern),
+            )
+        )
+    to_pattern = _like_pattern(filters.to_text)
+    if to_pattern is not None:
+        conditions.append(
+            or_(MailMessage.recipients.like(to_pattern), MailMessage.cc.like(to_pattern))
+        )
+    subject_pattern = _like_pattern(filters.subject_text)
+    if subject_pattern is not None:
+        conditions.append(MailMessage.subject.like(subject_pattern))
+    return conditions
 
 
 def filter_conditions(filters: MessageFilters) -> list[ColumnElement[bool]]:
@@ -791,20 +835,7 @@ def filter_conditions(filters: MessageFilters) -> list[ColumnElement[bool]]:
     Returns:
         list[ColumnElement[bool]]: conditions, all required
     """
-    conditions: list[ColumnElement[bool]] = []
-    if filters.from_text and filters.from_text.strip():
-        pattern = f"%{filters.from_text.strip()}%"
-        conditions.append(
-            or_(
-                MailMessage.sender_email.like(pattern),
-                MailMessage.sender_name.like(pattern),
-            )
-        )
-    if filters.to_text and filters.to_text.strip():
-        pattern = f"%{filters.to_text.strip()}%"
-        conditions.append(
-            or_(MailMessage.recipients.like(pattern), MailMessage.cc.like(pattern))
-        )
+    conditions = text_conditions(filters)
     if filters.since is not None:
         conditions.append(MailMessage.date >= datetime.combine(filters.since, time.min))
     if filters.until is not None:

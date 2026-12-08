@@ -17,6 +17,7 @@ from controllers.mail import (
     activity_flags,
     ai_routing,
     batch,
+    live_events,
     outbox,
     rule_conditions,
     service,
@@ -470,6 +471,24 @@ def test_sync_stores_remote_ids_and_skips_known(
     assert fake.cursors[1].last_uid == 1
 
 
+def test_sync_publishes_live_event_only_when_mail_was_stored(
+    factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Tell the open browser streams about new mail, stay silent on empty syncs
+
+    Returns:
+        None
+    """
+    published: list[live_events.MailEvent] = []
+    monkeypatch.setattr(live_events, "publish", published.append)
+    fake = FakeTransport([FetchedMail(1, make_raw("Sub", "body"), False, False, remote_id="r1")])
+    monkeypatch.setattr(service, "transport_for", lambda link: fake)
+    service.sync_account(ACCOUNT_ID)
+    service.sync_account(ACCOUNT_ID)
+    assert published == [live_events.MailEvent("synced", ACCOUNT_ID, 1)]
+
+
 def test_sync_reports_steps_then_clears_them(
     factory: SessionFactory, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -756,7 +775,7 @@ def test_rows_carry_the_sender_contact_for_its_photo(client: TestClient) -> None
 
 def test_search_filters_combine(client: TestClient) -> None:
     """
-    Filter by sender text, recipients, dates, category, unread and attachments
+    Filter by sender text, recipients, subject, dates, category, unread and attachments
 
     Returns:
         None
@@ -782,6 +801,8 @@ def test_search_filters_combine(client: TestClient) -> None:
 
     assert filtered(from_text="BOB") == ["Mail 2"]
     assert filtered(to_text="team@") == ["Mail 1"]
+    assert filtered(subject_text="ail 2") == ["Mail 2"]
+    assert filtered(subject_text="  ") == ["Mail 3", "Mail 2", "Mail 1"]
     assert filtered(attachments="true") == ["Mail 1"]
     assert filtered(unread="true", category="person") == ["Mail 1"]
     assert filtered(category="newsletter") == ["Mail 3"]

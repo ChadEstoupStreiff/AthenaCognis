@@ -53,6 +53,20 @@ export function triggerDownload(url: string, fileName = ''): void {
   anchor.remove();
 }
 
+/**
+ * Save a fetched blob as a browser download.
+ *
+ * @param blob - File content.
+ * @param fileName - Suggested file name.
+ */
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  triggerDownload(url, fileName);
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  });
+}
+
 /** Files: URLs, metadata, reads, uploads, deletes, moves, relations, zips. */
 @Injectable({ providedIn: 'root' })
 export class FilesApi {
@@ -285,10 +299,6 @@ export class FilesApi {
     const blob = await firstValueFrom(
       this.http.post(backendUrl('/files/download-zip'), paths, { responseType: 'blob' }),
     );
-    const url = URL.createObjectURL(blob);
-    triggerDownload(url, 'selection.zip');
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    });
+    saveBlob(blob, 'selection.zip');
   }
 }

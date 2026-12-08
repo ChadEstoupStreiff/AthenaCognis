@@ -11,6 +11,7 @@ describe('mail filters', () => {
     expect(filterParams(filters)).toEqual({
       from_text: 'ann',
       to_text: null,
+      subject_text: null,
       since: null,
       until: null,
       category: null,

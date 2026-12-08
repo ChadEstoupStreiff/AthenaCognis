@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from controllers.mail import ai_routing, rule_conditions, rule_log, store
+from controllers.mail import ai_routing, live_events, rule_conditions, rule_log, store
 from controllers.mail.folders import rule_accounts
 from controllers.mail.imap_client import ServerFolder
 from controllers.mail.rule_actions import (
@@ -613,7 +613,12 @@ def route_by_account(message_ids: Sequence[str]) -> set[str]:
     acted: set[str] = set()
     for account_id, ids in accounts.items():
         with account_lock(account_id):
-            acted.update(route(ids))
+            acted_here = route(ids)
+        if acted_here:
+            live_events.publish(
+                live_events.MailEvent("routed", account_id, len(acted_here))
+            )
+        acted.update(acted_here)
     return acted
 
 

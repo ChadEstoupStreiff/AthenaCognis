@@ -1,5 +1,5 @@
 import type { MailDetail } from '@domain/contracts';
-import { displayOrder } from './mail-thread.component';
+import { attachmentIcon, attachmentKey, displayOrder } from './mail-thread.component';
 
 const mails = ['a', 'b', 'c'].map((id) => ({ id }) as MailDetail);
 
@@ -10,5 +10,21 @@ describe('displayOrder', () => {
 
   it('keeps the oldest first otherwise', () => {
     expect(displayOrder(mails, false).map((mail) => mail.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('attachmentIcon', () => {
+  it('shows a spinner while downloading', () => {
+    expect(attachmentIcon('report.zip', true)).toBe('pi pi-spin pi-spinner');
+  });
+
+  it('shows the download icon for files without a preview', () => {
+    expect(attachmentIcon('report.zip')).toBe('pi pi-download');
+  });
+});
+
+describe('attachmentKey', () => {
+  it('tells attachments of one message apart', () => {
+    expect(attachmentKey('m1', 0)).not.toBe(attachmentKey('m1', 1));
   });
 });

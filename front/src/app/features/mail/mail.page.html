@@ -492,17 +492,11 @@
             }
           </div>
           <div class="search-row">
-            <p-iconfield>
-              <p-inputicon class="pi pi-search" />
-              <input
-                pInputText
-                placeholder="Search mail…"
-                acSearchHistory="mail"
-                [ngModel]="query()"
-                (ngModelChange)="search($event)"
-                aria-label="Search mail"
-              />
-            </p-iconfield>
+            <ac-mail-search-bar
+              class="search-bar"
+              [query]="query()"
+              (queryChange)="search($event)"
+            />
             <p-button
               [label]="filterCount() > 0 ? 'Filters · ' + filterCount() : 'Filters'"
               icon="pi pi-filter"
@@ -958,6 +952,7 @@
             [allowImages]="allowImages()"
             [newestFirst]="settings.get('mail_thread_newest_first')"
             [collapseSignature]="settings.get('mail_collapse_signature')"
+            [downloading]="downloadingAttachments()"
             (reply)="compose.set({ replyTo: $event, to: null })"
             (replyAll)="compose.set({ replyTo: $event, replyAll: true, to: null })"
             (forward)="compose.set({ replyTo: null, forwardOf: $event, to: null })"

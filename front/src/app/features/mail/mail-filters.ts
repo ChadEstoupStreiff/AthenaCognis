@@ -7,6 +7,8 @@ export type TriState = 'any' | 'yes' | 'no';
 export interface MailFilters {
   readonly fromText: string;
   readonly toText: string;
+  /** Text in the subject (typed as `subject:` in the search bar). */
+  readonly subjectText: string;
   /** First day included (`YYYY-MM-DD`), empty = none. */
   readonly since: string;
   /** Last day included (`YYYY-MM-DD`), empty = none. */
@@ -20,6 +22,7 @@ export interface MailFilters {
 export const EMPTY_FILTERS: MailFilters = {
   fromText: '',
   toText: '',
+  subjectText: '',
   since: '',
   until: '',
   category: null,
@@ -56,6 +59,7 @@ export function filterParams(filters: MailFilters): Record<string, string | bool
   return {
     from_text: textParam(filters.fromText),
     to_text: textParam(filters.toText),
+    subject_text: textParam(filters.subjectText),
     since: datesUsable ? textParam(filters.since) : null,
     until: datesUsable ? textParam(filters.until) : null,
     category: filters.category,

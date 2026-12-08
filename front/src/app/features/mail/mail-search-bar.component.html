@@ -1,0 +1,105 @@
+<!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+<div class="bar" [class.focused]="focused()" (click)="focusInput()">
+  <i class="pi pi-search bar-icon" aria-hidden="true"></i>
+  @for (pill of pills(); track $index) {
+    <span class="pill" [title]="pill.label">
+      @if (pillAvatar(pill); as avatar) {
+        <span class="avatar" [style.background]="avatar.background" [style.color]="avatar.color">{{
+          avatar.initials
+        }}</span>
+      }
+      <span class="pill-key">{{ pill.negated ? '-' : '' }}{{ pill.name }}:</span>
+      <span class="pill-value">{{ pill.value }}</span>
+      <button
+        type="button"
+        class="pill-remove"
+        [attr.aria-label]="'Remove ' + pill.label"
+        (click)="removePill($index); $event.stopPropagation()"
+      >
+        <i class="pi pi-times"></i>
+      </button>
+    </span>
+  }
+  <input
+    #input
+    class="bar-input"
+    type="text"
+    role="combobox"
+    aria-label="Search mail"
+    aria-autocomplete="list"
+    aria-controls="mail-search-suggestions"
+    autocomplete="off"
+    spellcheck="false"
+    [attr.aria-expanded]="open()"
+    [attr.aria-activedescendant]="active() >= 0 ? 'mail-search-option-' + active() : null"
+    [placeholder]="pills().length === 0 ? 'Search mail… try from: to: subject: is:unread' : ''"
+    (input)="onInput(input.value)"
+    (keydown)="onKeydown($event)"
+    (focus)="onFocus()"
+    (blur)="onBlur()"
+  />
+  @if (!isEmpty()) {
+    <button
+      type="button"
+      class="bar-clear"
+      aria-label="Clear search"
+      (click)="clear(); $event.stopPropagation()"
+    >
+      <i class="pi pi-times-circle"></i>
+    </button>
+  }
+</div>
+
+@if (open()) {
+  <ul
+    id="mail-search-suggestions"
+    class="suggestions"
+    role="listbox"
+    [style.top.px]="box().top"
+    [style.left.px]="box().left"
+    [style.width.px]="box().width"
+  >
+    @for (
+      suggestion of suggestions();
+      track suggestion.kind + suggestion.insert;
+      let index = $index
+    ) {
+      <!-- Keyboard picking goes through the input (combobox): rows are pointer targets only. -->
+      <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events, @angular-eslint/template/interactive-supports-focus -->
+      <li
+        role="option"
+        [id]="'mail-search-option-' + index"
+        [class.active]="index === active()"
+        [attr.aria-selected]="index === active()"
+        (mousedown)="$event.preventDefault()"
+        (click)="pick(suggestion)"
+        (mouseenter)="active.set(index)"
+      >
+        <span class="row-main">
+          @if (suggestion.kind === 'history') {
+            <i class="pi pi-history row-icon" aria-hidden="true"></i>
+            <span class="row-text">{{ suggestion.label }}</span>
+          } @else {
+            <span class="pill pill-preview">
+              @if (suggestion.avatar; as name) {
+                <span
+                  class="avatar"
+                  [style.background]="rowAvatar(name).background"
+                  [style.color]="rowAvatar(name).color"
+                  >{{ rowAvatar(name).initials }}</span
+                >
+              }
+              @if (suggestion.prefix) {
+                <span class="pill-key">{{ suggestion.prefix }}</span>
+                <span class="pill-value">{{ suggestion.label }}</span>
+              } @else {
+                <span class="pill-key">{{ suggestion.label }}</span>
+              }
+            </span>
+          }
+        </span>
+        <span class="row-detail">{{ suggestion.detail }}</span>
+      </li>
+    }
+  </ul>
+}

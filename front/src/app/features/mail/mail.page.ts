@@ -28,8 +28,6 @@ import type {
   SenderFlag,
 } from '@domain/contracts';
 import { ButtonModule } from 'primeng/button';
-import { IconFieldModule } from 'primeng/iconfield';
-import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { type Menu, MenuModule } from 'primeng/menu';
@@ -40,6 +38,7 @@ import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { MailApi } from '../../core/mail/mail.api';
+import { MailEvents } from '../../core/mail/mail-events';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AutosaveController } from '../../core/state/autosave';
 import { SettingsStore } from '../../core/settings/settings.store';
@@ -52,7 +51,7 @@ import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { persistedWidth } from '../../shared/ui/persisted-width';
 import { ResizeHandleComponent } from '../../shared/ui/resize-handle.component';
 import { SaveStatusComponent } from '../../shared/ui/save-status.component';
-import { triggerDownload } from '../../core/files/files.api';
+import { saveBlob } from '../../core/files/files.api';
 import { type AttachmentRef, previewType } from './attachment-preview';
 import { MailAttachmentPreviewComponent } from './attachment-preview-dialog.component';
 import { MailComposeDialogComponent } from './compose-dialog.component';
@@ -61,7 +60,10 @@ import { MailDraftsStore } from './drafts.store';
 import { MailAddressesComponent } from './mail-addresses.component';
 import { MailFiltersPanelComponent } from './mail-filters-panel.component';
 import { activeFilterCount, EMPTY_FILTERS, filterParams, type MailFilters } from './mail-filters';
+import { MailSearchBarComponent } from './mail-search-bar.component';
+import { mergeFilters, parseSearch } from './mail-search-query';
 import {
+  attachmentKey,
   MailThreadComponent,
   type ThreadAttachment,
   type ThreadJump,
@@ -116,7 +118,7 @@ const ACTIVITY_ON_STYLE = {
 };
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 250;
-/** Reload of the stored mail while the page is open (the backend fetches in the background). */
+/** Fallback reload of the stored mail while the live mail stream is down. */
 const AUTO_REFRESH_MS = 60_000;
 const NOTE_ROWS = 3;
 const PREVIEW_POLL_MS = 4_000;
@@ -137,7 +139,6 @@ const LARGE_AVATAR_SIZE = 42;
 const FOLDER_INDENT = 14;
 /** Drag payload type of mail rows (ids as JSON). */
 const MAIL_DRAG_TYPE = 'application/x-ac-mail-ids';
-import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 /** What the compose dialog opens with. */
 interface ComposeRequest {
@@ -185,13 +186,11 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
 @Component({
   selector: 'ac-mail-page',
   imports: [
-    SearchHistoryDirective,
+    MailSearchBarComponent,
     FormsModule,
     NgTemplateOutlet,
     RouterLink,
     ButtonModule,
-    IconFieldModule,
-    InputIconModule,
     InputTextModule,
     SelectModule,
     SelectButtonModule,
@@ -233,6 +232,7 @@ export class MailPage {
   /** Trash: deleted mail and drafts (count in the sidebar). */
   protected readonly trash = inject(MailTrashStore);
   private readonly sync = inject(DataSync);
+  private readonly mailEvents = inject(MailEvents);
   private readonly notify = inject(NotifyService);
   private readonly confirm = inject(ConfirmationService);
   protected readonly settings = inject(SettingsStore);
@@ -318,6 +318,8 @@ export class MailPage {
   protected readonly filterCount = computed(() => activeFilterCount(this.filters()));
   protected readonly emptyFilters = EMPTY_FILTERS;
   private readonly debouncedQuery = signal('');
+  /** Search bar operators (`from:`, `is:unread`…) and free text, as sent to the backend. */
+  private readonly parsedQuery = computed(() => parseSearch(this.debouncedQuery()));
   protected readonly senderFilter = signal<string | null>(null);
   /** Open server folder (replaces the view), null = a mailbox view. */
   protected readonly folder = signal<MailFolder | null>(null);
@@ -371,6 +373,8 @@ export class MailPage {
   protected readonly composeMinimized = signal(false);
   /** Attachment shown in the preview dialog. */
   protected readonly attachmentPreview = signal<AttachmentRef | null>(null);
+  /** Attachments being fetched for a download ({@link attachmentKey}). */
+  protected readonly downloadingAttachments = signal<ReadonlySet<string>>(new Set());
   protected readonly note = signal('');
 
   protected readonly accounts = resource({
@@ -462,9 +466,9 @@ export class MailPage {
             view: this.view(),
             accountIds: this.listAccounts(),
             folder: this.sharedFolder()?.name ?? this.folder()?.name ?? null,
-            search: this.debouncedQuery(),
+            search: this.parsedQuery().text,
             sender: this.senderFilter(),
-            filters: filterParams(this.filters()),
+            filters: filterParams(mergeFilters(this.filters(), this.parsedQuery().filters)),
             pinnedFirst: this.settings.get('mail_pinned_first'),
             limit: this.limit(),
             version: this.sync.version('mail')(),
@@ -616,7 +620,11 @@ export class MailPage {
       }
     });
     const timer = setInterval(() => {
-      if (this.hasAccounts() && this.settings.get('mail_auto_fetch')) {
+      if (
+        this.hasAccounts() &&
+        this.settings.get('mail_auto_fetch') &&
+        !this.mailEvents.connected()
+      ) {
         this.sync.invalidate('mail');
       }
     }, AUTO_REFRESH_MS);
@@ -1295,10 +1303,40 @@ export class MailPage {
   protected openAttachment(mail: MailDetail, index: number): void {
     const filename = mail.attachments[index] ?? '';
     if (previewType(filename) === null) {
-      triggerDownload(this.mail.attachmentUrl(mail.id, index), filename);
+      void this.downloadAttachment(mail.id, index, filename);
       return;
     }
     this.attachmentPreview.set({ messageId: mail.id, index, filename });
+  }
+
+  /**
+   * Fetch an attachment then save it, flagged as downloading meanwhile (chip spinner).
+   *
+   * @param messageId - Message id.
+   * @param index - Attachment position.
+   * @param filename - Saved file name.
+   */
+  private async downloadAttachment(
+    messageId: string,
+    index: number,
+    filename: string,
+  ): Promise<void> {
+    const key = attachmentKey(messageId, index);
+    if (this.downloadingAttachments().has(key)) {
+      return;
+    }
+    this.downloadingAttachments.update((keys) => new Set(keys).add(key));
+    try {
+      saveBlob(await this.mail.attachment(messageId, index), filename);
+    } catch {
+      this.notify.error('Download failed', filename);
+    } finally {
+      this.downloadingAttachments.update((keys) => {
+        const next = new Set(keys);
+        next.delete(key);
+        return next;
+      });
+    }
   }
 
   /**

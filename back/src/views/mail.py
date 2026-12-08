@@ -17,6 +17,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, validator
 
 from controllers.mail import (
@@ -24,6 +25,7 @@ from controllers.mail import (
     batch,
     drafts,
     folders,
+    live_events,
     mailing_lists,
     outbox,
     rule_log,
@@ -292,6 +294,21 @@ def split_ids(raw: str | None) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+@router.get("/events")
+async def mail_events() -> StreamingResponse:
+    """
+    Stream stored mail changes as Server-Sent Events (new mail synced, rules applied)
+
+    Returns:
+        StreamingResponse: endless `text/event-stream` response
+    """
+    return StreamingResponse(
+        live_events.event_stream(live_events.subscribe()),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get("/sync/progress")
 def sync_progress_steps() -> list[JsonDict]:
     """
@@ -347,6 +364,7 @@ def message_filters(
     category: str | None = None,
     unread: bool | None = None,
     attachments: bool | None = None,
+    subject_text: str | None = None,
 ) -> store.MessageFilters:
     """
     Read the search filters of the message list (query parameters)
@@ -359,6 +377,7 @@ def message_filters(
         category (str | None): person, newsletter or notification
         unread (bool | None): only unread (true) or read (false) mail
         attachments (bool | None): only mail with (true) or without (false) files
+        subject_text (str | None): text in the subject
     Returns:
         store.MessageFilters: filters
     Raises:
@@ -373,7 +392,7 @@ def message_filters(
             status_code=HTTP_BAD_REQUEST, detail="Start date after end date."
         )
     return store.MessageFilters(
-        from_text, to_text, since, until, category, unread, attachments
+        from_text, to_text, since, until, category, unread, attachments, subject_text
     )
 
 
