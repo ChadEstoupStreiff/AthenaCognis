@@ -137,7 +137,7 @@ def check_digest(read: SettingReader, state: SchedulerState, now: datetime) -> N
         return
     fallback = parse_time(defaults.DEFAULT_DIGEST_TIME, datetime.min.time())
     digest_time = parse_time(read(defaults.DIGEST_TIME_KEY), fallback)
-    state.digest.check(now, read_zone(read), digest_time, emit)
+    state.digest.check(now, read_zone(read), digest_time, emit, read)
 
 
 def check_health(read: SettingReader, state: SchedulerState) -> None:

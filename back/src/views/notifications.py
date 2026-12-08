@@ -9,14 +9,23 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from controllers.activity.generation_schedule import read_zone
 from controllers.notifications import inbox
 from controllers.notifications.config import (
     ENDPOINT_KINDS,
     parse_endpoint,
 )
-from controllers.notifications.dispatcher import make_event, record, send_one
-from controllers.notifications.events import BUILTIN_EVENTS, TEST_EVENT
+from controllers.notifications.digest import build_digest
+from controllers.notifications.dispatcher import (
+    NotificationDispatcher,
+    emit,
+    make_event,
+    record,
+    send_one,
+)
+from controllers.notifications.events import BUILTIN_EVENTS, DAILY_DIGEST, TEST_EVENT
 from controllers.notifications.routing import Message
+from controllers.notifications.scheduler import utc_now
 from controllers.notifications.senders import deliver
 from db import get_db
 from db.models import NotificationLog
@@ -30,6 +39,9 @@ MAX_LOG_LIMIT = 500
 TEST_TITLE = "AthenaCognis test"
 TEST_BODY = "Notifications reach this endpoint."
 TEST_ROUTE = "Test"
+DIGEST_UNROUTED = (
+    "Notifications are off or no enabled route listens to “Morning digest”."
+)
 
 
 class EndpointDraft(BaseModel):
@@ -47,6 +59,15 @@ class TestResult:
 
     delivered: bool
     error: str
+
+
+@dataclass(frozen=True)
+class DigestSent:
+    """Digest queued by the resend button."""
+
+    summary: str
+    # Why the smart (AI) digest fell back to the plain one, empty when it did not.
+    ai_error: str = ""
 
 
 @dataclass(frozen=True)
@@ -111,6 +132,33 @@ def test_endpoint(draft: EndpointDraft) -> TestResult:
     delivery = send_one(endpoint, message, event, TEST_ROUTE, deliver)
     record([delivery])
     return TestResult(delivery.delivered, delivery.error)
+
+
+@router.post("/digest/send", status_code=202)
+def send_digest() -> DigestSent:
+    """
+    Send the morning digest of today now, through the routes listening to it
+
+    Args:
+        None
+    Returns:
+        DigestSent: digest text queued for delivery
+    Raises:
+        HTTPException: 409 when notifications are off or no enabled route listens to it
+        HTTPException: 500 when the digest data cannot be read
+    """
+    read = NotificationDispatcher.read_setting
+    if read is None or not NotificationDispatcher.is_active(DAILY_DIGEST):
+        raise HTTPException(status_code=409, detail=DIGEST_UNROUTED)
+    try:
+        fields = build_digest(utc_now(), read_zone(read), read)
+    except SQLAlchemyError as error:
+        logger.exception("Morning digest unavailable")
+        raise HTTPException(
+            status_code=500, detail="Digest data unavailable"
+        ) from error
+    emit(DAILY_DIGEST, fields)
+    return DigestSent(str(fields["summary"]), str(fields.get("ai_error", "")))
 
 
 @router.get("/log")

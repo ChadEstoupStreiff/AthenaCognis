@@ -1,17 +1,28 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { InputNumberModule } from 'primeng/inputnumber';
+import { ChipModule } from 'primeng/chip';
 import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
+import { TooltipModule } from 'primeng/tooltip';
+import { NotificationsApi } from '../../../core/notifications/notifications.api';
+import { NotifyService } from '../../../core/notify/notify.service';
+import { DEFAULT_DIGEST_PARTS, partLabel } from '../digest-parts';
 import { NotificationCatalogStore } from '../notification-catalog.store';
 import {
   CALENDAR_LEAD_KEY,
+  DIGEST_AI_INSTRUCTION_KEY,
+  DIGEST_AI_KEY,
+  DIGEST_SECTIONS_KEY,
   DIGEST_TIME_KEY,
   DISK_THRESHOLD_KEY,
+  MAX_DIGEST_INSTRUCTION_CHARS,
   NOTIFICATIONS_ENABLED_KEY,
   TASK_LEAD_KEY,
 } from '../notifications';
+import { DigestPartPickerComponent } from './digest-part-picker.component';
 import { NotificationEndpointsComponent } from './notification-endpoints.component';
 import { NotificationLogDialogComponent } from './notification-log.component';
 import { NotificationRoutesComponent } from './notification-routes.component';
@@ -70,10 +81,14 @@ const NUMBER_ROWS: readonly NumberRow[] = [
   selector: 'ac-notifications-section',
   imports: [
     ButtonModule,
+    ChipModule,
     FormsModule,
+    DigestPartPickerComponent,
     InputNumberModule,
     InputTextModule,
+    TextareaModule,
     ToggleSwitchModule,
+    TooltipModule,
     NotificationEndpointsComponent,
     NotificationLogDialogComponent,
     NotificationRoutesComponent,
@@ -143,33 +158,137 @@ const NUMBER_ROWS: readonly NumberRow[] = [
           />
         </div>
       }
+      <div class="subhead">
+        <h3>Morning digest</h3>
+        <small class="ac-muted">One message a day with the parts picked below.</small>
+      </div>
       <div class="row">
         <div class="label">
-          <strong>Morning digest time</strong
+          <strong>Digest time</strong
+          ><small class="ac-muted">Local time (HH:MM) the digest is sent each day.</small>
+        </div>
+        <span class="digest-actions">
+          <input
+            pInputText
+            [ngModel]="text(digestKey, defaultDigest)"
+            (ngModelChange)="saveDigest($event)"
+            placeholder="08:00"
+            aria-label="Morning digest time"
+          />
+          <p-button
+            label="Send now"
+            icon="pi pi-send"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            [loading]="sendingDigest()"
+            (onClick)="sendDigest()"
+            pTooltip="Send today's digest again, through the routes listening to “Morning digest”"
+          />
+        </span>
+      </div>
+      <div class="row stacked">
+        <div class="label">
+          <strong>Content</strong
+          ><small class="ac-muted">Parts of the digest, shown in this order.</small>
+        </div>
+        <div class="digest-parts">
+          <p-button
+            label="Choose parts"
+            icon="pi pi-th-large"
+            size="small"
+            severity="secondary"
+            [outlined]="true"
+            (onClick)="partPickerOpen.set(true)"
+          />
+          @for (part of digestSections(); track part) {
+            <p-chip [label]="partLabel(part)" />
+          } @empty {
+            <small class="ac-muted">No part picked: the digest says so.</small>
+          }
+        </div>
+      </div>
+      <ac-digest-part-picker
+        [(visible)]="partPickerOpen"
+        [selection]="digestSections()"
+        (selectionChange)="save(digestSectionsKey, [...$event], true)"
+      />
+      <div class="row">
+        <div class="label">
+          <strong>Smart digest (AI)</strong
           ><small class="ac-muted"
-            >Local time (HH:MM) of the daily digest: unread mail, tasks due today, overdue
-            tasks.</small
+            >The AI rewrites the digest into a short prioritized briefing. Model: AI routing →
+            Morning digest (Assistant until set). The plain digest is sent if the AI fails.</small
           >
         </div>
-        <input
-          pInputText
-          [ngModel]="text(digestKey, defaultDigest)"
-          (ngModelChange)="saveDigest($event)"
-          placeholder="08:00"
-          aria-label="Morning digest time"
+        <p-toggleswitch
+          [ngModel]="flag(digestAiKey)"
+          (ngModelChange)="save(digestAiKey, $event, true)"
+          ariaLabel="Smart digest (AI)"
         />
       </div>
+      @if (flag(digestAiKey)) {
+        <div class="row stacked">
+          <div class="label">
+            <strong>AI instruction</strong
+            ><small class="ac-muted"
+              >Your own guidance for the rewrite: tone, language, what to put first or leave out
+              (e.g. “Answer in French, start with my meetings, skip newsletters”).</small
+            >
+          </div>
+          <textarea
+            pTextarea
+            [rows]="3"
+            [autoResize]="true"
+            [maxlength]="maxInstruction"
+            [ngModel]="text(digestInstructionKey)"
+            (ngModelChange)="save(digestInstructionKey, $event)"
+            placeholder="No extra instruction"
+            aria-label="AI instruction for the morning digest"
+          ></textarea>
+        </div>
+      }
     </section>
   `,
   styleUrl: './section.scss',
+  styles: `
+    .digest-actions,
+    .digest-parts {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .digest-parts {
+      flex-wrap: wrap;
+    }
+  `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NotificationsSectionComponent extends SettingsSection {
   protected readonly enabledKey = NOTIFICATIONS_ENABLED_KEY;
   protected readonly digestKey = DIGEST_TIME_KEY;
   protected readonly defaultDigest = DEFAULT_DIGEST_TIME;
+  protected readonly digestSectionsKey = DIGEST_SECTIONS_KEY;
+  protected readonly digestAiKey = DIGEST_AI_KEY;
+  protected readonly digestInstructionKey = DIGEST_AI_INSTRUCTION_KEY;
+  protected readonly maxInstruction = MAX_DIGEST_INSTRUCTION_CHARS;
+  protected readonly partLabel = partLabel;
+  protected readonly partPickerOpen = signal(false);
   protected readonly numberRows = NUMBER_ROWS;
   protected readonly historyOpen = signal(false);
+  /** Digest resend in progress. */
+  protected readonly sendingDigest = signal(false);
+  private readonly notificationsApi = inject(NotificationsApi);
+  private readonly notify = inject(NotifyService);
+
+  /**
+   * Picked digest parts.
+   *
+   * @returns Part keys (stable reference while unchanged).
+   */
+  protected digestSections(): readonly string[] {
+    return this.stableList(DIGEST_SECTIONS_KEY, DEFAULT_DIGEST_PARTS);
+  }
 
   /**
    * Save the digest time once it reads as HH:MM.
@@ -179,6 +298,26 @@ export class NotificationsSectionComponent extends SettingsSection {
   protected saveDigest(value: string): void {
     if (TIME_PATTERN.test(value.trim())) {
       this.save(DIGEST_TIME_KEY, value.trim());
+    }
+  }
+
+  /** Send the morning digest of today now (errors are toasted by the API client). */
+  protected async sendDigest(): Promise<void> {
+    if (this.sendingDigest()) {
+      return;
+    }
+    this.sendingDigest.set(true);
+    try {
+      const sent = await this.notificationsApi.sendDigest();
+      if (sent.ai_error) {
+        this.notify.warn('Plain digest sent: the AI failed', sent.ai_error);
+      } else {
+        this.notify.success('Morning digest sent');
+      }
+    } catch {
+      // Already shown as a toast.
+    } finally {
+      this.sendingDigest.set(false);
     }
   }
 }

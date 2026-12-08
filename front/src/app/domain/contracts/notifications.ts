@@ -101,6 +101,13 @@ export interface NotificationTestResult {
   readonly error: string;
 }
 
+/** Morning digest queued by the resend button. */
+export interface NotificationDigestSent {
+  readonly summary: string;
+  /** Why the smart (AI) digest fell back to the plain one, empty when it did not. */
+  readonly ai_error: string;
+}
+
 /** One message of the in-app bell. */
 export interface NotificationInboxItem {
   readonly id: number;

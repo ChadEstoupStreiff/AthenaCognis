@@ -168,6 +168,14 @@ export const AI_TASKS: readonly AiTask[] = [
     fallbackKey: 'mail',
   },
   {
+    key: 'notification_digest',
+    label: 'Morning digest',
+    hint: 'Smart morning digest (Settings → Notifications); uses Assistant until set',
+    icon: 'pi pi-sun',
+    kind: 'text',
+    fallbackKey: 'chat',
+  },
+  {
     key: 'summarization',
     label: 'Summaries',
     hint: 'Summary and keywords of every file',

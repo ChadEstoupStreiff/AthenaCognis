@@ -3,11 +3,15 @@
 import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from controllers.activity.agenda_ics import CalendarEvent
 from controllers.activity.base import SourceUnavailableError, TimeRange
 from controllers.notifications import events as ev
+
+if TYPE_CHECKING:
+    from controllers.activity.agenda_source import AgendaDataSource
 
 START_FORMAT = "%H:%M"
 SECONDS_PER_MINUTE = 60
@@ -20,6 +24,24 @@ EventReader = Callable[[TimeRange], list[CalendarEvent]]
 logger = logging.getLogger(__name__)
 
 
+def linked_agenda() -> "AgendaDataSource | None":
+    """
+    Agenda source when the user linked calendars, else None
+
+    Args:
+        None
+    Returns:
+        AgendaDataSource | None: agenda source
+    """
+    from controllers.activity.agenda_source import AGENDA_DESCRIPTOR, AgendaDataSource
+    from controllers.activity.registry import get_source
+
+    source = get_source(AGENDA_DESCRIPTOR.key)
+    if not isinstance(source, AgendaDataSource) or source.state() not in LINKED_STATES:
+        return None
+    return source
+
+
 def agenda_reader() -> EventReader | None:
     """
     Reader of the linked agenda, None when no calendar is linked
@@ -29,13 +51,8 @@ def agenda_reader() -> EventReader | None:
     Returns:
         EventReader | None: timed event reader
     """
-    from controllers.activity.agenda_source import AGENDA_DESCRIPTOR, AgendaDataSource
-    from controllers.activity.registry import get_source
-
-    source = get_source(AGENDA_DESCRIPTOR.key)
-    if not isinstance(source, AgendaDataSource) or source.state() not in LINKED_STATES:
-        return None
-    return source.timed_events
+    source = linked_agenda()
+    return None if source is None else source.timed_events
 
 
 class CalendarReminders:

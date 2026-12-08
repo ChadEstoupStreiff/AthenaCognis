@@ -1,6 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import type {
   NotificationCatalog,
+  NotificationDigestSent,
   NotificationEndpoint,
   NotificationInboxPage,
   NotificationLogPage,
@@ -34,6 +35,15 @@ export class NotificationsApi {
       endpoint,
       { silent: true },
     );
+  }
+
+  /**
+   * Send the morning digest of today now, through the routes listening to it.
+   *
+   * @returns Digest text queued for delivery.
+   */
+  sendDigest(): Promise<NotificationDigestSent> {
+    return this.api.post<NotificationDigestSent>(backendUrl('/notifications/digest/send'));
   }
 
   /**

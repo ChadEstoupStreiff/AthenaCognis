@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -9,13 +9,12 @@ from fastapi.testclient import TestClient
 import views.notifications
 from controllers.activity.agenda_ics import CalendarEvent
 from controllers.activity.base import SourceUnavailableError, TimeRange
-from controllers.notifications import defaults, digest, due_tasks, hooks, inbox
+from controllers.notifications import defaults, digest_sources, due_tasks, hooks, inbox
 from controllers.notifications.calendar_reminders import CalendarReminders
 from controllers.notifications.config import (
     parse_endpoints,
     parse_routes,
 )
-from controllers.notifications.digest import DigestClock, DigestCounts, digest_fields
 from controllers.notifications.events import BUILTIN_BY_KEY, Event
 from controllers.notifications.routing import Message, listens_to
 from controllers.notifications.senders import deliver
@@ -117,7 +116,7 @@ def bell_db(
     Returns:
         SessionFactory: session factory
     """
-    for module in (inbox, due_tasks, digest):
+    for module in (inbox, due_tasks, digest_sources):
         monkeypatch.setattr(module, "get_db", session_factory)
     return session_factory
 
@@ -300,66 +299,6 @@ def test_disk_watch_alerts_on_crossing_only() -> None:
     results = [watch.check(90, recorder(sent), usage) for _ in range(4)]
     assert results == [True, False, False, True]
     assert sent[0] == ("system.disk_low", {"used_percent": 95, "free_gb": 5.0})
-
-
-def test_digest_goes_once_a_day_within_its_window(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """
-    Send at the digest time (local), once per day, not long after it
-
-    Args:
-        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
-    Returns:
-        None
-    """
-    monkeypatch.setattr(
-        digest, "collect", lambda day, zone, now: DigestCounts(4, 1, 2, 0)
-    )
-    clock = DigestClock()
-    sent: Sent = []
-    paris = ZoneInfo("Europe/Paris")
-    at = time(8, 0)
-    assert not clock.check(datetime(2026, 12, 3, 6, 59), paris, at, recorder(sent))
-    assert clock.check(datetime(2026, 12, 3, 7, 1), paris, at, recorder(sent))
-    assert not clock.check(datetime(2026, 12, 3, 7, 2), paris, at, recorder(sent))
-    assert not clock.check(datetime(2026, 12, 4, 9, 0), paris, at, recorder(sent))
-    assert sent[0][1]["summary"] == (
-        "📬 4 unread mail (1 priority)\n✅ 2 task(s) due today"
-    )
-
-
-def test_digest_counts_tasks_of_the_local_day(bell_db: SessionFactory) -> None:
-    """
-    Count open tasks due today and overdue ones
-
-    Args:
-        bell_db (SessionFactory): test database
-    Returns:
-        None
-    """
-    now = datetime(2026, 12, 3, 9, 0)
-    with bell_db() as db:
-        db.add_all(
-            [
-                Task(
-                    title="Today", end_date=datetime(2026, 12, 3, 17, 0), priority=0.0
-                ),
-                Task(title="Late", end_date=datetime(2026, 12, 1, 17, 0), priority=0.0),
-                Task(
-                    title="Done",
-                    end_date=datetime(2026, 12, 3, 10, 0),
-                    completed=now,
-                    priority=0.0,
-                ),
-            ]
-        )
-        db.commit()
-    assert digest.count_tasks(date(2026, 12, 3), UTC_ZONE, now) == (1, 1)
-    fields = digest_fields(date(2026, 12, 3), DigestCounts(0, 0, 1, 1))
-    assert "1 overdue task(s)" in str(fields["summary"])
-    assert digest.parse_time("7:30", time(8, 0)) == time(7, 30)
-    assert digest.parse_time("25:00", time(8, 0)) == time(8, 0)
 
 
 def test_hooks_emit_activity_events_and_one_sync_alert_per_outage(

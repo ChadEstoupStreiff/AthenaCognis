@@ -27,6 +27,9 @@ GOTIFY_PRIORITIES = {"low": 2, "normal": 5, "high": 8}
 TELEGRAM_API = "https://api.telegram.org"
 EMAIL_SUBJECT_PREFIX = "[AthenaCognis] "
 APP_ICON_PATH = "/logo.png"
+# Discord caps an embed description at 4096 characters.
+DISCORD_MAX_DESCRIPTION_CHARS = 4_096
+ELLIPSIS_LINE = "\n…"
 # Slack section text limit is 3000 characters.
 SLACK_MAX_TEXT_CHARS = 3_000
 # Telegram caps a message at 4096 characters; room left for HTML escapes.
@@ -52,6 +55,22 @@ class HttpCall:
 Poster = Callable[[HttpCall], None]
 MailSender = Callable[[str, str, str, str], None]
 BellStore = Callable[[str, str, str, str], None]
+
+
+def crop_lines(text: str, limit: int) -> str:
+    """
+    Cut a multi-line text to a length at a line end, for channels with a size cap
+
+    Args:
+        text (str): text
+        limit (int): longest length
+    Returns:
+        str: text, ending with an ellipsis line when cut
+    """
+    if len(text) <= limit:
+        return text
+    kept = text[: limit - len(ELLIPSIS_LINE)]
+    return (kept.rsplit("\n", 1)[0] if "\n" in kept else kept) + ELLIPSIS_LINE
 
 
 def _with_emoji(title: str, event: Event) -> str:
@@ -137,7 +156,7 @@ def _discord(endpoint: Endpoint, message: Message, event: Event) -> HttpCall:
         "timestamp": datetime.now(UTC).isoformat(),
     }
     if message.body:
-        embed["description"] = message.body
+        embed["description"] = crop_lines(message.body, DISCORD_MAX_DESCRIPTION_CHARS)
     body: dict[str, object] = {"username": APP_NAME, "embeds": [embed]}
     return HttpCall(endpoint.options["url"], json_body=body)
 

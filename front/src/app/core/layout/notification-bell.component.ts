@@ -1,8 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { NotificationInboxItem } from '@domain/contracts';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
+import type { Popover } from 'primeng/popover';
 import { PopoverModule } from 'primeng/popover';
 import { TooltipModule } from 'primeng/tooltip';
 import { NotificationInbox } from '../notifications/notification-inbox';
@@ -11,7 +13,7 @@ import { notificationLook } from '../notifications/notification-look';
 /** Sidebar bell with the in-app notifications. */
 @Component({
   selector: 'ac-notification-bell',
-  imports: [DatePipe, RouterLink, ButtonModule, PopoverModule, TooltipModule],
+  imports: [DatePipe, RouterLink, ButtonModule, DialogModule, PopoverModule, TooltipModule],
   template: `
     <button
       type="button"
@@ -34,6 +36,15 @@ import { notificationLook } from '../notifications/notification-look';
         <div class="panel-header">
           <h3>Notifications</h3>
           <div class="actions">
+            @if (inbox.items().length > 0) {
+              <p-button
+                label="Clear all"
+                size="small"
+                severity="danger"
+                [text]="true"
+                (onClick)="inbox.clear()"
+              />
+            }
             <p-button
               label="Mark all read"
               size="small"
@@ -58,7 +69,7 @@ import { notificationLook } from '../notifications/notification-look';
             class="item"
             [class.read]="item.is_read"
             [attr.data-priority]="item.priority"
-            (click)="open(item)"
+            (click)="open(item, panel)"
           >
             @let look = lookOf(item.event);
             <span class="icon" [attr.data-tone]="look.tone" aria-hidden="true">
@@ -67,7 +78,7 @@ import { notificationLook } from '../notifications/notification-look';
             <span class="text">
               <strong>{{ item.title }}</strong>
               @if (item.body) {
-                <small>{{ item.body }}</small>
+                <small class="body">{{ item.body }}</small>
               }
               <small class="ac-muted">{{ item.created + 'Z' | date: 'short' }}</small>
             </span>
@@ -76,17 +87,38 @@ import { notificationLook } from '../notifications/notification-look';
         } @empty {
           <small class="ac-muted">No notification yet.</small>
         }
-        @if (inbox.items().length > 0) {
-          <p-button
-            label="Clear all"
-            size="small"
-            severity="danger"
-            [text]="true"
-            (onClick)="inbox.clear()"
-          />
-        }
       </div>
     </p-popover>
+    <p-dialog
+      [visible]="opened() !== null"
+      (visibleChange)="$event || opened.set(null)"
+      [modal]="true"
+      [dismissableMask]="true"
+      [style]="{ width: 'min(720px, 96vw)' }"
+      appendTo="body"
+    >
+      @if (opened(); as item) {
+        <ng-template #header>
+          @let look = lookOf(item.event);
+          <div class="full-header">
+            <span class="icon" [attr.data-tone]="look.tone" aria-hidden="true">
+              <i [class]="look.icon"></i>
+            </span>
+            <div class="full-title">
+              <strong>{{ item.title }}</strong>
+              <small class="ac-muted">{{ item.created + 'Z' | date: 'full' }}</small>
+            </div>
+          </div>
+        </ng-template>
+        <div class="full-body">
+          @if (item.body) {
+            <p>{{ item.body }}</p>
+          } @else {
+            <p class="ac-muted">No details.</p>
+          }
+        </div>
+      }
+    </p-dialog>
   `,
   styles: `
     .bell-button {
@@ -252,6 +284,42 @@ import { notificationLook } from '../notifications/notification-look';
         overflow-wrap: anywhere;
         font-size: calc(12px * var(--ac-font-scale));
       }
+
+      /* Long bodies (morning digest) stay short here: the full text opens on click. */
+      .body {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+      }
+    }
+
+    .full-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .full-title {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+
+      strong {
+        font-size: calc(18px * var(--ac-font-scale));
+        overflow-wrap: anywhere;
+      }
+    }
+
+    .full-body {
+      p {
+        margin: 0;
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        line-height: 1.6;
+      }
     }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -259,13 +327,18 @@ import { notificationLook } from '../notifications/notification-look';
 export class NotificationBellComponent {
   protected readonly inbox = inject(NotificationInbox);
   protected readonly lookOf = notificationLook;
+  /** Message shown in the detail popup, null when closed. */
+  protected readonly opened = signal<NotificationInboxItem | null>(null);
 
   /**
-   * Mark a message read when clicked.
+   * Show a message in the detail popup and mark it read.
    *
    * @param item - Message.
+   * @param panel - Bell popover, closed behind the popup.
    */
-  protected async open(item: NotificationInboxItem): Promise<void> {
+  protected async open(item: NotificationInboxItem, panel: Popover): Promise<void> {
+    panel.hide();
+    this.opened.set(item);
     if (!item.is_read) {
       await this.inbox.markRead([item.id]);
     }

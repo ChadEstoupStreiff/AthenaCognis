@@ -13,7 +13,8 @@ WILDCARD = "*"
 GROUP_SUFFIX = ".*"
 EVENT_FIELD = "event"
 MAX_TITLE_CHARS = 250
-MAX_MESSAGE_CHARS = 4_000
+# Same bound as event fields (dispatcher.MAX_FIELD_CHARS); channels crop to their own caps.
+MAX_MESSAGE_CHARS = 12_000
 
 
 @dataclass(frozen=True)

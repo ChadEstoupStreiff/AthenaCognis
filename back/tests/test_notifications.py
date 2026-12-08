@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import views.notifications
-from controllers.notifications import dispatcher, due_tasks
+from controllers.notifications import defaults, dispatcher, due_tasks
 from controllers.notifications.config import (
     ENABLED_KEY,
     ROUTES_KEY,
@@ -17,6 +17,7 @@ from controllers.notifications.config import (
 from controllers.notifications.dispatcher import (
     NotificationDispatcher,
     dispatch,
+    make_event,
     record,
 )
 from controllers.notifications.events import Event
@@ -29,6 +30,7 @@ from controllers.notifications.routing import (
     render_lines,
 )
 from controllers.notifications.senders import (
+    DISCORD_MAX_DESCRIPTION_CHARS,
     DeliveryError,
     HttpCall,
     build_call,
@@ -618,3 +620,26 @@ def test_endpoint_test_reports_the_delivery_and_logs_it(
     assert http.get("/notifications/log?offset=1").json() == {"total": 1, "items": []}
     assert http.delete("/notifications/log").status_code == 200
     assert http.get("/notifications/log").json() == {"total": 0, "items": []}
+
+
+def test_long_messages_stay_whole_except_on_discord() -> None:
+    """
+    Keep a long digest whole up to the bell, crop it at a line end for Discord only
+
+    Returns:
+        None
+    """
+    summary = "\n".join(f"📬 line {index} " + "x" * 40 for index in range(150))
+    event = make_event("digest.daily", {"date": "Tuesday", "summary": summary})
+    route = parse_routes([route_with(events=["digest.daily"], title="", message="")])[0]
+    message = compose(route, event)
+    assert message.body == summary
+    stored: list[str] = []
+    endpoint = parse_endpoints(defaults.DEFAULT_ENDPOINTS)[0]
+    deliver(endpoint, message, event, bell=lambda e, t, body, p: stored.append(body))
+    assert stored == [summary]
+    discord = build_call(parse_endpoints([DISCORD])[0], message, event)
+    description = str(discord.json_body["embeds"][0]["description"])  # type: ignore[index]
+    assert len(description) <= DISCORD_MAX_DESCRIPTION_CHARS
+    assert description.endswith("\n…")
+    assert summary.startswith(description[:-2])

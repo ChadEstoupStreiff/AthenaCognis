@@ -10,11 +10,36 @@ APP_ENDPOINT_ID = "app"
 TASK_LEAD_KEY = "notification_task_lead_minutes"
 CALENDAR_LEAD_KEY = "notification_calendar_lead_minutes"
 DIGEST_TIME_KEY = "notification_digest_time"
+DIGEST_SECTIONS_KEY = "notification_digest_sections"
+DIGEST_AI_KEY = "notification_digest_ai"
+DIGEST_AI_INSTRUCTION_KEY = "notification_digest_ai_instruction"
 DISK_THRESHOLD_KEY = "notification_disk_threshold_percent"
 
 DEFAULT_TASK_LEAD_MINUTES = 60
 DEFAULT_CALENDAR_LEAD_MINUTES = 15
 DEFAULT_DIGEST_TIME = "08:00"
+# Parts of the morning digest, in display order (all of them: DIGEST_SECTIONS).
+DIGEST_SECTIONS = (
+    "mail",
+    "mail_reply",
+    "outbox",
+    "agenda",
+    "tasks",
+    "week",
+    "boards",
+    "projects",
+    "notes",
+    "activity",
+    "activity_summary",
+    "activity_status",
+    "activity_journal",
+    "activity_sources",
+    "jobs",
+    "ai_usage",
+    "system",
+    "daily_text",
+)
+DEFAULT_DIGEST_SECTIONS = ["mail", "agenda", "tasks"]
 DEFAULT_DISK_THRESHOLD_PERCENT = 90
 
 Json = dict[str, object]
@@ -94,5 +119,8 @@ DEFAULT_SETTINGS: Json = {
     TASK_LEAD_KEY: DEFAULT_TASK_LEAD_MINUTES,
     CALENDAR_LEAD_KEY: DEFAULT_CALENDAR_LEAD_MINUTES,
     DIGEST_TIME_KEY: DEFAULT_DIGEST_TIME,
+    DIGEST_SECTIONS_KEY: DEFAULT_DIGEST_SECTIONS,
+    DIGEST_AI_KEY: False,
+    DIGEST_AI_INSTRUCTION_KEY: "",
     DISK_THRESHOLD_KEY: DEFAULT_DISK_THRESHOLD_PERCENT,
 }

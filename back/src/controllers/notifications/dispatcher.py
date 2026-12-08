@@ -33,7 +33,8 @@ from db import get_db
 from db.models import NotificationLog
 
 MAX_LOG_ROWS = 500
-MAX_FIELD_CHARS = 2_000
+# Fields stay whole (long digests); the bell stores TEXT (64 KB, 4-byte emoji worst case).
+MAX_FIELD_CHARS = 12_000
 MAX_LOG_TEXT_CHARS = 255
 MAX_QUEUED_EVENTS = 1_000
 

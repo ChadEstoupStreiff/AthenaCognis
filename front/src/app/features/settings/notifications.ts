@@ -14,6 +14,11 @@ export const NOTIFICATION_ROUTES_KEY = 'notification_routes';
 export const TASK_LEAD_KEY = 'notification_task_lead_minutes';
 export const CALENDAR_LEAD_KEY = 'notification_calendar_lead_minutes';
 export const DIGEST_TIME_KEY = 'notification_digest_time';
+export const DIGEST_SECTIONS_KEY = 'notification_digest_sections';
+export const DIGEST_AI_KEY = 'notification_digest_ai';
+export const DIGEST_AI_INSTRUCTION_KEY = 'notification_digest_ai_instruction';
+/** Longest digest AI instruction (`MAX_INSTRUCTION_CHARS` in digest_ai.py). */
+export const MAX_DIGEST_INSTRUCTION_CHARS = 1000;
 export const DISK_THRESHOLD_KEY = 'notification_disk_threshold_percent';
 /** Built-in endpoint: the bell of the app (`back/src/controllers/notifications/defaults.py`). */
 export const APP_ENDPOINT_KIND = 'app';

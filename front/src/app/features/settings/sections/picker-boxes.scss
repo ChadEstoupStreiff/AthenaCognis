@@ -1,0 +1,66 @@
+// Box grid of the settings pickers (route events, morning digest parts).
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.category {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+h4 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  font-size: calc(13px * var(--ac-font-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ac-muted);
+}
+.boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.box {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: var(--ac-panel-background);
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.box:hover:not(:disabled) {
+  border-color: var(--p-primary-color);
+}
+.box.selected,
+.box:disabled {
+  border-color: var(--p-primary-color);
+  background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+}
+.box:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+.box > i {
+  margin-top: 2px;
+  font-size: 1.25rem;
+  color: var(--p-primary-color);
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+small {
+  color: var(--ac-muted);
+  font-size: calc(12px * var(--ac-font-scale));
+}
