@@ -11,8 +11,10 @@ import { TriathleteComponent } from './triathlete.component';
 
 const PERCENT = 100;
 const MAX_OPERATIONS = 8;
+/** Lifts the panel above the handheld dock and menu sheet (z-index 1001), where it also opens. */
+const OVERLAY_LIFT = 100;
 
-/** Sidebar button with background jobs and front-side operations. */
+/** Rail (and handheld menu) button with background jobs and front-side operations. */
 @Component({
   selector: 'ac-jobs-indicator',
   imports: [
@@ -30,6 +32,7 @@ const MAX_OPERATIONS = 8;
 export class JobsIndicatorComponent {
   protected readonly jobs = inject(JobsStore);
   protected readonly labels = JOB_SERVICE_LABELS;
+  protected readonly overlayLift = OVERLAY_LIFT;
 
   protected readonly services = computed(() => this.jobs.overview.value()?.services ?? []);
   protected readonly operations = computed(() => this.jobs.operations().slice(0, MAX_OPERATIONS));

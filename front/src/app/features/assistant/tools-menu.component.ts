@@ -21,11 +21,13 @@ import { ToolModePickerComponent } from './tool-mode-picker.component';
       >
         <i class="pi pi-wrench" aria-hidden="true"></i>
         <span class="caption">Tools</span>
-        <span class="count">{{ choices.picked().length }}</span>
-        @if (choices.asked().length > 0) {
-          <i class="pi pi-lock" aria-hidden="true"></i>
-          <span class="count">{{ choices.asked().length }}</span>
-        }
+        <span class="detail">
+          <span class="count">{{ choices.picked().length }}</span>
+          @if (choices.asked().length > 0) {
+            <i class="pi pi-lock" aria-hidden="true"></i>
+            <span class="count">{{ choices.asked().length }}</span>
+          }
+        </span>
       </button>
     }
     <p-dialog

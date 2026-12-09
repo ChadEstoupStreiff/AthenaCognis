@@ -137,6 +137,23 @@
     }
     @if (moreOpen()) {
       <div id="phone-menu" class="sheet" role="dialog" aria-modal="true" aria-label="Navigate">
+        <div class="sheet-header">
+          <a class="brand" routerLink="/home" aria-label="AthenaCognis — Home">
+            <img src="logo.png" alt="" class="logo" />
+            <span class="name">AthenaCognis</span>
+          </a>
+          <span class="sheet-tools">
+            <ac-jobs-indicator />
+            <p-button
+              [icon]="themeIcon()"
+              [text]="true"
+              [rounded]="true"
+              severity="secondary"
+              [ariaLabel]="'Theme: ' + theme.mode()"
+              (onClick)="theme.cycle()"
+            />
+          </span>
+        </div>
         <nav class="sheet-grid" aria-label="All sections">
           @for (item of sheetNav(); track item.route) {
             <a
@@ -167,14 +184,6 @@
             </span>
           </a>
         }
-        <a class="sheet-row" routerLink="/jobs" (click)="moreOpen.set(false)">
-          <i class="pi pi-server" aria-hidden="true"></i>
-          <span class="sheet-row-text">Background jobs</span>
-        </a>
-        <button type="button" class="sheet-row" (click)="theme.cycle()">
-          <i [class]="themeIcon()" aria-hidden="true"></i>
-          <span class="sheet-row-text">Theme: {{ theme.mode() }}</span>
-        </button>
       </div>
     }
 

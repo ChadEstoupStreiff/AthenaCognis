@@ -217,6 +217,25 @@
   padding: 16px 12px 8px;
 }
 
+/* Menu header, as in the desktop rail: brand on the left, small icons (background jobs, theme) on the right. */
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -8px -4px 8px;
+
+  .brand {
+    padding: 4px;
+  }
+}
+
+.sheet-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 @keyframes sheet-fade {
   from {
     opacity: 0;

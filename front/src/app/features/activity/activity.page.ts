@@ -119,12 +119,10 @@ export class ActivityPage {
   protected readonly progressLine = progressLine;
   protected readonly adding = signal(false);
   protected readonly selectedKey = signal<string | null>(null);
+  /** Phones and tablets: Add data source lives in the source picker, not the header. */
+  protected readonly viewport = inject(ViewportService);
   /** Phone: the source picker folds into the page bubble. */
-  protected readonly sourcePicker = pageSidebar(
-    'Sources',
-    'pi pi-database',
-    inject(ViewportService).phone,
-  );
+  protected readonly sourcePicker = pageSidebar('Sources', 'pi pi-database', this.viewport.phone);
   protected readonly range = signal<ActivityRange>('today');
   /** Activity generation timeline and picked day (sidebar ↔ results). */
   protected readonly span = signal<GenerationSpan>('daily');
@@ -220,6 +218,12 @@ export class ActivityPage {
         saveSourceCount(this.added().length);
       }
     });
+  }
+
+  /** Open the Add data source dialog (closes the folded source picker first). */
+  protected addSource(): void {
+    this.sourcePicker.close();
+    this.adding.set(true);
   }
 
   /**

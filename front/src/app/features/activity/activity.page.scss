@@ -46,6 +46,10 @@
     color: var(--p-yellow-500);
   }
 
+  &.add {
+    border-style: dashed;
+  }
+
   &.placeholder {
     cursor: default;
 

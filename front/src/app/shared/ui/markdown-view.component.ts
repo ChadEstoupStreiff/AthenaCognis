@@ -3,7 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  type ElementRef,
+  ElementRef,
   inject,
   input,
   output,
@@ -21,6 +21,21 @@ export type MarkdownLayout = 'block' | 'compact' | 'inline';
 
 const DEFAULT_LINES = 3;
 const TASK_SELECTOR = 'input[type="checkbox"]';
+
+/**
+ * Find the link a click landed on, only when it belongs to the rendered Markdown.
+ *
+ * An enclosing link (a card wrapping the preview) is left to its own router link: its `href` is the
+ * device's address form (`/?p=…` on phones), not an app URL.
+ *
+ * @param target - Click target.
+ * @param host - Markdown host element.
+ * @returns The link inside the host, or null.
+ */
+export function ownLink(target: EventTarget | null, host: Element): HTMLAnchorElement | null {
+  const anchor = target instanceof Element ? target.closest('a') : null;
+  return anchor !== null && host.contains(anchor) ? anchor : null;
+}
 
 /** Rendered, sanitized Markdown (full, clamped preview, or inline). */
 @Component({
@@ -66,6 +81,7 @@ export class MarkdownViewComponent {
 
   private readonly sanitizer = inject(DomSanitizer);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly theme = inject(ThemeService);
   /** Already sanitized by DOMPurify (with a style allowlist), so Angular keeps the inline styles. */
   protected readonly html = computed(() => {
@@ -107,7 +123,7 @@ export class MarkdownViewComponent {
       this.toggleTask(event, target);
       return;
     }
-    const anchor = target instanceof Element ? target.closest('a') : null;
+    const anchor = ownLink(target, this.host.nativeElement);
     const href = anchor?.getAttribute('href') ?? '';
     if (anchor !== null && isInternalLink(href) && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();

@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 .titles {
   display: flex;
   flex-direction: column;
@@ -136,4 +138,35 @@ p-table {
   font-size: calc(12px * var(--ac-font-scale));
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Phone and tablet: the page scrolls as a whole (a viewport-high table left no room under the dock). */
+@include r.handheld {
+  :host {
+    height: auto;
+  }
+
+  .group {
+    flex: none;
+    padding: 14px;
+  }
+
+  /* Job type list folds into the page bubble and opens as a floating card. */
+  .daemons {
+    display: none;
+  }
+
+  .daemons.open {
+    @include r.floating-card;
+
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0;
+    padding: 12px;
+  }
+
+  p-table {
+    flex: none;
+  }
 }

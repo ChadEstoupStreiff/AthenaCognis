@@ -3,13 +3,13 @@
   <span class="ac-muted">Daemons and their task queues</span>
 </header>
 <section class="group">
-  <div class="daemons">
+  <div class="daemons" [class.open]="typePicker.open()" aria-label="Job types">
     @for (item of jobs.overview.value()?.services ?? []; track item.service) {
       <button
         type="button"
         class="daemon"
         [class.active]="item.service === service()"
-        (click)="service.set(item.service)"
+        (click)="pickService(item.service)"
       >
         <span class="dot" [attr.data-health]="item.health" [attr.aria-label]="item.health"></span>
         <strong>{{ label(item.service) }}</strong>

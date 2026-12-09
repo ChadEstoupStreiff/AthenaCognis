@@ -28,6 +28,8 @@ import { Router } from '@angular/router';
 import { latestRuns } from '../../core/jobs/jobs-overview';
 import { JobsStore } from '../../core/jobs/jobs.store';
 import { PeekService } from '../../core/files/peek.service';
+import { pageSidebar } from '../../core/layout/page-sidebar.service';
+import { ViewportService } from '../../core/layout/viewport.service';
 import { RelativeDatePipe } from '../../shared/pipes/relative-date.pipe';
 
 const SERVICE_LABELS: Readonly<Record<JobService, string>> = {
@@ -74,6 +76,12 @@ export class JobsPage {
     label: SERVICE_LABELS[value],
   }));
   protected readonly service = signal<JobService>('summarize');
+  /** Phones and tablets: the job type list folds into the page bubble. */
+  protected readonly typePicker = pageSidebar(
+    'Job types',
+    'pi pi-server',
+    inject(ViewportService).handheld,
+  );
   protected readonly onlyOpen = signal(false);
 
   protected readonly tasks = resource({
@@ -103,6 +111,16 @@ export class JobsPage {
       this.jobs.overview.value();
       untracked(() => this.tasks.reload());
     });
+  }
+
+  /**
+   * Show a job type's queue (folds the type list back on phones and tablets).
+   *
+   * @param service - Job type.
+   */
+  protected pickService(service: JobService): void {
+    this.service.set(service);
+    this.typePicker.close();
   }
 
   /**
