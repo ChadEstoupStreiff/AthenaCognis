@@ -48,6 +48,8 @@ export class ChatStream {
   readonly checking = signal(false);
   /** Plan of a plan-mode answer so far. */
   readonly plan = signal<readonly ChatPlanStep[]>([]);
+  /** What the model said between tool calls and its reasoning so far. */
+  readonly thinking = signal('');
 
   /** Stop following on destroy. */
   constructor() {
@@ -190,6 +192,7 @@ export class ChatStream {
     this.maxRounds.set(state.max_rounds ?? 0);
     this.checking.set(state.phase === 'checking');
     this.plan.set(state.plan ?? []);
+    this.thinking.set(state.thinking ?? '');
   }
 
   /** Answer saved, title pending: show the answer now, keep following quietly for the title. */
@@ -211,5 +214,6 @@ export class ChatStream {
     this.maxRounds.set(0);
     this.checking.set(false);
     this.plan.set([]);
+    this.thinking.set('');
   }
 }

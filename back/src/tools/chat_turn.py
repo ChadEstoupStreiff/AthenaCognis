@@ -20,6 +20,7 @@ from typing import Any, Optional
 from tools import ai
 from tools.custom_providers import is_custom_provider
 from tools.provider_errors import provider_error
+from tools.thinking import ThinkSplitter
 from tools.token_usage import (
     UsageMeter,
     read_claude_usage,
@@ -116,33 +117,75 @@ class TurnRequest:
 class Collector:
     """Streamed text and tool calls of one answer."""
 
-    def __init__(self, callback: StreamCallback) -> None:
+    def __init__(self, callback: StreamCallback, thinking_callback: StreamCallback = None) -> None:
         """
         Start empty
 
         Args:
-            callback (StreamCallback): receives each text chunk
+            callback (StreamCallback): receives each answer text chunk
+            thinking_callback (StreamCallback): receives each reasoning chunk
         Returns:
             None
         """
         self.text = ""
+        self.thinking = ""
         self.calls: list[NativeCall] = []
         self._callback = callback
+        self._thinking_callback = thinking_callback
+        self._splitter = ThinkSplitter()
 
     def add_text(self, chunk: str) -> None:
         """
-        Append streamed text
+        Append streamed text (<think> blocks go to the reasoning)
 
         Args:
             chunk (str): text chunk
         Returns:
             None
         """
+        if chunk:
+            self._release(*self._splitter.feed(chunk))
+
+    def add_thinking(self, chunk: str) -> None:
+        """
+        Append reasoning the provider streams apart from the answer
+
+        Args:
+            chunk (str): reasoning chunk
+        Returns:
+            None
+        """
         if not chunk:
             return
-        self.text += chunk
+        self.thinking += chunk
+        if self._thinking_callback is not None:
+            self._thinking_callback(chunk)
+
+    def close(self) -> None:
+        """
+        Release text held back by a tag cut at the end of the stream
+
+        Returns:
+            None
+        """
+        self._release(*self._splitter.flush())
+
+    def _release(self, answer: str, thought: str) -> None:
+        """
+        Hand split text to the answer and the reasoning
+
+        Args:
+            answer (str): answer text
+            thought (str): reasoning text
+        Returns:
+            None
+        """
+        self.add_thinking(thought)
+        if not answer:
+            return
+        self.text += answer
         if self._callback is not None:
-            self._callback(chunk)
+            self._callback(answer)
 
 
 def new_call_id() -> str:
@@ -400,6 +443,20 @@ def openai_tools(tools: Sequence[ToolSpec]) -> list[JsonDict]:
     ]
 
 
+def delta_reasoning(data: JsonDict) -> str:
+    """
+    Reasoning text of an OpenAI-compatible stream chunk (DeepSeek, vLLM, OpenRouter, Groq)
+
+    Args:
+        data (JsonDict): stream chunk
+    Returns:
+        str: reasoning text, empty when none
+    """
+    choices = data.get("choices") or []
+    delta = (choices[0].get("delta") or {}) if choices else {}
+    return str(delta.get("reasoning_content") or delta.get("reasoning") or "")
+
+
 def read_openai_call_deltas(pending: dict[int, JsonDict], data: JsonDict) -> None:
     """
     Accumulate streamed tool call fragments by index
@@ -449,6 +506,7 @@ def openai_turn(request: TurnRequest, collector: Collector) -> None:
     with open_stream(request, endpoint.label, endpoint.url, payload, headers) as lines:
         for data in sse_payloads(lines):
             read_openai_usage(request.meter, data)
+            collector.add_thinking(delta_reasoning(data))
             collector.add_text(ai.delta_text(data))
             read_openai_call_deltas(pending, data)
     collector.calls = [
@@ -539,6 +597,8 @@ def read_claude_event(data: JsonDict, blocks: dict[int, JsonDict], collector: Co
     delta = data.get("delta") or {}
     if delta.get("type") == "text_delta":
         collector.add_text(delta.get("text", ""))
+    elif delta.get("type") == "thinking_delta":
+        collector.add_thinking(delta.get("thinking", ""))
     elif delta.get("type") == "input_json_delta" and index in blocks:
         blocks[index]["json"] += delta.get("partial_json", "")
 
@@ -652,7 +712,9 @@ def read_gemini_parts(data: JsonDict, collector: Collector) -> None:
                 call = part["functionCall"]
                 meta = {"thoughtSignature": part["thoughtSignature"]} if "thoughtSignature" in part else None
                 collector.calls.append(decoded_call(new_call_id(), call.get("name", ""), call.get("args"), meta))
-            elif part.get("text") and not part.get("thought"):
+            elif part.get("thought"):
+                collector.add_thinking(str(part.get("text") or ""))
+            elif part.get("text"):
                 collector.add_text(part["text"])
 
 
@@ -745,6 +807,7 @@ def ollama_turn(request: TurnRequest, collector: Collector) -> None:
         for data in sse_payloads(lines):
             read_ollama_usage(request.meter, data)
             message = data.get("message") or {}
+            collector.add_thinking(message.get("thinking") or "")
             collector.add_text(message.get("content") or "")
             for call in message.get("tool_calls") or []:
                 function = call.get("function") or {}
@@ -785,6 +848,7 @@ def request_chat_turn(
     stream_callback: StreamCallback = None,
     cancel_event: Optional[Event] = None,
     routing: Optional[tuple[str, str]] = None,
+    thinking_callback: StreamCallback = None,
 ) -> ChatTurn:
     """
     Ask a chat model, declaring tools natively when given
@@ -796,6 +860,7 @@ def request_chat_turn(
         stream_callback (StreamCallback): receives each text chunk
         cancel_event (Optional[Event]): stops reading the stream when set
         routing (Optional[tuple[str, str]]): provider and model instead of the task's routing
+        thinking_callback (StreamCallback): receives each reasoning chunk (kept out of the answer)
     Returns:
         ChatTurn: provider, model, text and calls (calls None when no tools were declared)
     Raises:
@@ -814,7 +879,8 @@ def request_chat_turn(
         ai.get_setting("chat_llm_timeout_seconds", DEFAULT_TIMEOUT_SECONDS),
         cancel_event,
     )
-    collector = Collector(stream_callback)
+    collector = Collector(stream_callback, thinking_callback)
     provider_turn(ai_type)(request, collector)
+    collector.close()
     ai.finish_call(setting_prefix, ai_type, model, request.meter, input_estimate, collector.text)
     return ChatTurn(ai_type, model, collector.text, collector.calls if tools else None)

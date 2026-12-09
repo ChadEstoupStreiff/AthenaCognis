@@ -121,6 +121,8 @@ class SessionRun:
         self.round = 0
         self.max_rounds = 0
         self.plan = PlanBoard() if plan_mode else None
+        # What the model said between tool calls and its reasoning, shown in the Thinking box.
+        self.thinking = ""
         # "working", or "checking" while the model reviews its answer.
         self.phase = "working"
 
@@ -162,13 +164,29 @@ class SessionRun:
 
     def start_round(self) -> None:
         """
-        Clear the streamed text before a new model call (tool rounds replace it)
+        Move what the model said in the last round to the Thinking box, then clear the streamed text
 
         Returns:
             None
         """
         with self.lock:
+            narration = visible_text(self.buffer).strip()
+            # A reviewed answer is not thinking: it is the answer being checked.
+            if narration and self.phase != "checking":
+                self.thinking += f"{narration}\n\n"
             self.buffer = ""
+
+    def append_thinking(self, text: str) -> None:
+        """
+        Add reasoning the model streams apart from its answer
+
+        Args:
+            text (str): reasoning chunk
+        Returns:
+            None
+        """
+        with self.lock:
+            self.thinking += text
 
     def append(self, text: str) -> None:
         """
@@ -435,6 +453,7 @@ class ChatManager:
             session_run.meter,
             session_run.append,
             session_run.cancel_event,
+            session_run.append_thinking,
         )
         hooks = LoopHooks(
             generate=caller,
@@ -519,7 +538,10 @@ class ChatManager:
         context.apply_removals()
         stored = (persisted_files, calendars, outcomes_json(result.outcomes), context.persisted_attachments())
         if session_run.cancel_event.is_set():
-            cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", *stored, plan=session_run.plan_json())
+            cls._finalize(
+                chat_id, "system-cancelled", "Generation cancelled by user.", *stored, plan=session_run.plan_json(),
+                thinking=session_run.thinking.strip() or None,
+            )
             return
         cls._finalize_and_title(
             chat_id,
@@ -529,6 +551,7 @@ class ChatManager:
             session_run.meter.stats(),
             exhausted=result.exhausted,
             plan=session_run.plan_json(),
+            thinking=session_run.thinking.strip() or None,
         )
 
     @classmethod
@@ -541,6 +564,7 @@ class ChatManager:
         stats: GenerationStats,
         exhausted: bool = False,
         plan: Optional[str] = None,
+        thinking: Optional[str] = None,
     ) -> None:
         """
         Store the answer, then let the AI (re)name the conversation (polled as "titling" meanwhile)
@@ -553,6 +577,7 @@ class ChatManager:
             stats (GenerationStats): speed and duration of the answer
             exhausted (bool): the answer stopped early (budget, repeated calls)
             plan (Optional[str]): plan of the answer as JSON
+            thinking (Optional[str]): what the model said between tool calls and its reasoning
         Returns:
             None
         """
@@ -560,7 +585,7 @@ class ChatManager:
         with cls._sessions_lock:
             cls._titling.add(chat_id)
         try:
-            cls._finalize(chat_id, sender, answer, *stored, stats=stats, exhausted=exhausted, plan=plan)
+            cls._finalize(chat_id, sender, answer, *stored, stats=stats, exhausted=exhausted, plan=plan, thinking=thinking)
             refresh_title(chat_id, cls.get_chat_messages(chat_id))
         finally:
             with cls._sessions_lock:
@@ -579,6 +604,7 @@ class ChatManager:
         stats: Optional[GenerationStats] = None,
         exhausted: bool = False,
         plan: Optional[str] = None,
+        thinking: Optional[str] = None,
     ) -> None:
         """
         Store the answer (or error) of a run and release the session
@@ -594,10 +620,13 @@ class ChatManager:
             stats (Optional[GenerationStats]): speed and duration, None for errors and cancellations
             exhausted (bool): the answer stopped early (budget, repeated calls)
             plan (Optional[str]): plan of the answer as JSON
+            thinking (Optional[str]): what the model said between tool calls and its reasoning
         Returns:
             None
         """
-        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments, stats, exhausted, plan)
+        stored = cls._store(
+            chat_id, user, content, files, calendars, tools, attachments, stats, exhausted, plan, thinking
+        )
         if not stored:
             cls._store(chat_id, "system-error", PERSIST_ERROR_MESSAGE, None, None, None)
 
@@ -616,6 +645,7 @@ class ChatManager:
         stats: Optional[GenerationStats] = None,
         exhausted: bool = False,
         plan: Optional[str] = None,
+        thinking: Optional[str] = None,
     ) -> bool:
         """
         Insert one message of a session
@@ -631,6 +661,7 @@ class ChatManager:
             stats (Optional[GenerationStats]): speed and duration of an answer
             exhausted (bool): the answer stopped early (budget, repeated calls)
             plan (Optional[str]): plan of the answer as JSON
+            thinking (Optional[str]): what the model said between tool calls and its reasoning
         Returns:
             bool: True when stored
         """
@@ -650,6 +681,7 @@ class ChatManager:
                     total_seconds=stats.total_seconds if stats else None,
                     rounds_exhausted=True if exhausted else None,
                     plan=plan,
+                    thinking=thinking,
                     date=datetime.now(),
                 )
             )
@@ -681,6 +713,7 @@ class ChatManager:
                 "max_rounds": session_run.max_rounds,
                 "phase": session_run.phase,
                 "plan": session_run.plan.view() if session_run.plan is not None else [],
+                "thinking": session_run.thinking,
             }
 
     @classmethod

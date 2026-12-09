@@ -66,6 +66,7 @@ import { ToolApprovalComponent } from './tool-approval.component';
 import { ToolTraceComponent } from './tool-trace.component';
 import { ToolsMenuComponent } from './tools-menu.component';
 import { PlanViewComponent } from './plan-view.component';
+import { ThinkingBoxComponent } from './thinking-box.component';
 import { ChatModelPickerComponent } from './chat-model-picker.component';
 import { routingOf } from './chat-routing';
 import { contextGauge } from './context-gauge';
@@ -108,6 +109,7 @@ const CLEARED_LINK_PARAMS = { attach: null, mail: null, subject: null } as const
     ToolsMenuComponent,
     ChatModelPickerComponent,
     PlanViewComponent,
+    ThinkingBoxComponent,
   ],
   providers: [ChatStream],
   templateUrl: './assistant.page.html',

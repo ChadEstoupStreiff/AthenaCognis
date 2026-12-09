@@ -123,7 +123,9 @@ describe('chat stream over server-sent events', () => {
       answer: 'Hello',
       phase: 'checking',
       plan: [{ text: 'Look up', status: 'done', note: '' }],
+      thinking: 'Let me check your projects.',
     });
+    expect(stream.thinking()).toBe('Let me check your projects.');
     expect(stream.checking()).toBe(true);
     expect(stream.plan().map((step) => step.status)).toEqual(['done']);
     source.push({ state: 'not_running' });

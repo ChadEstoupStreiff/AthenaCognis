@@ -84,6 +84,7 @@ class ModelCaller:
         meter: GenerationMeter,
         stream_callback: Callable[[str], None],
         cancel_event: Event,
+        thinking_callback: Optional[Callable[[str], None]] = None,
     ) -> None:
         """
         Pick the protocol for this answer
@@ -95,6 +96,7 @@ class ModelCaller:
             meter (GenerationMeter): times each model round
             stream_callback (Callable[[str], None]): receives streamed text
             cancel_event (Event): stops the stream when set
+            thinking_callback (Optional[Callable[[str], None]]): receives the model's reasoning
         Returns:
             None
         """
@@ -108,6 +110,7 @@ class ModelCaller:
         self._meter = meter
         self._stream_callback = stream_callback
         self._cancel_event = cancel_event
+        self._thinking_callback = thinking_callback
 
     def prepare(self, messages: list[Message]) -> list[Message]:
         """
@@ -157,6 +160,7 @@ class ModelCaller:
             conversation,
             tool_specs(self.tools) if self.native else None,
             stream_callback=self._stream_callback,
+            thinking_callback=self._thinking_callback,
             cancel_event=self._cancel_event,
             routing=self.routing,
         )

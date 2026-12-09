@@ -230,6 +230,7 @@ export function toChatMessage(message: BackendChatMessage): ChatMessage {
     stats: role === 'assistant' ? parseAnswerStats(message) : null,
     roundsExhausted: message.rounds_exhausted === true,
     plan: parsePlan(message.plan),
+    thinking: message.thinking ?? '',
   };
 }
 

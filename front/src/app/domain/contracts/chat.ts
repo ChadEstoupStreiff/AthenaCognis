@@ -39,6 +39,8 @@ export interface BackendChatMessage {
   readonly rounds_exhausted?: boolean | null;
   /** Plan of an answer made in plan mode (JSON list), null otherwise. */
   readonly plan?: string | null;
+  /** What the model said between tool calls and its reasoning, null when nothing. */
+  readonly thinking?: string | null;
 }
 
 /** One step of a plan-mode answer. */
@@ -123,6 +125,8 @@ export interface ChatMessage {
   readonly roundsExhausted: boolean;
   /** Plan of a plan-mode answer, empty otherwise. */
   readonly plan: readonly ChatPlanStep[];
+  /** What the model said between tool calls and its reasoning, empty when nothing. */
+  readonly thinking: string;
 }
 
 /** Tools and approval of one answer (`POST /chat/{id}/regenerate`). */
@@ -181,6 +185,8 @@ export interface ChatRunState {
   readonly phase?: 'working' | 'checking';
   /** Plan of a plan-mode answer so far. */
   readonly plan?: readonly ChatPlanStep[];
+  /** What the model said between tool calls and its reasoning so far. */
+  readonly thinking?: string;
 }
 
 /** How full the model's context is for the next message (`GET /chat/context/size`). */

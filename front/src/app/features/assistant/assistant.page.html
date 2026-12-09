@@ -76,6 +76,9 @@
             @if (message.plan.length > 0) {
               <ac-plan-view [steps]="message.plan" />
             }
+            @if (message.thinking) {
+              <ac-thinking-box [text]="message.thinking" />
+            }
             @if (message.tools.length > 0) {
               <ac-tool-trace [calls]="message.tools" />
             }
@@ -202,6 +205,9 @@
           <div class="bubble live">
             @if (stream.plan().length > 0) {
               <ac-plan-view [steps]="stream.plan()" />
+            }
+            @if (stream.thinking()) {
+              <ac-thinking-box [text]="stream.thinking()" [live]="true" />
             }
             @if (stream.tools().length > 0) {
               <ac-tool-trace [calls]="stream.tools()" />

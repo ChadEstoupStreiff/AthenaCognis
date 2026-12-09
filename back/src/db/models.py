@@ -291,6 +291,8 @@ class ChatMessage(Base):
     rounds_exhausted = Column(Boolean, nullable=True)
     # Plan of an answer made in plan mode: JSON [{text, status, note}], None otherwise.
     plan = Column(TEXT, nullable=True)
+    # What the model said between tool calls and its reasoning (the Thinking box), None when nothing.
+    thinking = Column(TEXT, nullable=True)
 
 
 class Link(Base):
