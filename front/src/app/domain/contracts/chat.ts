@@ -4,6 +4,16 @@ export interface ChatSession {
   readonly title: string;
   readonly description: string | null;
   readonly date: string;
+  /** Provider chosen for this conversation, null = Assistant routing of the settings. */
+  readonly ai_type?: string | null;
+  /** Model chosen for this conversation, null = Assistant routing of the settings. */
+  readonly model?: string | null;
+}
+
+/** Provider and model of one conversation. */
+export interface ChatRouting {
+  readonly provider: string;
+  readonly model: string;
 }
 
 /** Raw chat message (`files`/`calendar` are JSON strings). */

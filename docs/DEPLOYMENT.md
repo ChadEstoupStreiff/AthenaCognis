@@ -101,6 +101,23 @@ services:
     networks:
       - appnet
 
+  # Remote access (Settings > Remote access): idle until enabled in Settings.
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: tailscale
+    restart: unless-stopped
+    entrypoint:
+      - tailscaled
+      - --tun=userspace-networking
+      - --statedir=/var/lib/tailscale
+      - --socket=/var/run/tailscale/tailscaled.sock
+    volumes:
+      - ${DATA_PATH}/tailscale:/var/lib/tailscale
+      - tailscale_socket:/var/run/tailscale
+    hostname: tailscale
+    networks:
+      - appnet
+
   back:
     image: chadesdev/athenacognis-back:${ATHENACOGNIS_VERSION:-latest}
     container_name: back
@@ -121,6 +138,8 @@ services:
       - ${DATA_PATH}/back/db:/mysql
       # Local file changes data source (folders picked on the Activity page).
       - ${LOCAL_PATH}:/local:ro
+      # tailscaled LocalAPI socket (remote access settings).
+      - tailscale_socket:/var/run/tailscale
     depends_on:
       - back_db
       - searxng
@@ -150,6 +169,10 @@ services:
 networks:
   appnet:
     driver: bridge
+
+volumes:
+  # tailscaled socket shared by the tailscale and back containers.
+  tailscale_socket:
 
 # SearXNG settings (needs Docker Compose 2.23+). Reference: https://docs.searxng.org/admin/settings/
 configs:
@@ -277,6 +300,25 @@ Only the web front is meant to be opened from other machines. `BACK_PORT` (FastA
 reaching them can read and change every file, setting and API key. The web front has no login
 either. Keep the host on a trusted network, or bind these
 ports to localhost (e.g. `"127.0.0.1:${BACK_PORT}:80"`) or firewall them.
+
+### Remote access with Tailscale
+
+To open the app from a phone or laptop away from home, use **Settings > Remote access**
+(off by default). The `tailscale` container joins your private
+[Tailscale](https://tailscale.com) network and forwards only the web front: the backend,
+phpMyAdmin and the database stay unreachable from the tailnet, and nothing is exposed to the
+internet.
+
+1. Click **Enable remote access**, then sign in on the Tailscale page it opens (or paste an
+   auth key from the admin console before enabling).
+2. On the phone, install the Tailscale app, sign in with the same account and open the address
+   shown in Settings (`https://<device-name>.<tailnet>.ts.net`).
+3. For HTTPS (needed for passkeys and installing the app), turn on **MagicDNS** and **HTTPS
+   certificates** in the Tailscale admin console, DNS page. Without them the app is served over
+   plain HTTP, still encrypted by Tailscale.
+
+Passkeys are tied to the address they were created on: register one again from the Tailscale
+address. Sign-in state lives in `${DATA_PATH}/tailscale`.
 
 ## Updating
 

@@ -15,6 +15,7 @@ import { NavigationSectionComponent } from './sections/navigation.section';
 import { NotificationsSectionComponent } from './sections/notifications.section';
 import { ProjectsSectionComponent } from './sections/projects.section';
 import { ProvidersSectionComponent } from './sections/providers.section';
+import { RemoteAccessSectionComponent } from './sections/remote-access.section';
 import { ResearchSectionComponent } from './sections/research.section';
 import { TagsSectionComponent } from './sections/tags.section';
 import { TelemetrySectionComponent } from './sections/telemetry.section';
@@ -30,19 +31,24 @@ interface SectionEntry {
 }
 
 /**
- * Sections in page order: authentication, app-wide, then one per page (rail order), then data
+ * Sections in page order: general, authentication, remote access, then one per page (rail order), then data
  * and privacy.
  */
 const SECTIONS: readonly SectionEntry[] = [
+  {
+    id: 'general',
+    label: 'General',
+    icon: 'pi pi-sliders-h',
+  },
   {
     id: 'auth',
     label: 'Authentication',
     icon: 'pi pi-lock',
   },
   {
-    id: 'general',
-    label: 'General',
-    icon: 'pi pi-sliders-h',
+    id: 'remote',
+    label: 'Remote access',
+    icon: 'pi pi-globe',
   },
   {
     id: 'navigation',
@@ -128,6 +134,7 @@ const SECTIONS: readonly SectionEntry[] = [
     NotificationsSectionComponent,
     ProjectsSectionComponent,
     ProvidersSectionComponent,
+    RemoteAccessSectionComponent,
     ResearchSectionComponent,
     TagsSectionComponent,
     TelemetrySectionComponent,

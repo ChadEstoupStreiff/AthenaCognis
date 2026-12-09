@@ -81,6 +81,25 @@ services:
     networks:
       - appnet
 
+  # Remote access (Settings > Remote access): joins your Tailscale network so phones and laptops
+  # signed in to it reach the app from anywhere. Idle until enabled in Settings; the backend
+  # drives it through the shared socket. Userspace networking: no NET_ADMIN, no /dev/net/tun.
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: tailscale
+    restart: unless-stopped
+    entrypoint:
+      - tailscaled
+      - --tun=userspace-networking
+      - --statedir=/var/lib/tailscale
+      - --socket=/var/run/tailscale/tailscaled.sock
+    volumes:
+      - ${DATA_PATH}/tailscale:/var/lib/tailscale
+      - tailscale_socket:/var/run/tailscale
+    hostname: tailscale
+    networks:
+      - appnet
+
   back:
     build:
       context: ./back
@@ -115,6 +134,8 @@ services:
       - ${DATA_PATH}/back/db:/mysql
       # Local file changes data source (folders picked on the Activity page).
       - ${LOCAL_PATH}:/local:ro
+      # tailscaled LocalAPI socket (remote access settings).
+      - tailscale_socket:/var/run/tailscale
     depends_on:
       - back_db
       - searxng
@@ -142,6 +163,10 @@ services:
 networks:
   appnet:
     driver: bridge
+
+volumes:
+  # tailscaled socket shared by the tailscale and back containers.
+  tailscale_socket:
 
 # SearXNG settings (needs Docker Compose 2.23+). Reference: https://docs.searxng.org/admin/settings/
 configs:

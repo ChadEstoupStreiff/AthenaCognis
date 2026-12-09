@@ -107,6 +107,29 @@ def edit_chat_session(session_id: str, title: str, description: str):
     return ChatManager.edit_chat(session_id, title, description)
 
 
+class RoutingRequest(BaseModel):
+    """Provider and model of a conversation; both None to follow the Assistant routing settings."""
+
+    ai_type: Optional[str] = None
+    model: Optional[str] = None
+
+
+@router.put("/{session_id}/model")
+def set_chat_model(session_id: str, request: RoutingRequest) -> Dict[str, Optional[str]]:
+    """
+    Choose the provider and model of a conversation
+
+    Args:
+        session_id (str): session id
+        request (RoutingRequest): provider and model, both None for the settings
+    Returns:
+        Dict[str, Optional[str]]: stored provider and model
+    """
+    if request.ai_type is None and request.model is None:
+        return ChatManager.set_routing(session_id, None)
+    return ChatManager.set_routing(session_id, (request.ai_type or "", request.model or ""))
+
+
 @router.get("/{session_id}/info")
 def get_chat_info(session_id: str):
     return ChatManager.get_chat_info(session_id)

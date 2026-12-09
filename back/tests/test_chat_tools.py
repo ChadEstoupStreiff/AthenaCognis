@@ -47,7 +47,9 @@ def chat(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> li
 
     def fake_llm(prefix: str, messages: list[dict[str, object]], **kwargs: object) -> tuple[str, str, str]:
         sent.append(messages)
-        return "Claude", "model", answers.pop(0)
+        routing = kwargs.get("routing")
+        provider, model = routing if isinstance(routing, tuple) else ("Claude", "model")
+        return provider, model, answers.pop(0)
 
     monkeypatch.setattr(chat_module, "request_chat_llm", fake_llm)
     monkeypatch.setattr(f"{TITLE_MODULE}.request_llm", lambda prefix, prompt: ("Claude", "model", TITLE_ANSWER))
@@ -115,6 +117,34 @@ def test_tools_off_means_one_plain_generation(
     ChatManager._run_generation("s1")
     assert len(chat) == 1
     assert stored_answer(session_factory).tools is None
+
+
+def test_conversation_model_replaces_the_settings(
+    chat: list[list[dict[str, object]]], session_factory: SessionFactory
+) -> None:
+    """
+    Answer with the provider and model chosen for the conversation, and follow the settings once reset
+    """
+    save_setting(session_factory, "chat_tools_enabled", False)
+    save_setting(session_factory, "chat_rag_enabled", False)
+    assert ChatManager.set_routing("s1", (" openai ", "gpt-x")) == {"ai_type": "openai", "model": "gpt-x"}
+    ChatManager._sessions["s1"] = SessionRun()
+    ChatManager._run_generation("s1")
+    assert stored_answer(session_factory).user.endswith("gpt-x")
+    ChatManager.set_routing("s1", None)
+    assert ChatManager.session_routing("s1") is None
+
+
+def test_conversation_model_needs_both_values(chat: list[list[dict[str, object]]]) -> None:
+    """
+    Refuse a provider without a model, and an unknown session
+    """
+    with pytest.raises(HTTPException) as refused:
+        ChatManager.set_routing("s1", ("openai", " "))
+    assert refused.value.status_code == 400
+    with pytest.raises(HTTPException) as missing:
+        ChatManager.set_routing("nope", ("openai", "gpt-x"))
+    assert missing.value.status_code == 404
 
 
 def test_index_status_counts_summarized_files(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch) -> None:

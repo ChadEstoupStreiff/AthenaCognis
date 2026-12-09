@@ -56,7 +56,7 @@ SYNC_LIMIT = 200
 # Longest folder name stored (mail_message.folder, mail_folder.name).
 MAX_FOLDER_NAME_CHARS = 255
 NewMailHook = Callable[[list[str]], None]
-# Set at startup (MailManager.queue_new_mail): new received mail ids after each sync.
+# Set at startup (MailManager.queue_new_mail): new received and sent mail ids per sync.
 NEW_MAIL_HOOK: NewMailHook | None = None
 MAILBOXES: tuple[MailboxKind, ...] = ("inbox", "sent")
 MAILBOX_STEPS: dict[MailboxKind, str] = {
@@ -285,10 +285,10 @@ def _sync_mailbox(
     parsed = _parse_all(batch.mails, batch.folder, mailbox)
     with store.session_scope() as session:
         ids = store.save_messages(session, account_id, parsed)
-    if mailbox != "inbox":
-        return len(ids)
     if NEW_MAIL_HOOK is not None:
         NEW_MAIL_HOOK(ids)
+    if mailbox != "inbox":
+        return len(ids)
     notification_hooks.mail_received(ids)
     # Imported here: rules → actions → outbox import this module (cycle).
     from controllers.mail import rules

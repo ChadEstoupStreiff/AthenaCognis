@@ -30,6 +30,7 @@ import type {
   ChatAnswerStats,
   ChatAttachment,
   ChatCalendar,
+  ChatRouting,
   ChatFile,
   ChatMessage,
   ChatToolDecision,
@@ -59,6 +60,8 @@ import {
 import { ToolApprovalComponent } from './tool-approval.component';
 import { ToolTraceComponent } from './tool-trace.component';
 import { ToolsMenuComponent } from './tools-menu.component';
+import { ChatModelPickerComponent } from './chat-model-picker.component';
+import { routingOf } from './chat-routing';
 import { ToolChoices } from '../../core/chat/tool-choices';
 
 const TITLE_LENGTH = 60;
@@ -92,6 +95,7 @@ const STICK_THRESHOLD_PX = 80;
     ToolApprovalComponent,
     ToolTraceComponent,
     ToolsMenuComponent,
+    ChatModelPickerComponent,
   ],
   providers: [ChatStream],
   templateUrl: './assistant.page.html',
@@ -212,6 +216,18 @@ export class AssistantPage {
   protected readonly current = computed(
     () => (this.sessions.value() ?? []).find((session) => session.id === this.id()) ?? null,
   );
+  /** Provider and model of the conversation; picked before the first message of a new one. */
+  protected readonly routing = linkedSignal<
+    { id: string | undefined; routing: ChatRouting | null },
+    ChatRouting | null
+  >({
+    source: () => ({ id: this.id(), routing: routingOf(this.current()) }),
+    computation: (current, previous) =>
+      current.id === undefined && previous?.source.id === undefined
+        ? (previous?.value ?? null)
+        : current.routing,
+    equal: (a, b) => a?.provider === b?.provider && a?.model === b?.model,
+  });
   protected readonly presets = computed(() => parsePresets(this.settings.values()['chat_presets']));
 
   /** Restore attachments, follow running generations, accept attachments from the URL. */
@@ -345,6 +361,19 @@ export class AssistantPage {
     return formatAnswerStats(stats);
   }
 
+  /**
+   * Choose the provider and model of the conversation (kept for the first message of a new one).
+   *
+   * @param routing - Provider and model, `null` for the settings.
+   */
+  protected async setRouting(routing: ChatRouting | null): Promise<void> {
+    this.routing.set(routing);
+    const id = this.id();
+    if (id !== undefined) {
+      await this.chat.setRouting(id, routing);
+    }
+  }
+
   /** Send the draft (creates a session on first message). */
   protected async send(): Promise<void> {
     const content = this.draft().trim();
@@ -353,7 +382,7 @@ export class AssistantPage {
     }
     this.sending.set(true);
     try {
-      const id = this.id() ?? (await this.newSession(content));
+      const id = this.id() ?? (await this.newSession(content, this.routing()));
       await this.chat.send(id, {
         content,
         files: this.files(),
@@ -533,12 +562,16 @@ export class AssistantPage {
    * Create a session titled after the first message and open it.
    *
    * @param content - First message.
+   * @param routing - Provider and model picked before it, `null` for the settings.
    * @returns Session id.
    */
-  private async newSession(content: string): Promise<string> {
+  private async newSession(content: string, routing: ChatRouting | null): Promise<string> {
     const title =
       content.length > TITLE_LENGTH ? `${content.slice(0, TITLE_LENGTH - 1)}…` : content;
     const id = await this.chat.create(title);
+    if (routing !== null) {
+      await this.chat.setRouting(id, routing);
+    }
     await this.router.navigate(['/assistant'], { queryParams: { session: id, attach: null } });
     return id;
   }

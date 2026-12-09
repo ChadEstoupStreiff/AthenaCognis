@@ -4,7 +4,7 @@ import logging
 import mimetypes
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import requests
 from bs4 import BeautifulSoup
@@ -595,15 +595,17 @@ def request_chat_llm(
     messages: List[Dict],
     stream_callback=None,
     cancel_event=None,
+    routing: Optional[Tuple[str, str]] = None,
 ) -> Set[str]:
     """
     Request a chat-capable LLM using a structured, multi-turn, multimodal message list:
     messages = [{"role": "system"|"user"|"assistant", "content": [
         {"type": "text", "text": ...} | {"type": "image", "path": ...}
     ]}]
+    routing = (provider, model) replacing the task's routing settings, None to use them.
     Returns a tuple of (AI type, model, response).
     """
-    ai_type, model = read_routing(setting_prefix)
+    ai_type, model = routing or read_routing(setting_prefix)
     timeout = get_setting("chat_llm_timeout_seconds", 300)
     messages = apply_to_messages(task_instruction(setting_prefix), messages)
     input_estimate = messages_tokens(messages)

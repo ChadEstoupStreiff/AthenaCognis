@@ -12,13 +12,14 @@ import { SettingsSection } from './settings-section';
 const AUTO_PREVIEW = 'mail_auto_preview';
 const AUTO_PREVIEW_BOXES = 'mail_auto_preview_boxes';
 const DEFAULT_BOXES: readonly MailView[] = ['priority', 'inbox'];
-/** Boxes new received mail can be sorted into at sync time. */
+/** Boxes new received or sent mail can be sorted into at sync time. */
 const PREVIEW_BOXES: ReadonlySet<MailView> = new Set([
   'priority',
   'inbox',
   'unread',
   'flagged',
   'others',
+  'sent',
   'all',
 ]);
 const AUTO_FETCH = {
@@ -165,7 +166,7 @@ const DOWNLOAD_IMAGES = {
         <div class="label">
           <strong>Auto-generate Mail Preview</strong
           ><small class="ac-muted"
-            >AI title and 40-word summary of new received mail (model: AI routing → Mail
+            >AI title and 40-word summary of new mail (model: AI routing → Mail
             Preview).</small
           >
         </div>

@@ -40,6 +40,8 @@ from utils import guess_mime, read_content
 from views.settings import get_setting
 
 SENDER_MAX_LENGTH = 255
+ROUTING_MAX_LENGTH = 255
+Routing = Tuple[str, str]
 PERSIST_ERROR_MESSAGE = "The answer could not be saved. Check the server logs for details."
 
 
@@ -170,8 +172,7 @@ class ChatManager:
         if not history:
             return [], [], []
 
-        ai_type = get_setting("chat_type")
-        model = get_setting("chat_model")
+        ai_type, model = cls.session_routing(chat_id) or (get_setting("chat_type"), get_setting("chat_model"))
         vision_ok = provider_supports_vision(ai_type, model)
 
         system_text = with_custom_instructions(get_prompt("chat.system"), custom_instructions())
@@ -242,7 +243,9 @@ class ChatManager:
         messages[0] = {"role": system["role"], "content": list(system["content"]) + [part]}
 
     @staticmethod
-    def _answer(messages: List[Message], tools: Dict[str, Tool], session_run: SessionRun) -> Tuple[str, LoopResult]:
+    def _answer(
+        messages: List[Message], tools: Dict[str, Tool], session_run: SessionRun, routing: Optional[Routing]
+    ) -> Tuple[str, LoopResult]:
         """
         Generate the answer, running tool rounds when tools are available
 
@@ -250,6 +253,7 @@ class ChatManager:
             messages (List[Message]): conversation
             tools (Dict[str, Tool]): available tools (empty: one plain generation)
             session_run (SessionRun): streaming and cancellation state
+            routing (Optional[Routing]): provider and model of the conversation, None for the settings
         Returns:
             Tuple[str, LoopResult]: sender label, answer and tool outcomes
         """
@@ -259,7 +263,11 @@ class ChatManager:
             nonlocal sender
             session_run.meter.start_round()
             ai_type, model, text = request_chat_llm(
-                "chat", conversation, stream_callback=session_run.append, cancel_event=session_run.cancel_event
+                "chat",
+                conversation,
+                stream_callback=session_run.append,
+                cancel_event=session_run.cancel_event,
+                routing=routing,
             )
             session_run.meter.end_round(str(text))
             sender = f"{provider_label(ai_type)} - {model}"
@@ -334,7 +342,7 @@ class ChatManager:
         context = ChatContext(chat_id, cls.get_chat_messages(chat_id))
         tools = select_tools(available_tools(config, context), session_run.tool_names)
         cls._add_tools_prompt(messages, tools, session_run.ask_tools)
-        sender, result = cls._answer(messages, tools, session_run)
+        sender, result = cls._answer(messages, tools, session_run, cls.session_routing(chat_id))
         persisted_files = (
             [{"path": f, "source": "manual"} for f in files]
             + context.persisted_files()
@@ -508,6 +516,53 @@ class ChatManager:
         except ApprovalError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {"message": "Decision recorded"}
+
+    @staticmethod
+    def session_routing(chat_id: str) -> Optional[Routing]:
+        """
+        Read the provider and model chosen for a conversation
+
+        Args:
+            chat_id (str): session id
+        Returns:
+            Optional[Routing]: provider and model, None when it follows the settings
+        """
+        db = get_db()
+        try:
+            session = db.query(ChatSession).filter(ChatSession.id == chat_id).first()
+            if session is None or not session.ai_type or not session.model:
+                return None
+            return str(session.ai_type), str(session.model)
+        finally:
+            db.close()
+
+    @staticmethod
+    def set_routing(chat_id: str, routing: Optional[Routing]) -> Dict[str, Optional[str]]:
+        """
+        Choose the provider and model of a conversation
+
+        Args:
+            chat_id (str): session id
+            routing (Optional[Routing]): provider and model, None to follow the settings again
+        Returns:
+            Dict[str, Optional[str]]: stored provider and model
+        Raises:
+            HTTPException: 400 when a value is empty or too long, 404 when the session does not exist
+        """
+        if routing is not None:
+            routing = (routing[0].strip(), routing[1].strip())
+            if not all(0 < len(value) <= ROUTING_MAX_LENGTH for value in routing):
+                raise HTTPException(status_code=400, detail="Provider and model must both be set.")
+        db = get_db()
+        try:
+            session = db.query(ChatSession).filter(ChatSession.id == chat_id).first()
+            if session is None:
+                raise HTTPException(status_code=404, detail="Chat session not found")
+            session.ai_type, session.model = routing or (None, None)
+            db.commit()
+            return {"ai_type": session.ai_type, "model": session.model}
+        finally:
+            db.close()
 
     @classmethod
     def list_chats(cls):

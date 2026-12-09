@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatGenerationOptions,
   ChatMessageRequest,
+  ChatRouting,
   ChatRunState,
   ChatSession,
   ChatToolDecision,
@@ -55,6 +56,20 @@ export class ChatApi {
   async edit(id: string, title: string, description: string): Promise<void> {
     await this.api.put(backendUrl(`/chat/${id}/edit`), undefined, {
       params: { title, description },
+    });
+    this.sync.invalidate('chat');
+  }
+
+  /**
+   * Choose the provider and model of a session.
+   *
+   * @param id - Session id.
+   * @param routing - Provider and model, `null` to follow the settings again.
+   */
+  async setRouting(id: string, routing: ChatRouting | null): Promise<void> {
+    await this.api.put(backendUrl(`/chat/${id}/model`), {
+      ai_type: routing?.provider ?? null,
+      model: routing?.model ?? null,
     });
     this.sync.invalidate('chat');
   }

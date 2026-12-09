@@ -185,6 +185,18 @@ def test_auto_preview_follows_settings_and_boxes(
             date=datetime(2026, 11, 17, 10, 0),
         )
     )
+    session.add(
+        MailMessage(
+            id="m3",
+            account_id=ACCOUNT_ID,
+            folder="Sent",
+            mailbox="sent",
+            uid=3,
+            sender_email="me@x.org",
+            subject="Reply",
+            date=datetime(2026, 11, 17, 11, 0),
+        )
+    )
     session.commit()
     monkeypatch.setattr(store, "get_db", sessionmaker(bind=session.get_bind()))
     queued: list[list[str]] = []
@@ -197,9 +209,11 @@ def test_auto_preview_follows_settings_and_boxes(
     MailManager.queue_new_mail(["m1", "m2"])
     settings["mail_auto_preview_boxes"] = ["others"]
     MailManager.queue_new_mail(["m1", "m2"])
+    settings["mail_auto_preview_boxes"] = ["sent"]
+    MailManager.queue_new_mail(["m1", "m2", "m3"])
     settings["mail_auto_preview_boxes"] = []
     MailManager.queue_new_mail(["m1", "m2"])
-    assert queued == [["m1"], ["m2"]]
+    assert queued == [["m1"], ["m2"], ["m3"]]
 
 
 def test_preview_routing_falls_back_to_mail(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -259,7 +273,7 @@ def test_sync_hook_receives_new_inbox_ids(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """
-    Pass the ids of newly stored received mail to the hook (not sent mail)
+    Pass the ids of newly stored received and sent mail to the hook
 
     Returns:
         None
@@ -271,7 +285,10 @@ def test_sync_hook_receives_new_inbox_ids(
 
     monkeypatch.setattr(service, "transport_for", lambda link: OneMailTransport())
     assert service.sync_account(ACCOUNT_ID).fetched == 2
-    assert len(seen) == 1 and len(seen[0]) == 1
+    assert [len(ids) for ids in seen] == [1, 1]
+    with factory() as check:
+        stored = [check.get(MailMessage, ids[0]) for ids in seen]
+    assert {message.mailbox for message in stored if message} == {"inbox", "sent"}
 
 
 def test_background_fetch_queues_previews(

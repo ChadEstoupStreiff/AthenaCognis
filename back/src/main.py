@@ -208,6 +208,10 @@ import views.notifications
 
 app.include_router(views.notifications.router)
 
+import views.remote_access
+
+app.include_router(views.remote_access.router)
+
 
 def du_size(path: str) -> int:
     """Approximate `du -sb path` (sum of file sizes, no symlink following)."""

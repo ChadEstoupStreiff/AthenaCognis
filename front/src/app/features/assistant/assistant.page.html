@@ -252,6 +252,7 @@
           (onClick)="presetMenu.toggle($event)"
         />
         <ac-tools-menu />
+        <ac-chat-model-picker [routing]="routing()" (changed)="setRouting($event)" />
         <span class="spacer"></span>
         <p-button
           type="submit"

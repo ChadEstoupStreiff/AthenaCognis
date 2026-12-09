@@ -97,11 +97,11 @@ class MailManager(JobManager):
     @classmethod
     def queue_new_mail(cls, message_ids: list[str]) -> None:
         """
-        Sync hook: queue previews of new received mail in the chosen boxes
+        Sync hook: queue previews of new mail in the chosen boxes
         (Settings → Mail: auto-generate on, boxes picked)
 
         Args:
-            message_ids (list[str]): new received message ids
+            message_ids (list[str]): new received or sent message ids
         """
         if not message_ids or get_setting(AUTO_PREVIEW_SETTING) is not True:
             return
