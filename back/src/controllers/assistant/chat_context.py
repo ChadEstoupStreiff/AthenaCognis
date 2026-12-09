@@ -206,6 +206,7 @@ class ChatContext:
                 "get_chat_context",
                 "List the items kept in this conversation's context (attached by the user or added by you).",
                 self._get_tool,
+                group="conversation",
             ),
             Tool(
                 "edit_chat_context",
@@ -216,7 +217,7 @@ class ChatContext:
                     ToolParam("add", "string[]", "items to add"),
                     ToolParam("remove", "string[]", "items you added that are no longer useful"),
                 ),
-                group="edit",
+                group="conversation",
             ),
         )
 

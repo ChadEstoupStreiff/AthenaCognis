@@ -517,6 +517,11 @@
               />
             }
           </div>
+          <div class="search-progress">
+            @if (searching()) {
+              <p-progressbar mode="indeterminate" ariaLabel="Searching" />
+            }
+          </div>
           <p-popover #filtersPanel>
             <ac-mail-filters-panel [(filters)]="filters" />
           </p-popover>

@@ -1,5 +1,6 @@
 import queue
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
@@ -90,3 +91,39 @@ def recorded_usage(monkeypatch: pytest.MonkeyPatch) -> list[UsageEntry]:
     entries: list[UsageEntry] = []
     monkeypatch.setattr(ai, "record_usage", entries.append)
     return entries
+
+
+ASSISTANT_DB_MODULES = (
+    "controllers.assistant.read_tools",
+    "controllers.assistant.write_tools",
+    "controllers.assistant.project_tools",
+    "controllers.assistant.people_tools",
+    "controllers.assistant.library_tools",
+    "controllers.assistant.memory_tools",
+    "controllers.mail.store",
+)
+ASSISTANT_ROOT_MODULES = (
+    "controllers.assistant.read_tools",
+    "controllers.assistant.note_tools",
+    "controllers.assistant.library_tools",
+    "controllers.assistant.code_tools",
+)
+
+
+@pytest.fixture
+def assistant_env(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """
+    Point the assistant tools to the test database and a temporary library root
+
+    Args:
+        session_factory (SessionFactory): test database
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        tmp_path (Path): temporary folder
+    Returns:
+        Path: library root
+    """
+    for module in ASSISTANT_DB_MODULES:
+        monkeypatch.setattr(f"{module}.get_db", session_factory)
+    for module in ASSISTANT_ROOT_MODULES:
+        monkeypatch.setattr(f"{module}.SHARED_ROOT", tmp_path)
+    return tmp_path

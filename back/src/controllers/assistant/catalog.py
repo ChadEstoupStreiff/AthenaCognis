@@ -3,10 +3,19 @@
 from collections.abc import Collection, Sequence
 from datetime import date
 
+from controllers.assistant.activity_tools import ACTIVITY_TOOLS
+from controllers.assistant.calendar_tools import CALENDAR_TOOLS
 from controllers.assistant.chat_context import ChatContext
+from controllers.assistant.code_tools import CODE_TOOLS
 from controllers.assistant.config import AssistantConfig
+from controllers.assistant.library_tools import LIBRARY_TOOLS
+from controllers.assistant.memory_tools import MEMORY_TOOLS
+from controllers.assistant.note_tools import NOTE_TOOLS
+from controllers.assistant.people_tools import PEOPLE_TOOLS
+from controllers.assistant.project_tools import PROJECT_TOOLS
 from controllers.assistant.read_tools import READ_TOOLS
 from controllers.assistant.registry import Tool, describe
+from controllers.assistant.web_tools import WEB_TOOLS
 from controllers.assistant.write_tools import WRITE_TOOLS
 from tools.prompts import get_prompt, render
 
@@ -14,6 +23,20 @@ TOOLS_PROMPT_KEY = "chat.tools"
 ASK_FIRST_PROMPT_KEY = "chat.tools_ask"
 CONTEXT_PROMPT_KEY = "chat.tools_context"
 CONTEXT_EDIT_TOOL = "edit_chat_context"
+# Every app-wide tool; those with writes=True are offered only when "Allow changes" is on.
+ALL_TOOLS: tuple[Tool, ...] = (
+    *READ_TOOLS,
+    *WRITE_TOOLS,
+    *LIBRARY_TOOLS,
+    *PROJECT_TOOLS,
+    *CALENDAR_TOOLS,
+    *PEOPLE_TOOLS,
+    *NOTE_TOOLS,
+    *ACTIVITY_TOOLS,
+    *WEB_TOOLS,
+    *CODE_TOOLS,
+    *MEMORY_TOOLS,
+)
 
 
 def available_tools(config: AssistantConfig, context: ChatContext | None = None) -> dict[str, Tool]:
@@ -28,7 +51,7 @@ def available_tools(config: AssistantConfig, context: ChatContext | None = None)
     """
     if not config.tools_enabled:
         return {}
-    tools = list(READ_TOOLS) + (list(WRITE_TOOLS) if config.tools_allow_write else [])
+    tools = [tool for tool in ALL_TOOLS if config.tools_allow_write or not tool.writes]
     tools += list(context.tools()) if context is not None else []
     return {tool.name: tool for tool in tools}
 
@@ -59,7 +82,7 @@ def tool_summaries(config: AssistantConfig) -> list[dict[str, object]]:
         list[dict[str, object]]: name, description, writes, group and whether the settings enable it
     """
     sample = ChatContext("", [])
-    every_tool = list(READ_TOOLS) + list(sample.tools()) + list(WRITE_TOOLS)
+    every_tool = list(ALL_TOOLS) + list(sample.tools())
     enabled = available_tools(config, sample)
     return [
         {

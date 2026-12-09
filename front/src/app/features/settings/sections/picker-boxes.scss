@@ -64,3 +64,27 @@ small {
   color: var(--ac-muted);
   font-size: calc(12px * var(--ac-font-scale));
 }
+// Same height for every box: one-line title, description clamped to two lines (full text in the
+// hover tooltip), always reserving both lines.
+.boxes {
+  grid-auto-rows: 1fr;
+}
+.box .text {
+  flex: 1;
+  min-width: 0;
+}
+.box strong,
+.box code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.box small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.35;
+  min-height: calc(2em * 1.35);
+}

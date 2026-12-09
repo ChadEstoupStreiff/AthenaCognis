@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 ParamType = Literal["string", "integer", "number", "boolean", "string[]"]
+# Context a tool works on: the section of the Tools picker.
+ToolGroup = Literal[
+    "files", "projects", "time", "people", "notes", "activity", "conversation", "internet", "code", "profile"
+]
 MAX_RESULT_CHARS = 8000
 TRUNCATION_MARK = "\n…[truncated]"
 
@@ -40,6 +44,17 @@ class ToolArgs:
             None
         """
         self._values = dict(values)
+
+    def has(self, name: str) -> bool:
+        """
+        Tell whether an argument was given (not absent, null or empty)
+
+        Args:
+            name (str): argument name
+        Returns:
+            bool: True when given
+        """
+        return self._values.get(name) not in (None, "", [])
 
     def text(self, name: str, default: str | None = None) -> str | None:
         """
@@ -164,8 +179,8 @@ class Tool:
     params: Sequence[ToolParam] = field(default_factory=tuple)
     # Changes the user's data (gated by "Allow changes"); edit_chat_context only edits the conversation.
     writes: bool = False
-    # Shown under "Search" or "Edit actions" in the Tools popup.
-    group: Literal["search", "edit"] = "search"
+    # Section of the Tools picker (by context: files, projects, mail and people...).
+    group: ToolGroup = "files"
 
 
 @dataclass(frozen=True)

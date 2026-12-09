@@ -15,6 +15,10 @@ from controllers.assistant.chat_context import ChatContext
 from controllers.assistant.chat_title import refresh_title
 from controllers.assistant.config import load_config
 from controllers.assistant.context_items import parse_attachments, render_attachment
+from controllers.assistant.custom_instructions import (
+    custom_instructions,
+    with_custom_instructions,
+)
 from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
 from controllers.assistant.protocol import strip_tool_blocks, visible_text
 from controllers.assistant.registry import Tool, ToolOutcome
@@ -167,7 +171,7 @@ class ChatManager:
         model = get_setting("chat_model")
         vision_ok = provider_supports_vision(ai_type, model)
 
-        system_text = get_prompt("chat.system")
+        system_text = with_custom_instructions(get_prompt("chat.system"), custom_instructions())
 
         turns = []
         for msg in history:

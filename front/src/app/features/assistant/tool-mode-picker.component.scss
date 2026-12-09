@@ -1,0 +1,75 @@
+// Tool picker boxes, in the style of the notification event picker.
+// Mode per box: no accent = Disabled, accent border = Ask first, accent fill = Auto.
+@use '../settings/sections/picker-boxes';
+
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.intro {
+  margin: 0;
+  font-size: calc(13px * var(--ac-font-scale));
+  line-height: 1.8;
+}
+.legend {
+  padding: 1px 8px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.legend.ask,
+.box.ask {
+  border-color: var(--p-primary-color);
+}
+.legend.auto,
+.box.auto {
+  border-color: var(--p-primary-color);
+  background: color-mix(in srgb, var(--p-primary-color) 22%, transparent);
+}
+.box:not(.ask):not(.auto):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--p-primary-color) 45%, var(--ac-panel-border));
+}
+.box:disabled {
+  border-color: var(--ac-panel-border);
+  background: var(--ac-panel-background);
+  opacity: 0.45;
+}
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+}
+.hint {
+  margin-top: -6px;
+}
+.box {
+  width: 100%;
+  min-width: 0;
+}
+.box > i {
+  color: var(--ac-muted);
+}
+.box.ask > i,
+.box.auto > i {
+  color: var(--p-primary-color);
+}
+// Card plus its mode caption below; the card fills the slot so every card keeps the same height.
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.slot .box {
+  flex: 1;
+}
+.mode {
+  padding-left: 4px;
+  font-size: calc(12px * var(--ac-font-scale));
+  font-weight: 600;
+  color: var(--ac-muted);
+}
+.mode.ask,
+.mode.auto {
+  color: var(--p-primary-color);
+}

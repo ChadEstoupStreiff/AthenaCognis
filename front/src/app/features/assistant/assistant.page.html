@@ -249,17 +249,6 @@
           (onClick)="presetMenu.toggle($event)"
         />
         <ac-tools-menu />
-        @if (userDescription() !== '') {
-          <button
-            type="button"
-            class="toggle"
-            [class.on]="withDescription()"
-            (click)="withDescription.set(!withDescription())"
-            pTooltip="Send your profile (Settings → Chat)"
-          >
-            <i class="pi pi-user"></i> About me
-          </button>
-        }
         <span class="spacer"></span>
         <p-button
           type="submit"

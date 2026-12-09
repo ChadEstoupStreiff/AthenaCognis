@@ -58,6 +58,7 @@ default_settings = {
     "telemetry_uuid": "",
     "telemetry_last_sent": "",
     "chat_user_description": "",
+    "chat_custom_instructions": "",  # added to the assistant system prompt
     "ai_style_instruction": get_prompt("style.default_instruction"),
     "research_subject": "",
     "research_type": "llama",

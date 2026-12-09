@@ -1,18 +1,18 @@
 import type { AssistantTool } from '@domain/contracts';
-import { approvalOf, pickedTools, toolOffered } from './tool-choices';
+import { approvalOf, modeLabel, nextMode, pickedTools, toolOffered } from './tool-choices';
 
 const READ: AssistantTool = {
   name: 'search_files',
   description: '',
   writes: false,
-  group: 'search',
+  group: 'files',
   enabled: true,
 };
 const WRITE: AssistantTool = {
   name: 'create_task',
   description: '',
   writes: true,
-  group: 'edit',
+  group: 'projects',
   enabled: true,
 };
 
@@ -33,5 +33,12 @@ describe('tool choices', () => {
     expect(approvalOf(modes, 'log_time')).toBe('ask');
     expect(approvalOf(modes, 'search_files')).toBe('ask');
     expect(approvalOf('auto', 'search_files')).toBe('ask');
+  });
+
+  it('cycles a tool card through disabled, ask first and auto', () => {
+    expect(nextMode('off')).toBe('ask');
+    expect(nextMode('ask')).toBe('auto');
+    expect(nextMode('auto')).toBe('off');
+    expect(modeLabel('ask')).toBe('Ask first');
   });
 });

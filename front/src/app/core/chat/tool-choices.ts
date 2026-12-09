@@ -11,11 +11,36 @@ export const TOOL_SETTING = {
   writeAllowed: 'chat_tools_allow_write',
 } as const;
 
-/** Approval choices, as shown in the composer and in Settings. */
-export const APPROVAL_OPTIONS: readonly { label: string; value: ToolApproval }[] = [
-  { label: 'Auto', value: 'auto' },
+/** State of a tool in the tool picker: off, offered with approval, or offered freely. */
+export type ToolMode = 'off' | 'ask' | 'auto';
+
+/** Mode labels, in click order. */
+export const TOOL_MODES: readonly { label: string; value: ToolMode }[] = [
+  { label: 'Disabled', value: 'off' },
   { label: 'Ask first', value: 'ask' },
+  { label: 'Auto', value: 'auto' },
 ];
+
+/**
+ * Mode after one click on a tool card (Disabled → Ask first → Auto → Disabled).
+ *
+ * @param mode - Current mode.
+ * @returns Next mode.
+ */
+export function nextMode(mode: ToolMode): ToolMode {
+  const index = TOOL_MODES.findIndex((option) => option.value === mode);
+  return TOOL_MODES[(index + 1) % TOOL_MODES.length]?.value ?? 'off';
+}
+
+/**
+ * Label of a mode.
+ *
+ * @param mode - Mode.
+ * @returns Readable label.
+ */
+export function modeLabel(mode: ToolMode): string {
+  return TOOL_MODES.find((option) => option.value === mode)?.label ?? mode;
+}
 
 /** What a message sends about tools. */
 export interface ToolRequest {
@@ -96,10 +121,6 @@ export class ToolChoices {
       toolOffered(tool, this.toolsAllowed(), writeOn),
     );
   });
-  /** Offered tools of the Search section. */
-  readonly searchTools = computed(() => this.offered().filter((tool) => tool.group === 'search'));
-  /** Offered tools of the Edit actions section. */
-  readonly editTools = computed(() => this.offered().filter((tool) => tool.group === 'edit'));
   /** Ticked tool names. */
   readonly picked = computed(() => pickedTools(this.offered(), this.disabled()));
   /** Ticked tools set to ask first. */
@@ -125,37 +146,53 @@ export class ToolChoices {
   }
 
   /**
-   * Tick or untick one tool.
+   * Mode of one tool (disabled, ask first or auto).
    *
    * @param name - Tool name.
-   * @param on - Ticked.
+   * @returns Mode.
    */
-  setTool(name: string, on: boolean): void {
-    this.toggle([name], on);
+  mode(name: string): ToolMode {
+    return this.disabled().has(name) ? 'off' : this.approval(name);
   }
 
   /**
-   * Tick or untick a group of tools.
+   * Move one tool to its next mode.
+   *
+   * @param name - Tool name.
+   */
+  cycleTool(name: string): void {
+    this.setMode([name], nextMode(this.mode(name)));
+  }
+
+  /**
+   * Put every tool of a group in one mode.
    *
    * @param tools - Tools of the group.
-   * @param on - Ticked.
+   * @param mode - Mode.
    */
-  setGroup(tools: readonly AssistantTool[], on: boolean): void {
-    this.toggle(
+  setGroupMode(tools: readonly AssistantTool[], mode: ToolMode): void {
+    this.setMode(
       tools.map((tool) => tool.name),
-      on,
+      mode,
     );
   }
 
   /**
-   * Choose the approval of one tool.
+   * Put tools in one mode: untick them, or tick them with that approval.
    *
-   * @param name - Tool name.
+   * @param names - Tool names.
    * @param mode - Mode.
    */
-  setApproval(name: string, mode: ToolApproval): void {
-    const modes = approvalMap(this.value(TOOL_SETTING.approval));
-    this.write(TOOL_SETTING.approval, { ...modes, [name]: mode });
+  private setMode(names: readonly string[], mode: ToolMode): void {
+    this.toggle(names, mode !== 'off');
+    if (mode === 'off') {
+      return;
+    }
+    const modes = { ...approvalMap(this.value(TOOL_SETTING.approval)) };
+    for (const name of names) {
+      modes[name] = mode;
+    }
+    this.write(TOOL_SETTING.approval, modes);
   }
 
   /**

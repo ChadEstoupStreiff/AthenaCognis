@@ -150,7 +150,6 @@ export class AssistantPage {
   protected readonly pickingCalendars = signal(false);
   protected readonly managingPresets = signal(false);
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
-  protected readonly withDescription = signal(false);
   /** Phone and portrait tablet: the conversation list folds into the page bubble. */
   protected readonly conversations = pageSidebar(
     'Conversations',
@@ -213,10 +212,6 @@ export class AssistantPage {
     () => (this.sessions.value() ?? []).find((session) => session.id === this.id()) ?? null,
   );
   protected readonly presets = computed(() => parsePresets(this.settings.values()['chat_presets']));
-  protected readonly userDescription = computed(() => {
-    const value = this.settings.values()['chat_user_description'];
-    return typeof value === 'string' ? value : '';
-  });
 
   /** Restore attachments, follow running generations, accept attachments from the URL. */
   constructor() {
@@ -354,9 +349,6 @@ export class AssistantPage {
         calendars: this.calendars(),
         attachments: this.attachments(),
         ...this.toolChoices.request(),
-        ...(this.withDescription() && this.userDescription() !== ''
-          ? { user_description: this.userDescription() }
-          : {}),
       });
       this.draft.set('');
       this.sync.invalidate('chat');

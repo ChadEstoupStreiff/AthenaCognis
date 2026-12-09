@@ -10,13 +10,14 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ProgressBarModule } from 'primeng/progressbar';
-import { SelectButtonModule } from 'primeng/selectbutton';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
-import type { AssistantTool, RagIndexStatus } from '@domain/contracts';
+import type { RagIndexStatus } from '@domain/contracts';
 import { ChatApi } from '../../../core/chat/chat.api';
-import { APPROVAL_OPTIONS, ToolChoices, toolOffered } from '../../../core/chat/tool-choices';
+import { modeLabel, TOOL_MODES, ToolChoices, toolOffered } from '../../../core/chat/tool-choices';
+import { ToolModePickerComponent } from '../../assistant/tool-mode-picker.component';
 import { SettingsSection } from './settings-section';
 
 const STATUS_POLL_MS = 1500;
@@ -41,10 +42,11 @@ export function coverage(status: RagIndexStatus): number {
   imports: [
     FormsModule,
     ButtonModule,
+    DialogModule,
     InputNumberModule,
     ProgressBarModule,
-    SelectButtonModule,
     ToggleSwitchModule,
+    ToolModePickerComponent,
   ],
   template: `
     <h3 class="subhead" id="knowledge">Retrieval (RAG)</h3>
@@ -111,7 +113,8 @@ export function coverage(status: RagIndexStatus): number {
       <div class="label">
         <strong>Tools</strong
         ><small class="ac-muted"
-          >Let the assistant look up files, tasks, time, people and mail.</small
+          >Let the assistant look up your files, tasks, time, calendar, mail, people, notes and
+          activity, search the web and run code.</small
         >
       </div>
       <p-toggleswitch
@@ -124,7 +127,10 @@ export function coverage(status: RagIndexStatus): number {
       <div class="row">
         <div class="label">
           <strong>Allow changes</strong
-          ><small class="ac-muted">Create tasks, log time and link files when asked.</small>
+          ><small class="ac-muted"
+            >Tools that change your data: tasks, projects, time entries, notes, contacts, tags, mail
+            drafts (never sent) and files saved to the library.</small
+          >
         </div>
         <p-toggleswitch
           [ngModel]="writeOn()"
@@ -146,41 +152,39 @@ export function coverage(status: RagIndexStatus): number {
           ariaLabel="Tool rounds"
         />
       </div>
-      <p class="ac-muted intro">
-        Ticked tools are offered to the assistant; Ask first waits for your approval before a call
-        runs. Same choices as the composer Tools button.
-      </p>
-      <ul class="tool-list">
-        @for (tool of choices.catalog.value() ?? []; track tool.name) {
-          <li [class.off]="!offered(tool)">
-            <p-toggleswitch
-              [ngModel]="offered(tool) && !choices.disabled().has(tool.name)"
-              (ngModelChange)="choices.setTool(tool.name, $event)"
-              [disabled]="!offered(tool)"
-              [ariaLabel]="tool.name"
-            />
-            <i
-              [class]="tool.group === 'edit' ? 'pi pi-pencil' : 'pi pi-search'"
-              aria-hidden="true"
-            ></i>
-            <span class="tool-text">
-              <code>{{ tool.name }}</code>
-              <small class="ac-muted">{{ tool.description }}</small>
-            </span>
-            <p-selectbutton
-              [options]="approvalOptions"
-              optionLabel="label"
-              optionValue="value"
-              [allowEmpty]="false"
-              [ngModel]="choices.approval(tool.name)"
-              (ngModelChange)="choices.setApproval(tool.name, $event)"
-              [disabled]="!offered(tool) || choices.disabled().has(tool.name)"
-              size="small"
-              [ariaLabel]="'Approval of ' + tool.name"
-            />
-          </li>
-        }
-      </ul>
+      <div class="row">
+        <div class="label">
+          <strong>Tool modes</strong
+          ><small class="ac-muted"
+            >{{ modeSummary() }}. Same choices as the composer Tools button.</small
+          >
+        </div>
+        <p-button
+          label="Choose tools"
+          icon="pi pi-th-large"
+          size="small"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="pickerOpen.set(true)"
+        />
+      </div>
+      <p-dialog
+        header="Assistant tools"
+        [modal]="true"
+        [(visible)]="pickerOpen"
+        [style]="{ width: 'min(960px, 96vw)', maxHeight: '90vh' }"
+        [dismissableMask]="true"
+        appendTo="body"
+      >
+        <ac-tool-mode-picker
+          [tools]="choices.catalog.value() ?? []"
+          [locked]="locked()"
+          lockedLabel="Off: Allow changes is off"
+        />
+        <ng-template #footer>
+          <p-button label="Done" size="small" (onClick)="pickerOpen.set(false)" />
+        </ng-template>
+      </p-dialog>
     }
   `,
   styleUrl: './section.scss',
@@ -189,35 +193,8 @@ export function coverage(status: RagIndexStatus): number {
       display: contents;
     }
     .subhead,
-    .intro,
-    .tool-list,
     .row.stacked {
       grid-column: 1 / -1;
-    }
-    .tool-text {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .tool-list {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin: 8px 0 0;
-      padding: 0;
-      list-style: none;
-      font-size: calc(13px * var(--ac-font-scale));
-    }
-    .tool-list li {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 0;
-      border-top: 1px solid var(--ac-panel-border);
-    }
-    .tool-list li.off {
-      opacity: 0.45;
     }
     .error {
       color: var(--p-red-500);
@@ -241,7 +218,26 @@ export class KnowledgeSectionComponent extends SettingsSection {
     loader: () => this.chat.ragStatus(),
   });
   protected readonly choices = inject(ToolChoices);
-  protected readonly approvalOptions = [...APPROVAL_OPTIONS];
+  protected readonly pickerOpen = signal(false);
+  /** Count of offered tools per mode, e.g. "5 auto · 3 ask first · 1 disabled". */
+  protected readonly modeSummary = computed(() => {
+    const modes = this.choices.offered().map((tool) => this.choices.mode(tool.name));
+    return TOOL_MODES.map(
+      (option) =>
+        `${modes.filter((mode) => mode === option.value).length} ${modeLabel(option.value).toLowerCase()}`,
+    )
+      .reverse()
+      .join(' · ');
+  });
+  /** Tools shown but not offered with the current switches (write tools when changes are off). */
+  protected readonly locked = computed<ReadonlySet<string>>(
+    () =>
+      new Set(
+        (this.choices.catalog.value() ?? [])
+          .filter((tool) => !toolOffered(tool, this.toolsOn(), this.writeOn()))
+          .map((tool) => tool.name),
+      ),
+  );
   protected readonly percent = computed(() => {
     const current = this.status.value();
     return current === undefined ? 0 : coverage(current);
@@ -264,16 +260,6 @@ export class KnowledgeSectionComponent extends SettingsSection {
     inject(DestroyRef).onDestroy(() => {
       this.clearPoll();
     });
-  }
-
-  /**
-   * Whether a tool is offered with the current switches.
-   *
-   * @param tool - Tool.
-   * @returns `true` when offered.
-   */
-  protected offered(tool: AssistantTool): boolean {
-    return toolOffered(tool, this.toolsOn(), this.writeOn());
   }
 
   /** Start indexing the missing files. */

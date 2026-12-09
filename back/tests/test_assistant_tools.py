@@ -168,3 +168,35 @@ def test_list_tasks_hides_completed_and_sorts_by_due(library: Path, session_fact
     assert titles == ["Soon", "Later", "Undated"]
     rows: dict[str, object] = {str(row["title"]): row for row in read_tools.list_tasks(ToolArgs({"include_completed": True}))}
     assert "Done" in rows
+
+
+def test_about_me_reads_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Return the About me text, and a clear error when it is empty
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr(read_tools, "get_setting", lambda key, default=None: "  PhD student in robotics.  ")
+    assert read_tools.about_me(ToolArgs({})) == "PhD student in robotics."
+    monkeypatch.setattr(read_tools, "get_setting", lambda key, default=None: "")
+    with pytest.raises(ToolError, match="About me"):
+        read_tools.about_me(ToolArgs({}))
+
+
+def test_catalog_names_are_unique_and_writes_are_gated() -> None:
+    """
+    Keep tool names unique and hide every data-changing tool when changes are off
+
+    Returns:
+        None
+    """
+    from controllers.assistant.catalog import ALL_TOOLS
+
+    names = [tool.name for tool in ALL_TOOLS]
+    assert len(names) == len(set(names))
+    read_only = available_tools(config(False))
+    assert {"update_task", "draft_mail", "create_note", "tag_file"}.isdisjoint(read_only)
+    assert {"search_calendar", "get_activity", "search_papers", "recall"} <= set(read_only)

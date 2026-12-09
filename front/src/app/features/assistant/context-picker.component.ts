@@ -96,7 +96,12 @@ const SEARCH_DEBOUNCE_MS = 250;
         }
       </div>
       <ng-template #footer>
-        <p-button label="Cancel" severity="secondary" [text]="true" (onClick)="visible.set(false)" />
+        <p-button
+          label="Cancel"
+          severity="secondary"
+          [text]="true"
+          (onClick)="visible.set(false)"
+        />
         <p-button
           [label]="'Attach ' + picked().length"
           icon="pi pi-paperclip"

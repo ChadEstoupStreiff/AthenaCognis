@@ -1,4 +1,4 @@
-"""Read-only assistant tools: library, projects, tasks, time, people and mail."""
+"""Read-only assistant tools: library, projects, tasks, time, people, mail and the user's About me."""
 
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from db import get_db
 from db.models import Contact, MailMessage, Project, Task, TaskProject
 from utils import read_content
 from views.calendar import search_calendar_records
+from views.settings import get_setting
 
 SHARED_ROOT = Path("/shared")
 FAST_SEARCH_MODE = 0
@@ -26,6 +27,7 @@ DEFAULT_TIME_LIMIT = 50
 DEFAULT_CONTACT_LIMIT = 20
 DEFAULT_MAIL_LIMIT = 10
 MAX_LIST_LIMIT = 100
+ABOUT_ME_SETTING = "chat_user_description"
 
 JsonRow = dict[str, object]
 
@@ -362,6 +364,23 @@ def read_mail(args: ToolArgs) -> JsonRow:
     return mail_detail(args.required_text("id"))
 
 
+def about_me(args: ToolArgs) -> str:
+    """
+    Read the user's "About me" text from the settings
+
+    Args:
+        args (ToolArgs): no arguments
+    Returns:
+        str: what the user wrote about themselves
+    Raises:
+        ToolError: when the user has not written it
+    """
+    text = get_setting(ABOUT_ME_SETTING, "")
+    if not isinstance(text, str) or not text.strip():
+        raise ToolError("The user has not written an About me (Settings → Assistant).")
+    return text.strip()
+
+
 READ_TOOLS = (
     Tool(
         "search_files",
@@ -371,14 +390,16 @@ READ_TOOLS = (
             ToolParam("query", "string", "words to look for", required=True),
             ToolParam("limit", "integer", f"maximum files (default {DEFAULT_FILE_LIMIT})"),
         ),
+        group="files",
     ),
     Tool(
         "read_file",
         "Read the text of one library file, with its summary, notes, projects and tags.",
         read_file,
         (ToolParam("path", "string", "file path from search_files", required=True),),
+        group="files",
     ),
-    Tool("list_projects", "List every project with its description.", list_projects),
+    Tool("list_projects", "List every project with its description.", list_projects, group="projects"),
     Tool(
         "list_tasks",
         "List tasks (open ones unless include_completed), soonest due first.",
@@ -388,6 +409,7 @@ READ_TOOLS = (
             ToolParam("include_completed", "boolean", "also list completed tasks"),
             ToolParam("limit", "integer", f"maximum tasks (default {DEFAULT_TASK_LIMIT})"),
         ),
+        group="projects",
     ),
     Tool(
         "search_time_entries",
@@ -400,12 +422,14 @@ READ_TOOLS = (
             ToolParam("project", "string", "project name"),
             ToolParam("limit", "integer", f"maximum entries (default {DEFAULT_TIME_LIMIT})"),
         ),
+        group="time",
     ),
     Tool(
         "find_contacts",
         "Find people by name, email, company or role.",
         find_contacts,
         (ToolParam("query", "string", "text to look for", required=True),),
+        group="people",
     ),
     Tool(
         "search_mail",
@@ -415,11 +439,20 @@ READ_TOOLS = (
             ToolParam("query", "string", "text to look for", required=True),
             ToolParam("limit", "integer", f"maximum messages (default {DEFAULT_MAIL_LIMIT})"),
         ),
+        group="people",
     ),
     Tool(
         "read_mail",
         "Read one stored mail with its body.",
         read_mail,
         (ToolParam("id", "string", "mail id from search_mail", required=True),),
+        group="people",
+    ),
+    Tool(
+        "about_me",
+        "Read what the user wrote about themselves (role, work, projects, preferences, writing style). "
+        "Call it when personal context would change the answer.",
+        about_me,
+        group="profile",
     ),
 )

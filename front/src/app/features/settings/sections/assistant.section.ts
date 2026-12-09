@@ -28,7 +28,10 @@ import { ViewSettingComponent } from './view-setting';
       <div class="row stacked">
         <div class="label">
           <strong>About me</strong
-          ><small class="ac-muted">Sent with a message when “About me” is on.</small>
+          ><small class="ac-muted"
+            >Who you are, your work and preferences. The assistant reads it with the about_me tool
+            (Tools picker → You).</small
+          >
         </div>
         <textarea
           pTextarea
@@ -37,6 +40,24 @@ import { ViewSettingComponent } from './view-setting';
           [ngModel]="text('chat_user_description')"
           (ngModelChange)="save('chat_user_description', $event)"
           aria-label="About me"
+        ></textarea>
+      </div>
+      <div class="row stacked">
+        <div class="label">
+          <strong>Custom instructions</strong
+          ><small class="ac-muted"
+            >How the assistant should behave in every conversation: tone, format, language, what
+            to avoid. Added to its system prompt.</small
+          >
+        </div>
+        <textarea
+          pTextarea
+          [rows]="4"
+          [autoResize]="true"
+          [ngModel]="text('chat_custom_instructions')"
+          (ngModelChange)="save('chat_custom_instructions', $event)"
+          placeholder="e.g. Answer concisely, use bullet points, reply in French."
+          aria-label="Custom instructions"
         ></textarea>
       </div>
       <div class="row">

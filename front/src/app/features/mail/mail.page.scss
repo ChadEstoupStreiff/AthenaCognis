@@ -143,6 +143,16 @@
   }
 }
 
+/* Fixed-height slot: the bar shows without shifting the list. */
+.search-progress {
+  height: 3px;
+  margin-top: 2px;
+
+  p-progressbar {
+    --p-progressbar-height: 3px;
+  }
+}
+
 .list-actions {
   display: flex;
   flex-wrap: wrap;

@@ -94,7 +94,6 @@ export interface ChatGenerationOptions {
 
 /** Body of `POST /chat/{id}/message`. */
 export interface ChatMessageRequest extends ChatGenerationOptions {
-  readonly user_description?: string;
   readonly content: string;
   readonly files: readonly string[];
   readonly calendars: readonly ChatCalendar[];
@@ -156,7 +155,17 @@ export interface AssistantTool {
   /** Changes the user's data (create, log, link); gated by "Allow changes". */
   readonly writes: boolean;
   /** Popup section. */
-  readonly group: 'search' | 'edit';
+  readonly group:
+    | 'files'
+    | 'projects'
+    | 'time'
+    | 'people'
+    | 'notes'
+    | 'activity'
+    | 'conversation'
+    | 'internet'
+    | 'code'
+    | 'profile';
   /** Offered to the model with the current settings. */
   readonly enabled: boolean;
 }

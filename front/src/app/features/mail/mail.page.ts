@@ -33,6 +33,7 @@ import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { type Menu, MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { PopoverModule } from 'primeng/popover';
+import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
@@ -210,6 +211,7 @@ const UNSUBSCRIBE_DONE: Readonly<Record<MailUnsubscribeResult['method'], string>
     MenuModule,
     MultiSelectModule,
     PopoverModule,
+    ProgressBarModule,
     MailRulesComponent,
     PreviewIconComponent,
     SendersPanelComponent,
@@ -476,6 +478,12 @@ export class MailPage {
         : undefined,
     loader: ({ params }) => this.mail.messages(params),
   });
+  /** A search or filter runs: typing still debounced, or its results loading (progress bar). */
+  protected readonly searching = computed(
+    () =>
+      (this.query().trim() !== '' || this.filterCount() > 0) &&
+      (this.query() !== this.debouncedQuery() || this.list.isLoading()),
+  );
   protected readonly message = resource({
     params: () => {
       const id = this.selectedId();

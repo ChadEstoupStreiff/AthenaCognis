@@ -154,7 +154,6 @@ class AttachmentModel(BaseModel):
 
 
 class ChatMessageRequest(GenerationOptions):
-    user_description: Optional[str] = None
     content: str
     files: Optional[List[str]] = None
     calendars: Optional[List[dict]] = None
@@ -163,14 +162,9 @@ class ChatMessageRequest(GenerationOptions):
 
 @router.post("/{session_id}/message")
 def add_chat_message(session_id: str, request: ChatMessageRequest):
-    content = (
-        request.content.strip()
-        if request.user_description is None or request.user_description == ""
-        else f"""User description: {request.user_description}\n\nMessage: {request.content.strip()}"""
-    )
     return ChatManager.add_message(
         session_id,
-        content,
+        request.content.strip(),
         request.files,
         request.calendars,
         tool_names=request.tools,

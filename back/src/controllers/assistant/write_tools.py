@@ -242,7 +242,7 @@ WRITE_TOOLS = (
             ToolParam("board", "string", "board name (default: first board)"),
         ),
         writes=True,
-        group="edit",
+        group="projects",
     ),
     Tool(
         "log_time",
@@ -257,7 +257,7 @@ WRITE_TOOLS = (
             ToolParam("start_time", "string", "start, HH:MM"),
         ),
         writes=True,
-        group="edit",
+        group="time",
     ),
     Tool(
         "link_file_to_project",
@@ -268,6 +268,6 @@ WRITE_TOOLS = (
             ToolParam("project", "string", "exact project name", required=True),
         ),
         writes=True,
-        group="edit",
+        group="files",
     ),
 )

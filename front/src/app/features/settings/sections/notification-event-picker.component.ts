@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, model } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { TooltipModule } from 'primeng/tooltip';
 import { NotificationCatalogStore } from '../notification-catalog.store';
 import {
   coveredByWildcard,
@@ -16,7 +17,7 @@ import { ALL_EVENTS } from '../notifications';
 /** Popup picking the events of a route: one box per event, sorted in categories. */
 @Component({
   selector: 'ac-notification-event-picker',
-  imports: [ButtonModule, DialogModule],
+  imports: [ButtonModule, DialogModule, TooltipModule],
   template: `
     <p-dialog
       header="Events of the route"
@@ -62,7 +63,9 @@ import { ALL_EVENTS } from '../notifications';
                 [class.selected]="isOn(box.key)"
                 [disabled]="isCovered(box.key)"
                 [attr.aria-pressed]="isOn(box.key)"
-                [title]="box.key"
+                [pTooltip]="box.caption + ' (' + box.key + ')'"
+                tooltipPosition="top"
+                [showDelay]="300"
                 (click)="pickEvent(box.key)"
               >
                 <i [class]="box.icon" aria-hidden="true"></i>

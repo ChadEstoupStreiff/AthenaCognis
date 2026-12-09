@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, model } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { TooltipModule } from 'primeng/tooltip';
 import {
   categoryPicked,
   DIGEST_PART_CATEGORIES,
@@ -15,7 +16,7 @@ import {
 /** Popup picking the parts of the morning digest: one box per part, sorted in categories. */
 @Component({
   selector: 'ac-digest-part-picker',
-  imports: [ButtonModule, DialogModule],
+  imports: [ButtonModule, DialogModule, TooltipModule],
   template: `
     <p-dialog
       header="Content of the morning digest"
@@ -57,6 +58,9 @@ import {
                 class="box"
                 [class.selected]="isOn(part.key)"
                 [attr.aria-pressed]="isOn(part.key)"
+                [pTooltip]="part.caption"
+                tooltipPosition="top"
+                [showDelay]="300"
                 (click)="pickPart(part.key)"
               >
                 <i [class]="part.icon" aria-hidden="true"></i>

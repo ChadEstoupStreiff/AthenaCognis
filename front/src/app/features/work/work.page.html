@@ -219,11 +219,17 @@
               <div
                 class="cards"
                 cdkDropList
+                cdkDropListSortingDisabled
                 [cdkDropListData]="column.id"
                 (cdkDropListDropped)="dropTask($event)"
               >
                 @for (task of visibleTasks(column); track task.id) {
-                  <div cdkDrag [cdkDragData]="task" [cdkDragStartDelay]="cardDragDelay">
+                  <div
+                    cdkDrag
+                    cdkDragLockAxis="x"
+                    [cdkDragData]="task"
+                    [cdkDragStartDelay]="cardDragDelay"
+                  >
                     <ng-container *ngTemplateOutlet="card; context: { $implicit: task }" />
                   </div>
                 }

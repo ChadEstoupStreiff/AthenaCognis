@@ -42,7 +42,8 @@
   --ac-column-gap: 14px;
 
   display: flex;
-  align-items: flex-start;
+  /* Equal-height columns: card drags are x-locked, so every column must span the card's row. */
+  align-items: stretch;
   gap: var(--ac-column-gap);
 }
 
@@ -87,6 +88,7 @@
 
 .cards {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   min-height: 40px;
@@ -294,6 +296,7 @@
 
 .add-column {
   flex: 0 0 200px;
+  align-self: flex-start;
   padding: 14px;
   border: 2px dashed var(--ac-panel-border);
   border-radius: var(--ac-radius);

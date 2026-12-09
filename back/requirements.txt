@@ -55,3 +55,6 @@ tiktoken
 sentence-transformers
 # ACTIVITY GENERATION
 holidays
+
+# ASSISTANT run_python (charts; sympy comes with torch)
+matplotlib

@@ -86,6 +86,21 @@ services:
     networks:
       - appnet
 
+  # Web search engine for the assistant's web_search tool (JSON API, no API key).
+  # Internal only: no host port; the backend reaches it at http://searxng:8080.
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me}
+    configs:
+      - source: searxng_settings
+        target: /etc/searxng/settings.yml
+    hostname: searxng
+    networks:
+      - appnet
+
   back:
     image: chadesdev/athenacognis-back:${ATHENACOGNIS_VERSION:-latest}
     container_name: back
@@ -108,6 +123,7 @@ services:
       - ${LOCAL_PATH}:/local:ro
     depends_on:
       - back_db
+      - searxng
     ports:
       - "${BACK_PORT}:80"
     hostname: back
@@ -134,6 +150,22 @@ services:
 networks:
   appnet:
     driver: bridge
+
+# SearXNG settings (needs Docker Compose 2.23+). Reference: https://docs.searxng.org/admin/settings/
+configs:
+  searxng_settings:
+    content: |
+      use_default_settings: true
+      server:
+        secret_key: "set-by-SEARXNG_SECRET"
+        limiter: false
+        public_instance: false
+        image_proxy: false
+      search:
+        safe_search: 0
+        formats:
+          - html
+          - json
 ```
 
 ## 3. (Optional) Customise `prompts.yaml`
@@ -172,6 +204,9 @@ PMA_PORT=8402
 
 # MariaDB root password
 DATABASE_PASSWORD=change_me
+
+# Secret of the internal SearXNG search engine (any random string)
+SEARXNG_SECRET=change-me-too
 
 # Optional: pin a specific release instead of always pulling :latest
 ATHENACOGNIS_VERSION=latest
