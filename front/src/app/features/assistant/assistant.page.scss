@@ -381,3 +381,106 @@ a.chip {
     -webkit-line-clamp: 2;
   }
 }
+
+/* Floating dock: fills the panel; the conversation list is retractable. */
+.assistant.embedded {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  height: 100%;
+
+  &.list-open {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .sessions {
+    display: flex;
+    max-height: none;
+  }
+
+  .head h1 {
+    font-size: calc(15px * var(--ac-font-scale));
+  }
+
+  .messages {
+    max-height: none;
+  }
+
+  .message {
+    max-width: 94%;
+  }
+}
+
+/* Phone and portrait tablet: in the dock, the open list takes the whole panel until a pick. */
+@include r.stacked {
+  .assistant.embedded.list-open {
+    grid-template-columns: minmax(0, 1fr);
+
+    .conversation {
+      display: none;
+    }
+  }
+}
+
+.round {
+  margin-right: auto;
+  font-size: calc(12px * var(--ac-font-scale));
+}
+
+.editing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--p-primary-color) 10%, transparent);
+  font-size: calc(12px * var(--ac-font-scale));
+
+  span {
+    flex: 1;
+  }
+}
+
+/* Context gauge: how full the model's context is for the next message. */
+.gauge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 8px;
+  color: var(--ac-muted);
+  font-size: calc(11px * var(--ac-font-scale));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+
+  .bar {
+    width: 48px;
+    height: 5px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--ac-panel-border);
+  }
+
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--p-primary-color);
+  }
+
+  &.warn {
+    color: var(--p-orange-500);
+
+    .fill {
+      background: var(--p-orange-500);
+    }
+  }
+}
+
+/* Tooltip attached to the body: keep the breakdown's line breaks. */
+::ng-deep .gauge-tooltip .p-tooltip-text {
+  white-space: pre-line;
+}
+
+@include r.handheld {
+  .gauge .caption {
+    display: none;
+  }
+}

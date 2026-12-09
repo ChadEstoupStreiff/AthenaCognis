@@ -238,6 +238,7 @@ def render_task(ref: str) -> str:
         if task is None:
             raise LookupError(ref)
         fields = [
+            ("Id", ref),
             ("Title", task.title),
             ("Description", task.description),
             ("Start", day_text(task.start_date)),
@@ -264,7 +265,7 @@ def render_mail(ref: str) -> str:
         detail = mail_detail(ref)
     except ToolError as error:
         raise LookupError(ref) from error
-    return lines("Mail", [(key.capitalize(), value) for key, value in detail.items()])
+    return lines("Mail", [("Id", ref), *((key.capitalize(), value) for key, value in detail.items())])
 
 
 def render_contact(ref: str) -> str:
@@ -284,6 +285,7 @@ def render_contact(ref: str) -> str:
             raise LookupError(ref)
         projects = [str(link.project_name) for link in db.query(ContactProject).filter_by(contact_id=ref).all()]
         fields = [
+            ("Id", ref),
             ("Name", contact.name),
             ("Email", contact.email),
             ("Phone", contact.phone),
@@ -346,6 +348,24 @@ RENDERERS: dict[ContextKind, Callable[[str], str]] = {
     "contact": render_contact,
     "project": render_project,
 }
+
+
+ATTACHED_HEADER = "--- Attached items (content not included: read_item reads one) ---"
+
+
+def reference_lines(files: Iterable[str], attachments: Iterable[Attachment]) -> str:
+    """
+    List attached files and items by reference only (the assistant reads them with a tool)
+
+    Args:
+        files (Iterable[str]): attached file paths
+        attachments (Iterable[Attachment]): attached items
+    Returns:
+        str: block text, empty when nothing is attached
+    """
+    rows = [f"- file:{path} ({Path(path).name})" for path in files]
+    rows += [f"- {item.kind}:{item.ref} ({item.title})" for item in attachments]
+    return f"{ATTACHED_HEADER}\n" + "\n".join(rows) + "\n" if rows else ""
 
 
 def render_attachment(attachment: Attachment) -> str:

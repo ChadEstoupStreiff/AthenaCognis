@@ -1,4 +1,5 @@
 import type {
+  ChatPlanStep,
   BackendChatMessage,
   ChatAnswerStats,
   ChatCalendar,
@@ -12,6 +13,7 @@ import type {
 import type { CalendarRecord } from '../contracts/time';
 
 const SECONDS_PER_MINUTE = 60;
+const PLAN_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'done', 'skipped']);
 const DESCRIPTION_PREFIX = /^User description: [\s\S]*?\n\nMessage: /;
 const SYSTEM_ROLES: Readonly<Record<string, ChatRole>> = {
   user: 'user',
@@ -226,7 +228,29 @@ export function toChatMessage(message: BackendChatMessage): ChatMessage {
     tools: parseToolCalls(message.tools),
     attachments: parseAttachments(message.attachments),
     stats: role === 'assistant' ? parseAnswerStats(message) : null,
+    roundsExhausted: message.rounds_exhausted === true,
+    plan: parsePlan(message.plan),
   };
+}
+
+/**
+ * Read the stored plan of an answer.
+ *
+ * @param raw - JSON list, null or absent.
+ * @returns Steps (malformed ones skipped).
+ */
+export function parsePlan(raw: string | null | undefined): ChatPlanStep[] {
+  const parsed = parseJson(raw ?? null);
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  return parsed.filter(
+    (step): step is ChatPlanStep =>
+      typeof step === 'object' &&
+      step !== null &&
+      typeof (step as ChatPlanStep).text === 'string' &&
+      PLAN_STATUSES.has((step as ChatPlanStep).status),
+  );
 }
 
 /**

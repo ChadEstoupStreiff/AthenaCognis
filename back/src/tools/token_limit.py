@@ -1,7 +1,10 @@
 """Per-task cap on the size of a request sent to a language model (guards against big bills)."""
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
+
+from PIL import Image, UnidentifiedImageError
 
 from tools.token_count import count_tokens
 
@@ -9,6 +12,24 @@ from tools.token_count import count_tokens
 SETTING_SUFFIX = "_max_tokens"
 # Rough token cost of one image part (no tokenizer can measure it before sending)
 IMAGE_TOKEN_ESTIMATE = 300
+# Claude: images scaled to this long edge, then about width * height / 750 tokens, at most 1600.
+CLAUDE_MAX_EDGE = 1568
+CLAUDE_PIXELS_PER_TOKEN = 750
+CLAUDE_MAX_IMAGE_TOKENS = 1600
+# OpenAI (high detail): fit 2048x2048, short side to 768, then 85 + 170 per 512 px tile.
+OPENAI_MAX_EDGE = 2048
+OPENAI_SHORT_EDGE = 768
+OPENAI_TILE = 512
+OPENAI_BASE_TOKENS = 85
+OPENAI_TILE_TOKENS = 170
+OPENAI_IMAGE_PROVIDERS = ("ChatGPT", "Groq")
+# Gemini: 258 tokens for a small image, else per 768 px tile.
+GEMINI_TILE = 768
+GEMINI_SMALL_EDGE = 384
+GEMINI_TILE_TOKENS = 258
+# Mistral: fit 1024x1024, one token per 16x16 patch.
+MISTRAL_MAX_EDGE = 1024
+MISTRAL_PATCH = 16
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +94,81 @@ def messages_tokens(messages: Sequence[Mapping[str, object]]) -> int:
     return total
 
 
+def scaled(width: int, height: int, max_edge: int) -> tuple[float, float]:
+    """
+    Shrink a size to fit a square box (never enlarged)
+
+    Args:
+        width (int): width in pixels
+        height (int): height in pixels
+        max_edge (int): box side
+    Returns:
+        tuple[float, float]: new width and height
+    """
+    ratio = min(1.0, max_edge / max(width, height, 1))
+    return width * ratio, height * ratio
+
+
+def openai_image_tokens(width: int, height: int) -> int:
+    """
+    Tokens of an image for OpenAI-style providers (high detail)
+
+    Args:
+        width (int): width in pixels
+        height (int): height in pixels
+    Returns:
+        int: tokens
+    """
+    fitted_width, fitted_height = scaled(width, height, OPENAI_MAX_EDGE)
+    shrink = min(1.0, OPENAI_SHORT_EDGE / max(1.0, min(fitted_width, fitted_height)))
+    tiles = math.ceil(fitted_width * shrink / OPENAI_TILE) * math.ceil(fitted_height * shrink / OPENAI_TILE)
+    return OPENAI_BASE_TOKENS + OPENAI_TILE_TOKENS * tiles
+
+
+def sized_image_tokens(width: int, height: int, ai_type: str) -> int:
+    """
+    Tokens of an image of a known size, by provider
+
+    Args:
+        width (int): width in pixels
+        height (int): height in pixels
+        ai_type (str): provider value
+    Returns:
+        int: tokens (the generic estimate for other providers)
+    """
+    if ai_type == "Claude":
+        fitted_width, fitted_height = scaled(width, height, CLAUDE_MAX_EDGE)
+        return min(CLAUDE_MAX_IMAGE_TOKENS, math.ceil(fitted_width * fitted_height / CLAUDE_PIXELS_PER_TOKEN))
+    if ai_type in OPENAI_IMAGE_PROVIDERS:
+        return openai_image_tokens(width, height)
+    if ai_type == "Gemini":
+        if max(width, height) <= GEMINI_SMALL_EDGE:
+            return GEMINI_TILE_TOKENS
+        return GEMINI_TILE_TOKENS * math.ceil(width / GEMINI_TILE) * math.ceil(height / GEMINI_TILE)
+    if ai_type == "Mistral":
+        fitted_width, fitted_height = scaled(width, height, MISTRAL_MAX_EDGE)
+        return math.ceil(fitted_width / MISTRAL_PATCH) * math.ceil(fitted_height / MISTRAL_PATCH)
+    return IMAGE_TOKEN_ESTIMATE
+
+
+def image_tokens(path: str, ai_type: str) -> int:
+    """
+    Tokens an image file costs with a provider
+
+    Args:
+        path (str): image file
+        ai_type (str): provider value
+    Returns:
+        int: tokens (the generic estimate when the file cannot be read)
+    """
+    try:
+        with Image.open(path) as image:
+            width, height = image.size
+    except (OSError, UnidentifiedImageError, ValueError):
+        return IMAGE_TOKEN_ESTIMATE
+    return sized_image_tokens(width, height, ai_type)
+
+
 def part_tokens(part: Mapping[str, object]) -> int:
     """
     Count the tokens of one message part
@@ -84,6 +180,8 @@ def part_tokens(part: Mapping[str, object]) -> int:
     """
     if part.get("type") == "image":
         return IMAGE_TOKEN_ESTIMATE
+    if part.get("type") == "tool_call":
+        return count_tokens(f"{part.get('name')} {part.get('arguments')}")
     text = part.get("text")
     return count_tokens(text) if isinstance(text, str) else 0
 

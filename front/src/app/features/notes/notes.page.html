@@ -186,6 +186,14 @@
           ></ng-template>
         </p-selectbutton>
         <p-button
+          icon="pi pi-comments"
+          [text]="true"
+          severity="secondary"
+          pTooltip="Chat about it"
+          ariaLabel="Chat about it"
+          (onClick)="chatAbout(path)"
+        />
+        <p-button
           icon="pi pi-external-link"
           [text]="true"
           severity="secondary"

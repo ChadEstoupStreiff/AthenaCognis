@@ -16,9 +16,11 @@ import { ToolModePickerComponent } from './tool-mode-picker.component';
         class="toggle"
         [class.on]="choices.picked().length > 0"
         pTooltip="Tools the assistant may use, and which ones ask first"
+        aria-label="Tools"
         (click)="open.set(true)"
       >
-        <i class="pi pi-wrench" aria-hidden="true"></i> Tools
+        <i class="pi pi-wrench" aria-hidden="true"></i>
+        <span class="caption">Tools</span>
         <span class="count">{{ choices.picked().length }}</span>
         @if (choices.asked().length > 0) {
           <i class="pi pi-lock" aria-hidden="true"></i>

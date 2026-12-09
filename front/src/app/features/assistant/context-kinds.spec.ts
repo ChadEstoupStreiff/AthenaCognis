@@ -1,4 +1,10 @@
-import { attachmentKey, attachmentLink, kindIcon } from './context-kinds';
+import {
+  attachmentKey,
+  attachmentLink,
+  kindIcon,
+  mailAttachment,
+  UNTITLED_MAIL,
+} from './context-kinds';
 
 describe('context kinds', () => {
   it('links attachments to their page', () => {
@@ -15,5 +21,12 @@ describe('context kinds', () => {
   it('keys and icons', () => {
     expect(attachmentKey({ kind: 'task', ref: 't1' })).toBe('task:t1');
     expect(kindIcon('note')).toBe('pi pi-pen-to-square');
+  });
+
+  it('builds a mail attachment from the URL', () => {
+    expect(mailAttachment('m1', 'Hello')).toEqual({ kind: 'mail', ref: 'm1', title: 'Hello' });
+    expect(mailAttachment('m1', '  ')).toEqual({ kind: 'mail', ref: 'm1', title: UNTITLED_MAIL });
+    expect(mailAttachment(undefined, 'Hello')).toBeNull();
+    expect(mailAttachment(' ', undefined)).toBeNull();
   });
 });

@@ -102,3 +102,4 @@ def test_removing_an_earlier_addition_updates_the_stored_answer(
     with session_factory() as db:
         answer = db.get(ChatMessage, "m2")
         assert answer.attachments is None and AGENT_FILE in answer.files
+

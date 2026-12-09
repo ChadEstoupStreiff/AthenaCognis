@@ -1,5 +1,9 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
+import { IconFieldModule } from 'primeng/iconfield';
+import { InputIconModule } from 'primeng/inputicon';
+import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 import type { AssistantTool } from '@domain/contracts';
 import { modeLabel, TOOL_MODES, ToolChoices } from '../../core/chat/tool-choices';
@@ -77,18 +81,56 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
 ];
 
 /**
+ * Whether a tool matches a search: every word appears in its name, description or section title.
+ *
+ * @param tool - Tool.
+ * @param group - Its section.
+ * @param query - Search text (case and underscores ignored).
+ * @returns True when it matches (always for an empty search).
+ */
+export function matchesTool(tool: AssistantTool, group: ToolGroup, query: string): boolean {
+  const haystack = `${tool.name} ${tool.description} ${group.title}`
+    .toLowerCase()
+    .replaceAll('_', ' ');
+  return query
+    .toLowerCase()
+    .replaceAll('_', ' ')
+    .split(/\s+/)
+    .filter((word) => word !== '')
+    .every((word) => haystack.includes(word));
+}
+
+/**
  * Picker boxes of the assistant tools, three states per box: each click cycles
  * Disabled → Ask first → Auto. Used by the composer Tools popup and by Settings.
  */
 @Component({
   selector: 'ac-tool-mode-picker',
-  imports: [ButtonModule, TooltipModule],
+  imports: [
+    FormsModule,
+    ButtonModule,
+    IconFieldModule,
+    InputIconModule,
+    InputTextModule,
+    TooltipModule,
+  ],
   template: `
     <p class="intro">
       Click a tool to change its mode: <span class="legend">Disabled</span> →
       <span class="legend ask">Ask first</span> (it says what it wants to do and waits for your
       approval) → <span class="legend auto">Auto</span>. Saved for every conversation.
     </p>
+    <p-iconfield class="search">
+      <p-inputicon class="pi pi-search" />
+      <input
+        pInputText
+        type="search"
+        placeholder="Search tools…"
+        [ngModel]="query()"
+        (ngModelChange)="query.set($event)"
+        aria-label="Search tools"
+      />
+    </p-iconfield>
     @for (section of sections(); track section.group.key) {
       <div class="category">
         <h4><i [class]="section.group.icon" aria-hidden="true"></i>{{ section.group.title }}</h4>
@@ -138,6 +180,8 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
           </div>
         }
       </div>
+    } @empty {
+      <p class="ac-muted none">No tool matches “{{ query() }}”.</p>
     }
   `,
   styleUrl: './tool-mode-picker.component.scss',
@@ -153,10 +197,14 @@ export class ToolModePickerComponent {
   readonly lockedLabel = input('Unavailable');
   protected readonly modes = TOOL_MODES;
   protected readonly label = modeLabel;
+  /** Search text; section bulk buttons apply to the matching tools only. */
+  protected readonly query = signal('');
   protected readonly sections = computed(() =>
     TOOL_GROUPS.map((group) => ({
       group,
-      tools: this.tools().filter((tool) => tool.group === group.key),
+      tools: this.tools().filter(
+        (tool) => tool.group === group.key && matchesTool(tool, group, this.query()),
+      ),
     }))
       .filter((section) => section.tools.length > 0)
       .map((section) => ({

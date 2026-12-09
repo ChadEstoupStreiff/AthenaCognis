@@ -87,3 +87,29 @@ class GenerationMeter:
         """
         with self._lock:
             return GenerationStats(self._tokens, self._writing_seconds, self._clock() - self._started)
+
+
+SECONDS_PER_MINUTE = 60
+
+
+def budget_check(meter: GenerationMeter, token_budget: int, minutes: float) -> Callable[[], str | None]:
+    """
+    Build the check that stops an answer once its budget is spent
+
+    Args:
+        meter (GenerationMeter): meter of the answer
+        token_budget (int): tokens the model may write, 0 for no limit
+        minutes (float): minutes the answer may take, 0 for no limit
+    Returns:
+        Callable[[], str | None]: returns the note to add when the budget is spent, else None
+    """
+
+    def check() -> str | None:
+        stats = meter.stats()
+        if token_budget and stats.output_tokens >= token_budget:
+            return f"_Stopped: the answer used its budget of {token_budget} written tokens._"
+        if minutes and stats.total_seconds >= minutes * SECONDS_PER_MINUTE:
+            return f"_Stopped: the answer used its time budget of {minutes:g} minutes._"
+        return None
+
+    return check

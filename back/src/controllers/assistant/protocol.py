@@ -31,6 +31,19 @@ class ToolCall:
     name: str
     arguments: dict[str, object]
     error: str | None = None
+    # Native calls: provider id and data to send back with the call.
+    id: str = ""
+    meta: dict[str, object] | None = None
+    # Why the user is asked even though the tool runs automatically (outside content read before).
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class ModelReply:
+    """One model answer: text, and native calls (None when the model writes calls in its text)."""
+
+    text: str
+    calls: list[ToolCall] | None = None
 
 
 def decode_call(raw: str) -> ToolCall:

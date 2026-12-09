@@ -9,10 +9,18 @@
   }
 
   .content {
-    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-      #{r.$bubble-clearance} max(12px, env(safe-area-inset-left));
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0
+      max(12px, env(safe-area-inset-left));
     overscroll-behavior: contain;
     scrollbar-gutter: auto;
+
+    /* Real spacer, not padding-bottom: WebKit drops a scroller's end padding from its scroll range,
+       so fully scrolled pages ended under the dock. */
+    &::after {
+      content: '';
+      display: block;
+      height: r.$bubble-clearance;
+    }
   }
 }
 
@@ -39,7 +47,8 @@
     pointer-events: auto;
   }
 
-  .logo-bubble {
+  .logo-bubble,
+  .chat-bubble {
     justify-self: end;
   }
 }
@@ -102,6 +111,25 @@
     width: 28px;
     height: 28px;
     object-fit: contain;
+  }
+}
+
+/* Assistant toggle (in place of the logo, outside the assistant page). */
+.chat-bubble {
+  flex: none;
+  justify-content: center;
+  width: r.$bubble-height;
+  padding: 0;
+  color: var(--p-primary-color);
+  font: inherit;
+  font-size: 1.15rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+
+  &.open {
+    background: var(--p-primary-color);
+    border-color: var(--p-primary-color);
+    color: var(--p-primary-contrast-color);
   }
 }
 

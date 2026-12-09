@@ -179,9 +179,25 @@
     }
 
     <div class="dock">
-      <a class="bubble logo-bubble" routerLink="/home" aria-label="AthenaCognis — Home">
-        <img src="logo.png" alt="" class="logo" />
-      </a>
+      @if (onAssistantPage()) {
+        <a class="bubble logo-bubble" routerLink="/home" aria-label="AthenaCognis — Home">
+          <img src="logo.png" alt="" class="logo" />
+        </a>
+      } @else {
+        <button
+          type="button"
+          class="bubble chat-bubble"
+          [class.open]="chatDock.expanded()"
+          [attr.aria-expanded]="chatDock.expanded()"
+          [attr.aria-label]="chatDock.expanded() ? 'Minimize assistant' : 'Open assistant'"
+          (click)="chatDock.toggle()"
+        >
+          <i
+            [class]="chatDock.expanded() ? 'pi pi-chevron-down' : 'pi pi-comments'"
+            aria-hidden="true"
+          ></i>
+        </button>
+      }
       <nav class="bubble app-bubble" aria-label="App bar">
         <button
           type="button"
@@ -260,3 +276,6 @@
   <ac-telemetry-consent />
 }
 <ac-drop-overlay />
+@defer (on idle) {
+  <ac-chat-dock />
+}

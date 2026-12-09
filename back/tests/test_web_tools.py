@@ -224,3 +224,17 @@ def test_read_web_page_refuses_binary(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(web_tools, "PAGE_CACHE", web_tools.PageCache())
     with pytest.raises(ToolError, match="image/png"):
         web_tools.read_web_page(ToolArgs({"url": "https://example.org/logo.png"}))
+
+
+def test_whole_file_download_refuses_oversized_bodies() -> None:
+    """
+    Truncate page bodies, but refuse a whole file larger than its limit
+    """
+    from io import BytesIO
+
+    from controllers.assistant.web_fetch import MAX_BODY_BYTES, read_body
+
+    assert read_body(BytesIO(b"x" * (MAX_BODY_BYTES + 10)), None) == b"x" * MAX_BODY_BYTES
+    assert read_body(BytesIO(b"abc"), 3) == b"abc"
+    with pytest.raises(ToolError, match="larger than"):
+        read_body(BytesIO(b"abcd"), 3)

@@ -1,5 +1,6 @@
 import {
   afterRenderEffect,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -8,6 +9,8 @@ import {
   inject,
   input,
   linkedSignal,
+  model,
+  output,
   resource,
   signal,
   untracked,
@@ -39,6 +42,7 @@ import type {
 } from '@domain/contracts';
 import { fileNameOf, isSharedFilePath } from '@domain/files';
 import { formatAnswerStats, parsePresets, toChatCalendar } from '@domain/mappers';
+import { type ChatAboutRequest, ChatDock, optionalRequest } from '../../core/chat/chat-dock';
 import { ChatStream } from '../../core/chat/chat-stream';
 import { ChatApi } from '../../core/chat/chat.api';
 import { PeekService } from '../../core/files/peek.service';
@@ -53,6 +57,7 @@ import { ContextPickerComponent } from './context-picker.component';
 import {
   attachmentKey,
   attachmentLink,
+  mailAttachment,
   type AttachmentLink,
   CONTEXT_KINDS,
   kindIcon,
@@ -60,8 +65,10 @@ import {
 import { ToolApprovalComponent } from './tool-approval.component';
 import { ToolTraceComponent } from './tool-trace.component';
 import { ToolsMenuComponent } from './tools-menu.component';
+import { PlanViewComponent } from './plan-view.component';
 import { ChatModelPickerComponent } from './chat-model-picker.component';
 import { routingOf } from './chat-routing';
+import { contextGauge } from './context-gauge';
 import { ToolChoices } from '../../core/chat/tool-choices';
 
 const TITLE_LENGTH = 60;
@@ -73,6 +80,10 @@ const FILE_ORIGIN: Readonly<Record<ChatFile['source'], { icon: string; label: st
 };
 /** Distance from the bottom (px) under which new content keeps the view scrolled down. */
 const STICK_THRESHOLD_PX = 80;
+/** Message sent by the Continue button after an answer stopped early (budget, repeated calls). */
+const CONTINUE_MESSAGE = 'Continue where you stopped.';
+/** Query parameters that attach items, dropped once the conversation changes. */
+const CLEARED_LINK_PARAMS = { attach: null, mail: null, subject: null } as const;
 
 /** Assistant: chat sessions grounded on attached files, time entries and (optionally) RAG. */
 @Component({
@@ -96,6 +107,7 @@ const STICK_THRESHOLD_PX = 80;
     ToolTraceComponent,
     ToolsMenuComponent,
     ChatModelPickerComponent,
+    PlanViewComponent,
   ],
   providers: [ChatStream],
   templateUrl: './assistant.page.html',
@@ -109,14 +121,29 @@ export class AssistantPage {
   private readonly notify = inject(NotifyService);
   private readonly confirm = inject(ConfirmationService);
   private readonly router = inject(Router);
+  protected readonly chatDock = inject(ChatDock);
   protected readonly peek = inject(PeekService);
   protected readonly stream = inject(ChatStream);
-  private readonly toolChoices = inject(ToolChoices);
+  protected readonly toolChoices = inject(ToolChoices);
 
   /** Query parameter: session id (one route, so the page survives session switches). */
   readonly session = input<string | undefined>(undefined);
   /** Query parameter: files to attach (from the viewer or a selection). */
   readonly attach = input<string | string[] | undefined>(undefined);
+  /** Query parameter: mail id to attach (from Mail's "Chat about it"). */
+  readonly mail = input<string | undefined>(undefined);
+  /** Query parameter: subject of `mail`, shown on its chip. */
+  readonly subject = input<string | undefined>(undefined);
+  /** Shown in the floating dock: no conversation list, session changes go to `sessionChange`. */
+  readonly embedded = input(false, { transform: booleanAttribute });
+  /** Dock: start a new conversation with these items (a new object each time). */
+  readonly request = input<ChatAboutRequest | null, ChatAboutRequest | null | undefined>(null, {
+    transform: optionalRequest,
+  });
+  /** Dock: conversation list shown (retractable, the page always shows it). */
+  readonly listOpen = model(false);
+  /** Dock: the conversation opened or created (the dock feeds it back as `session`). */
+  readonly sessionChange = output<string | undefined>();
 
   protected readonly draft = signal('');
   protected readonly files = signal<readonly string[]>([]);
@@ -156,10 +183,11 @@ export class AssistantPage {
   protected readonly managingPresets = signal(false);
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
   /** Phone and portrait tablet: the conversation list folds into the page bubble. */
+  private readonly stacked = inject(ViewportService).stacked;
   protected readonly conversations = pageSidebar(
     'Conversations',
     'pi pi-history',
-    inject(ViewportService).stacked,
+    computed(() => !this.embedded() && this.stacked()),
   );
 
   protected readonly sessions = resource({
@@ -229,6 +257,27 @@ export class AssistantPage {
     equal: (a, b) => a?.provider === b?.provider && a?.model === b?.model,
   });
   protected readonly presets = computed(() => parsePresets(this.settings.values()['chat_presets']));
+  /** How full the model's context is for the next message (refreshed after each answer). */
+  private readonly contextSize = resource({
+    params: () => ({
+      id: this.id(),
+      tools: this.toolChoices.picked(),
+      version: this.sync.version('chat')(),
+    }),
+    loader: ({ params }) => this.chat.contextSize(params.id, params.tools),
+  });
+  protected readonly gauge = computed(() =>
+    this.contextSize.hasValue() ? contextGauge(this.contextSize.value(), this.draft()) : null,
+  );
+  /** Plan mode: the assistant proposes a plan, reviewed before it acts (kept until switched off). */
+  protected readonly planMode = signal(false);
+  /** User message being edited: sending it branches the conversation before it. */
+  protected readonly editingMessage = signal<ChatMessage | null>(null);
+  /** The last answer stopped early (budget, repeated calls): offer to continue. */
+  protected readonly canContinue = computed(() => {
+    const last = this.history().at(-1);
+    return last?.role === 'assistant' && last.roundsExhausted && !this.stream.running();
+  });
 
   /** Restore attachments, follow running generations, accept attachments from the URL. */
   constructor() {
@@ -259,6 +308,19 @@ export class AssistantPage {
         this.restoreAttachments(messages ?? []);
       });
     });
+    this.acceptUrlAttachments();
+  }
+
+  /** Attach files and mails passed in the URL (viewer, selections) or by the dock. */
+  private acceptUrlAttachments(): void {
+    effect(() => {
+      const request = this.request();
+      untracked(() => {
+        if (request !== null) {
+          this.startWith(request);
+        }
+      });
+    });
     effect(() => {
       const attach = this.attach();
       untracked(() => {
@@ -267,6 +329,14 @@ export class AssistantPage {
         ).filter(isSharedFilePath);
         if (paths.length > 0) {
           this.files.update((current) => [...new Set([...current, ...paths])]);
+        }
+      });
+    });
+    effect(() => {
+      const attachment = mailAttachment(this.mail(), this.subject());
+      untracked(() => {
+        if (attachment !== null) {
+          this.addAttachment(attachment);
         }
       });
     });
@@ -302,13 +372,38 @@ export class AssistantPage {
   protected addContext(items: readonly ContextItem[]): void {
     const notes = items.filter((item) => item.kind === 'note').map((item) => item.ref);
     this.files.update((files) => [...new Set([...files, ...notes])]);
-    const known = new Set(this.attachments().map(attachmentKey));
-    const added = items.flatMap((item): ChatAttachment[] =>
-      item.kind === 'note' || known.has(attachmentKey(item))
-        ? []
-        : [{ kind: item.kind, ref: item.ref, title: item.title }],
+    for (const item of items) {
+      if (item.kind !== 'note') {
+        this.addAttachment({ kind: item.kind, ref: item.ref, title: item.title });
+      }
+    }
+  }
+
+  /**
+   * Reset the composer to a new conversation's attachments.
+   *
+   * @param request - Files and attachments.
+   */
+  private startWith(request: ChatAboutRequest): void {
+    this.files.set([...new Set(request.files)]);
+    this.attachments.set([]);
+    this.calendars.set([]);
+    this.draft.set('');
+    request.attachments.forEach((attachment) => {
+      this.addAttachment(attachment);
+    });
+  }
+
+  /**
+   * Attach an item to the next message, unless already attached.
+   *
+   * @param attachment - Attachment.
+   */
+  private addAttachment(attachment: ChatAttachment): void {
+    const key = attachmentKey(attachment);
+    this.attachments.update((current) =>
+      current.some((other) => attachmentKey(other) === key) ? current : [...current, attachment],
     );
-    this.attachments.update((current) => [...current, ...added]);
   }
 
   /**
@@ -382,13 +477,14 @@ export class AssistantPage {
     }
     this.sending.set(true);
     try {
-      const id = this.id() ?? (await this.newSession(content, this.routing()));
+      const id = await this.targetSession(content);
       await this.chat.send(id, {
         content,
         files: this.files(),
         calendars: this.calendars(),
         attachments: this.attachments(),
         ...this.toolChoices.request(),
+        plan: this.planMode(),
       });
       this.draft.set('');
       this.sync.invalidate('chat');
@@ -402,6 +498,51 @@ export class AssistantPage {
     } finally {
       this.sending.set(false);
     }
+  }
+
+  /**
+   * Session the next message goes to: a branch when editing, the open one, or a new one.
+   *
+   * @param content - Message text (titles a new session).
+   * @returns Session id.
+   */
+  private async targetSession(content: string): Promise<string> {
+    const edited = this.editingMessage();
+    const current = this.id();
+    if (edited === null || current === undefined) {
+      return current ?? (await this.newSession(content, this.routing()));
+    }
+    const branch = await this.chat.fork(current, edited.id);
+    this.editingMessage.set(null);
+    await this.goTo(branch);
+    return branch;
+  }
+
+  /**
+   * Edit a past message: its text and attachments go back to the composer.
+   *
+   * @param message - User message.
+   */
+  protected editMessage(message: ChatMessage): void {
+    this.editingMessage.set(message);
+    this.draft.set(message.content);
+    this.files.set(
+      message.files.filter((file) => file.source === 'manual').map((file) => file.path),
+    );
+    this.calendars.set(message.calendars);
+    this.attachments.set(message.attachments);
+  }
+
+  /** Stop editing a past message. */
+  protected cancelEdit(): void {
+    this.editingMessage.set(null);
+    this.draft.set('');
+  }
+
+  /** Ask the assistant to go on after its answer stopped early. */
+  protected continueAnswer(): void {
+    this.draft.set(CONTINUE_MESSAGE);
+    void this.send();
   }
 
   /**
@@ -436,7 +577,7 @@ export class AssistantPage {
    * @param id - Session id.
    */
   private async regenerate(id: string): Promise<void> {
-    await this.chat.regenerate(id, this.toolChoices.request());
+    await this.chat.regenerate(id, { ...this.toolChoices.request(), plan: this.planMode() });
     this.stream.follow(
       id,
       () => {
@@ -540,10 +681,11 @@ export class AssistantPage {
   /** Start a fresh conversation. */
   protected newConversation(): void {
     this.conversations.close();
+    this.editingMessage.set(null);
     this.files.set([]);
     this.calendars.set([]);
     this.draft.set('');
-    void this.router.navigate(['/assistant'], { queryParams: { session: null, attach: null } });
+    void this.goTo(undefined);
   }
 
   /**
@@ -553,9 +695,13 @@ export class AssistantPage {
    */
   protected open(id: string): void {
     this.conversations.close();
+    this.editingMessage.set(null);
+    if (this.embedded() && this.stacked()) {
+      this.listOpen.set(false);
+    }
     this.files.set([]);
     this.calendars.set([]);
-    void this.router.navigate(['/assistant'], { queryParams: { session: id, attach: null } });
+    void this.goTo(id);
   }
 
   /**
@@ -572,8 +718,23 @@ export class AssistantPage {
     if (routing !== null) {
       await this.chat.setRouting(id, routing);
     }
-    await this.router.navigate(['/assistant'], { queryParams: { session: id, attach: null } });
+    await this.goTo(id);
     return id;
+  }
+
+  /**
+   * Show a conversation: in the URL on the page, through `sessionChange` in the dock.
+   *
+   * @param id - Session id, `undefined` for a new conversation.
+   */
+  private async goTo(id: string | undefined): Promise<void> {
+    if (this.embedded()) {
+      this.sessionChange.emit(id);
+      return;
+    }
+    await this.router.navigate(['/assistant'], {
+      queryParams: { session: id ?? null, ...CLEARED_LINK_PARAMS },
+    });
   }
 
   /**

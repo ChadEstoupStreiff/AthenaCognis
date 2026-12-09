@@ -1,12 +1,14 @@
 """Tools offered to a conversation and the system prompt that teaches them."""
 
 from collections.abc import Collection, Sequence
+from dataclasses import asdict
 from datetime import date
 
 from controllers.assistant.activity_tools import ACTIVITY_TOOLS
 from controllers.assistant.calendar_tools import CALENDAR_TOOLS
 from controllers.assistant.chat_context import ChatContext
 from controllers.assistant.code_tools import CODE_TOOLS
+from controllers.assistant.item_tools import ITEM_TOOLS
 from controllers.assistant.config import AssistantConfig
 from controllers.assistant.library_tools import LIBRARY_TOOLS
 from controllers.assistant.memory_tools import MEMORY_TOOLS
@@ -20,12 +22,14 @@ from controllers.assistant.write_tools import WRITE_TOOLS
 from tools.prompts import get_prompt, render
 
 TOOLS_PROMPT_KEY = "chat.tools"
+TEXT_PROTOCOL_PROMPT_KEY = "chat.tools_text"
 ASK_FIRST_PROMPT_KEY = "chat.tools_ask"
 CONTEXT_PROMPT_KEY = "chat.tools_context"
 CONTEXT_EDIT_TOOL = "edit_chat_context"
 # Every app-wide tool; those with writes=True are offered only when "Allow changes" is on.
 ALL_TOOLS: tuple[Tool, ...] = (
     *READ_TOOLS,
+    *ITEM_TOOLS,
     *WRITE_TOOLS,
     *LIBRARY_TOOLS,
     *PROJECT_TOOLS,
@@ -79,7 +83,7 @@ def tool_summaries(config: AssistantConfig) -> list[dict[str, object]]:
     Args:
         config (AssistantConfig): assistant settings
     Returns:
-        list[dict[str, object]]: name, description, writes, group and whether the settings enable it
+        list[dict[str, object]]: name, description, writes, group, arguments and whether the settings enable it
     """
     sample = ChatContext("", [])
     every_tool = list(ALL_TOOLS) + list(sample.tools())
@@ -91,29 +95,27 @@ def tool_summaries(config: AssistantConfig) -> list[dict[str, object]]:
             "writes": tool.writes,
             "group": tool.group,
             "enabled": tool.name in enabled,
+            "params": [asdict(param) for param in tool.params],
         }
         for tool in every_tool
     ]
 
 
-def tools_prompt(tools: dict[str, Tool], today: date, ask: Collection[str] = ()) -> str:
+def tools_prompt(tools: dict[str, Tool], today: date, ask: Collection[str] = (), native: bool = False) -> str:
     """
-    Write the system prompt part that lists the tools, the call format and the approval rule
+    Write the system prompt part with the tool rules, the approval rule and (text protocol) the tools and call format
 
     Args:
         tools (dict[str, Tool]): available tools
         today (date): current day, so relative dates can be resolved
         ask (Collection[str]): tools whose calls wait for the user's approval
+        native (bool): tools are declared through the provider's API (no list or call format in the prompt)
     Returns:
         str: prompt text
     """
-    parts = [
-        render(
-            TOOLS_PROMPT_KEY,
-            tools="\n".join(describe(tool) for tool in tools.values()),
-            today=today.isoformat(),
-        )
-    ]
+    parts = [render(TOOLS_PROMPT_KEY, today=today.isoformat())]
+    if not native:
+        parts.append(render(TEXT_PROTOCOL_PROMPT_KEY, tools="\n".join(describe(tool) for tool in tools.values())))
     asked = [name for name in tools if name in ask]
     if asked:
         parts.append(render(ASK_FIRST_PROMPT_KEY, tools=", ".join(asked)))

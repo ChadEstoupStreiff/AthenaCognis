@@ -6,8 +6,8 @@ import { SILENT_ERRORS } from './api-error';
 /** Scalar query parameter; `null`/`undefined` values are dropped. */
 export type QueryValue = string | number | boolean | null | undefined;
 
-/** Query parameters of a request. */
-export type QueryParams = Readonly<Record<string, QueryValue>>;
+/** Query parameters of a request; a list repeats its key once per item. */
+export type QueryParams = Readonly<Record<string, QueryValue | readonly string[]>>;
 
 /** Options shared by every request. */
 export interface RequestOptions {
@@ -74,7 +74,11 @@ const CODEC = new StrictCodec();
 function toHttpParams(params: QueryParams | undefined): HttpParams {
   let httpParams = new HttpParams({ encoder: CODEC });
   for (const [key, value] of Object.entries(params ?? {})) {
-    if (value !== null && value !== undefined) {
+    if (Array.isArray(value)) {
+      for (const item of value as readonly string[]) {
+        httpParams = httpParams.append(key, item);
+      }
+    } else if (value !== null && value !== undefined) {
       httpParams = httpParams.set(key, String(value));
     }
   }

@@ -38,11 +38,13 @@ import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
+import { ChatDock } from '../../core/chat/chat-dock';
 import { MailApi } from '../../core/mail/mail.api';
 import { MailEvents } from '../../core/mail/mail-events';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AutosaveController } from '../../core/state/autosave';
 import { SettingsStore } from '../../core/settings/settings.store';
+import { mailAttachment } from '../assistant/context-kinds';
 import { pageAction, pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
@@ -239,6 +241,7 @@ export class MailPage {
   private readonly confirm = inject(ConfirmationService);
   protected readonly settings = inject(SettingsStore);
   private readonly router = inject(Router);
+  private readonly chatDock = inject(ChatDock);
   private readonly location = inject(Location);
   private searchTimer: ReturnType<typeof setTimeout> | null = null;
   /** Messages already marked read by opening them (reloads do not mark them twice). */
@@ -746,6 +749,16 @@ export class MailPage {
    */
   protected ruleSummary(activity: MailRuleActivity): string {
     return activitySummary(activity);
+  }
+
+  /**
+   * Open the docked assistant on a new conversation with this mail attached.
+   *
+   * @param mail - Open mail.
+   */
+  protected chatAbout(mail: MailDetail): void {
+    const attachment = mailAttachment(mail.id, mail.subject);
+    this.chatDock.chatAbout({ files: [], attachments: attachment === null ? [] : [attachment] });
   }
 
   /**

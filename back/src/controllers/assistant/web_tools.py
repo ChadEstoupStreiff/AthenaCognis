@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlencode
 
 from controllers.assistant.html_text import PageText, html_to_text
-from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam
+from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam, always_taints
 from controllers.assistant.web_fetch import FetchedPage, fetch
 
 # SearXNG service of docker-compose.yml (JSON output enabled in config/searxng/settings.yml).
@@ -259,6 +259,7 @@ WEB_TOOLS = (
             ToolParam("limit", "integer", f"maximum results (default {DEFAULT_SEARCH_LIMIT})"),
         ),
         group="internet",
+        taints=always_taints,
     ),
     Tool(
         "read_web_page",
@@ -271,5 +272,6 @@ WEB_TOOLS = (
             ToolParam("include_links", "boolean", "also list the links of the page"),
         ),
         group="internet",
+        taints=always_taints,
     ),
 )

@@ -35,6 +35,11 @@ describe('tool choices', () => {
     expect(approvalOf('auto', 'search_files')).toBe('ask');
   });
 
+  it('runs conversation-only tools without asking until set otherwise', () => {
+    expect(approvalOf({}, 'read_item')).toBe('auto');
+    expect(approvalOf({ read_item: 'ask' }, 'read_item')).toBe('ask');
+  });
+
   it('cycles a tool card through disabled, ask first and auto', () => {
     expect(nextMode('off')).toBe('ask');
     expect(nextMode('ask')).toBe('auto');

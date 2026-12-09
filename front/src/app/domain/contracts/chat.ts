@@ -35,6 +35,18 @@ export interface BackendChatMessage {
   readonly generation_seconds?: number | null;
   /** Seconds from the question to the stored answer (tool runs and approvals included). */
   readonly total_seconds?: number | null;
+  /** True when the answer stopped early (budget spent, repeated calls). */
+  readonly rounds_exhausted?: boolean | null;
+  /** Plan of an answer made in plan mode (JSON list), null otherwise. */
+  readonly plan?: string | null;
+}
+
+/** One step of a plan-mode answer. */
+export interface ChatPlanStep {
+  readonly text: string;
+  readonly status: 'pending' | 'in_progress' | 'done' | 'skipped';
+  /** Short result, or why it was skipped. */
+  readonly note: string;
 }
 
 /** Speed and duration of an answer. */
@@ -107,6 +119,10 @@ export interface ChatMessage {
   readonly attachments: readonly ChatAttachment[];
   /** Speed and duration, null when not measured. */
   readonly stats: ChatAnswerStats | null;
+  /** The answer stopped early (budget spent, repeated calls): it can be continued. */
+  readonly roundsExhausted: boolean;
+  /** Plan of a plan-mode answer, empty otherwise. */
+  readonly plan: readonly ChatPlanStep[];
 }
 
 /** Tools and approval of one answer (`POST /chat/{id}/regenerate`). */
@@ -115,6 +131,8 @@ export interface ChatGenerationOptions {
   readonly tools: readonly string[];
   /** Picked tools whose calls wait for the user's approval. */
   readonly ask: readonly string[];
+  /** Plan mode: the assistant proposes a plan, reviewed by the user, before acting. */
+  readonly plan?: boolean;
 }
 
 /** Body of `POST /chat/{id}/message`. */
@@ -132,6 +150,8 @@ export type ToolApproval = 'auto' | 'ask';
 export interface ChatPendingCall {
   readonly name: string;
   readonly arguments: Readonly<Record<string, unknown>>;
+  /** Why it is asked even though the tool runs automatically (outside content was read first). */
+  readonly reason?: string | null;
 }
 
 /** User's answer to the pending tool calls (`POST /chat/{id}/approve`). */
@@ -140,6 +160,8 @@ export interface ChatToolDecision {
   readonly approved: readonly boolean[];
   /** Run every later call of this answer without asking again. */
   readonly autoApproveRest: boolean;
+  /** Arguments as the user edited them, per call (`null` = run as written); omitted when none changed. */
+  readonly arguments?: readonly (Readonly<Record<string, ToolArgumentValue>> | null)[];
 }
 
 /** Generation state (`GET /chat/{id}/is_running`). */
@@ -151,6 +173,31 @@ export interface ChatRunState {
   readonly tools?: readonly ChatToolCall[];
   /** Tool calls waiting for approval (ask-first mode). */
   readonly pending?: readonly ChatPendingCall[];
+  /** Model round running now (1-based), 0 before the first. */
+  readonly round?: number;
+  /** Most model rounds allowed for this answer, 0 for no limit. */
+  readonly max_rounds?: number;
+  /** `checking` while the model reviews its answer before giving it. */
+  readonly phase?: 'working' | 'checking';
+  /** Plan of a plan-mode answer so far. */
+  readonly plan?: readonly ChatPlanStep[];
+}
+
+/** How full the model's context is for the next message (`GET /chat/context/size`). */
+export interface ChatContextSize {
+  /** Prompt tokens: system text, kept messages, summary and tools (the draft is not counted). */
+  readonly used_tokens: number;
+  /** Tokens the conversation may use. */
+  readonly budget_tokens: number;
+  /** Context window of the model. */
+  readonly window_tokens: number;
+  readonly total_messages: number;
+  /** Older messages replaced by the running summary. */
+  readonly summarized_messages: number;
+  /** Older messages out of the window, summarized at the next answer. */
+  readonly pending_messages: number;
+  /** Tokens of the tool rules and declarations. */
+  readonly tools_tokens: number;
 }
 
 /** Message preset (stored as `[title, message]` in the `chat_presets` setting). */
@@ -173,6 +220,17 @@ export interface RagIndexStatus {
   readonly error: string | null;
 }
 
+/** Value of a tool argument as the approval card edits it. */
+export type ToolArgumentValue = string | number | boolean | readonly string[] | null;
+
+/** One argument of an assistant tool. */
+export interface AssistantToolParam {
+  readonly name: string;
+  readonly type: 'string' | 'integer' | 'number' | 'boolean' | 'string[]';
+  readonly description: string;
+  readonly required: boolean;
+}
+
 /** Assistant tool (`GET /chat/tools`). */
 export interface AssistantTool {
   readonly name: string;
@@ -193,4 +251,6 @@ export interface AssistantTool {
     | 'profile';
   /** Offered to the model with the current settings. */
   readonly enabled: boolean;
+  /** Arguments, in declaration order (absent from older backends). */
+  readonly params?: readonly AssistantToolParam[];
 }

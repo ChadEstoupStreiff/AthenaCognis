@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from conftest import SessionFactory
 
-from controllers.assistant import people_tools
+from controllers.assistant import people_tools, read_tools
 from controllers.assistant.registry import ToolArgs, ToolError
 from db.models import Contact, MailAccount, MailDraft, MailMessage
 
@@ -71,6 +71,26 @@ def test_reply_draft_fills_recipient_and_subject(mailbox: None, session_factory:
         assert (draft.kind, draft.reply_to_id, draft.body) == ("reply", "m1", "Thanks!")
 
 
+
+def test_update_mail_draft_changes_only_given_fields(mailbox: None, session_factory: SessionFactory) -> None:
+    """
+    Revise a draft's body and keep its recipients and subject; refuse unknown drafts
+
+    Args:
+        mailbox (None): test mail
+        session_factory (SessionFactory): test database
+    Returns:
+        None
+    """
+    saved = people_tools.draft_mail(ToolArgs({"reply_to_id": "m1", "body": "Thanks!"}))
+    updated = people_tools.update_mail_draft(ToolArgs({"draft_id": saved["draft_id"], "body": "Thanks a lot!"}))
+    assert (updated["to"], updated["subject"]) == (["bob@x.org"], "Re: Budget")
+    with session_factory() as db:
+        draft = db.get(MailDraft, saved["draft_id"])
+        assert (draft.body, draft.kind, draft.reply_to_id) == ("Thanks a lot!", "reply", "m1")
+    with pytest.raises(ToolError, match="not found"):
+        people_tools.update_mail_draft(ToolArgs({"draft_id": "gone", "body": "x"}))
+
 def test_new_draft_needs_a_recipient(mailbox: None) -> None:
     """
     Refuse a new mail without recipient, and an unknown sending account
@@ -105,3 +125,25 @@ def test_contacts_add_and_update(assistant_env: Path, session_factory: SessionFa
         contact = db.get(Contact, added["id"])
         assert (contact.company, contact.role) == ("Babbage Ltd", "Analyst")
         assert contact.notes == "Met in London\n\nLikes engines"
+
+
+def test_empty_queries_list_everything(mailbox: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Read a missing or empty query as "all": the latest mail, everyone, the newest files
+
+    Args:
+        mailbox (None): test mail
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    people_tools.add_contact(ToolArgs({"name": "Bea"}))
+    people_tools.add_contact(ToolArgs({"name": "Ada"}))
+    latest = read_tools.search_mail(ToolArgs({"query": ""}))
+    assert [row["id"] for row in latest] == ["m2", "m1"]
+    assert [row["name"] for row in read_tools.find_contacts(ToolArgs({}))] == ["Ada", "Bea"]
+    library = ["/shared/2026-01-01/a.pdf", "/shared/2026-03-01/c.pdf", "/shared/2026-02-01/b.pdf"]
+    monkeypatch.setattr(read_tools.FileManager, "search_files", lambda **filters: library)
+    monkeypatch.setattr(read_tools, "file_entry", lambda path: {"path": path})
+    newest = read_tools.search_files(ToolArgs({"query": " ", "limit": 2}))
+    assert [row["path"] for row in newest] == ["/shared/2026-03-01/c.pdf", "/shared/2026-02-01/b.pdf"]

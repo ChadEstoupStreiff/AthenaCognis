@@ -12,7 +12,8 @@ ToolGroup = Literal[
     "files", "projects", "time", "people", "notes", "activity", "conversation", "internet", "code", "profile"
 ]
 MAX_RESULT_CHARS = 8000
-TRUNCATION_MARK = "\n…[truncated]"
+# Page size of tools that read long texts in parts (below MAX_RESULT_CHARS, leaving room for headers).
+PAGE_CHARS = 7000
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +168,38 @@ class ToolArgs:
 
 
 ToolHandler = Callable[[ToolArgs], object]
+TaintCheck = Callable[[Mapping[str, object]], bool]
+JSON_TYPES: dict[str, dict[str, object]] = {
+    "string": {"type": "string"},
+    "integer": {"type": "integer"},
+    "number": {"type": "number"},
+    "boolean": {"type": "boolean"},
+    "string[]": {"type": "array", "items": {"type": "string"}},
+}
+
+
+def never_taints(arguments: Mapping[str, object]) -> bool:
+    """
+    Taint check of tools that return only the user's own data
+
+    Args:
+        arguments (Mapping[str, object]): call arguments
+    Returns:
+        bool: False
+    """
+    return False
+
+
+def always_taints(arguments: Mapping[str, object]) -> bool:
+    """
+    Taint check of tools that return outside content (web pages, mail, downloaded files)
+
+    Args:
+        arguments (Mapping[str, object]): call arguments
+    Returns:
+        bool: True
+    """
+    return True
 
 
 @dataclass(frozen=True)
@@ -181,6 +214,23 @@ class Tool:
     writes: bool = False
     # Section of the Tools picker (by context: files, projects, mail and people...).
     group: ToolGroup = "files"
+    # Whether a successful call brought outside text (web, mail, files) into the answer: writes then ask first.
+    taints: TaintCheck = never_taints
+    # Set for tools whose every call waits for the user, whatever its mode (e.g. reviewing a plan).
+    approval_reason: str | None = None
+
+    def schema(self) -> dict[str, object]:
+        """
+        JSON schema of the arguments, for native tool calling
+
+        Returns:
+            dict[str, object]: object schema with properties and required names
+        """
+        properties = {
+            param.name: {**JSON_TYPES[param.type], "description": param.description} for param in self.params
+        }
+        required = [param.name for param in self.params if param.required]
+        return {"type": "object", "properties": properties, "required": required}
 
 
 @dataclass(frozen=True)
@@ -205,7 +255,35 @@ def serialize(value: object) -> str:
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     if len(text) <= MAX_RESULT_CHARS:
         return text
-    return text[:MAX_RESULT_CHARS] + TRUNCATION_MARK
+    return f"{text[:MAX_RESULT_CHARS]}\n…[truncated: {len(text) - MAX_RESULT_CHARS} more characters not shown]"
+
+
+def paged_text(text: str, start: int, header: str = "") -> str:
+    """
+    One page of a long text, with where it sits and how to read the next page
+
+    Args:
+        text (str): whole text
+        start (int): first character of the page
+        header (str): line(s) put before the position (e.g. which file)
+    Returns:
+        str: the text alone when it fits one page, else header, position line, blank line, page
+    Raises:
+        ToolError: when start is past the end of the text
+    """
+    total = len(text)
+    if start and start >= total:
+        raise ToolError(f"start={start} is past the end ({total} characters).")
+    end = min(total, start + PAGE_CHARS)
+    if start == 0 and end == total:
+        return text
+    position = f"Characters {start}-{end} of {total}"
+    if end < total:
+        position += f" (call again with start={end} for more)"
+    return "\n".join(line for line in (header, position) if line) + f"\n\n{text[start:end]}"
+
+
+START_PARAM = ToolParam("start", "integer", "character to start from, to read further (default 0)")
 
 
 def missing_params(tool: Tool, arguments: Mapping[str, object]) -> list[str]:

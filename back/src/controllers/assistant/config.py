@@ -8,11 +8,9 @@ RAG_ENABLED_KEY = "chat_rag_enabled"
 RAG_AUTO_INDEX_KEY = "chat_rag_auto_index"
 TOOLS_ENABLED_KEY = "chat_tools_enabled"
 TOOLS_ALLOW_WRITE_KEY = "chat_tools_allow_write"
-TOOLS_MAX_ROUNDS_KEY = "chat_tools_max_rounds"
-
-DEFAULT_MAX_ROUNDS = 5
-MIN_ROUNDS = 1
-MAX_ROUNDS = 20
+TOKEN_BUDGET_KEY = "chat_answer_token_budget"
+MINUTES_BUDGET_KEY = "chat_answer_minutes"
+SELF_CHECK_KEY = "chat_self_check"
 
 
 @dataclass(frozen=True)
@@ -22,7 +20,12 @@ class AssistantConfig:
     rag_enabled: bool
     tools_enabled: bool
     tools_allow_write: bool
-    tools_max_rounds: int
+    # Tokens the model may write in one answer, 0 for no limit.
+    answer_token_budget: int
+    # Minutes one answer may take, 0 for no limit.
+    answer_minutes: float
+    # Review an answer that used tools before giving it.
+    self_check: bool
 
 
 def setting_flag(key: str, default: bool) -> bool:
@@ -62,10 +65,11 @@ def load_config() -> AssistantConfig:
     Returns:
         AssistantConfig: current settings
     """
-    rounds = int(setting_number(TOOLS_MAX_ROUNDS_KEY, DEFAULT_MAX_ROUNDS))
     return AssistantConfig(
         rag_enabled=setting_flag(RAG_ENABLED_KEY, True),
         tools_enabled=setting_flag(TOOLS_ENABLED_KEY, True),
         tools_allow_write=setting_flag(TOOLS_ALLOW_WRITE_KEY, True),
-        tools_max_rounds=min(MAX_ROUNDS, max(MIN_ROUNDS, rounds)),
+        answer_token_budget=max(0, int(setting_number(TOKEN_BUDGET_KEY, 0))),
+        answer_minutes=max(0.0, setting_number(MINUTES_BUDGET_KEY, 0)),
+        self_check=setting_flag(SELF_CHECK_KEY, True),
     )

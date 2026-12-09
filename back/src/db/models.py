@@ -258,6 +258,10 @@ class ChatSession(Base):
     # Provider and model of this conversation; None = the Assistant routing of the settings.
     ai_type = Column(String(255), nullable=True)
     model = Column(String(255), nullable=True)
+    # Running summary of the older messages that no longer fit the model's context.
+    history_summary = Column(TEXT, nullable=True)
+    # Id of the last message the summary covers.
+    summary_until = Column(String(255), nullable=True)
 
 
 class ChatMessage(Base):
@@ -283,6 +287,10 @@ class ChatMessage(Base):
     output_tokens = Column(Integer, nullable=True)
     generation_seconds = Column(Float, nullable=True)
     total_seconds = Column(Float, nullable=True)
+    # True when the tool round limit stopped the answer before it was complete (the user can continue).
+    rounds_exhausted = Column(Boolean, nullable=True)
+    # Plan of an answer made in plan mode: JSON [{text, status, note}], None otherwise.
+    plan = Column(TEXT, nullable=True)
 
 
 class Link(Base):

@@ -73,3 +73,12 @@
 .mode.auto {
   color: var(--p-primary-color);
 }
+
+.search,
+.search input {
+  width: 100%;
+}
+.none {
+  margin: 0;
+  font-size: calc(13px * var(--ac-font-scale));
+}

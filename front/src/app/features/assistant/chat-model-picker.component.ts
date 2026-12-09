@@ -78,9 +78,11 @@ function chatTask(): AiTask {
       class="toggle"
       [class.on]="routing() !== null"
       pTooltip="Provider and model of this conversation"
+      [attr.aria-label]="'Provider and model: ' + label()"
       (click)="panel.toggle($event)"
     >
-      <i class="pi pi-microchip-ai" aria-hidden="true"></i> {{ label() }}
+      <i class="pi pi-microchip-ai" aria-hidden="true"></i>
+      <span class="caption">{{ label() }}</span>
     </button>
     <p-popover #panel appendTo="body">
       <div class="model-panel">

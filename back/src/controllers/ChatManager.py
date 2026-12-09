@@ -2,25 +2,38 @@ import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
-from datetime import date, datetime
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple
 
 from fastapi import HTTPException
 from sqlalchemy.exc import SQLAlchemyError
 
-from controllers.assistant.approval import ApprovalError, ApprovalGate
-from controllers.assistant.catalog import available_tools, select_tools, tools_prompt
+from controllers.assistant.approval import ApprovalError, ApprovalGate, ArgumentValue, Decision
+from controllers.assistant.catalog import available_tools, select_tools
 from controllers.assistant.chat_context import ChatContext
+from controllers.assistant.item_tools import READ_TOOL_NAME
 from controllers.assistant.chat_title import refresh_title
 from controllers.assistant.config import load_config
-from controllers.assistant.context_items import parse_attachments, render_attachment
+from controllers.assistant.context_items import Attachment, parse_attachments, reference_lines, render_attachment
 from controllers.assistant.custom_instructions import (
     custom_instructions,
     with_custom_instructions,
 )
-from controllers.assistant.generation_stats import GenerationMeter, GenerationStats
+from controllers.assistant.generation_stats import GenerationMeter, GenerationStats, budget_check
+from controllers.assistant.history_window import (
+    SUMMARY_RESERVE_TOKENS,
+    ContextUsage,
+    StoredSummary,
+    first_kept,
+    summary_cutoff,
+    summary_part,
+    summary_prompt,
+    summary_tokens,
+)
 from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
+from controllers.assistant.model_call import ModelCaller, with_system_part
+from controllers.assistant.plan import PlanBoard
 from controllers.assistant.protocol import strip_tool_blocks, visible_text
 from controllers.assistant.registry import Tool, ToolOutcome
 from db import ChatMessage, ChatSession, get_db
@@ -35,14 +48,32 @@ from tools.ai import (
 from tools.prompts import get_prompt
 from tools.token_count import count_tokens
 from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX
-from tools.token_limit import TokenLimitError, capped_budget
+from tools.token_limit import TokenLimitError, capped_budget, image_tokens
 from utils import guess_mime, read_content
 from views.settings import get_setting
 
 SENDER_MAX_LENGTH = 255
 ROUTING_MAX_LENGTH = 255
 Routing = Tuple[str, str]
+# What a run stores besides its text: files, calendars, tool outcomes JSON, attachments.
+StoredParts = Tuple[
+    Optional[List[Dict[str, str]]], Optional[List[Dict[str, str]]], Optional[str], Optional[List[Dict[str, str]]]
+]
 PERSIST_ERROR_MESSAGE = "The answer could not be saved. Check the server logs for details."
+PLAN_PROMPT_KEY = "chat.plan"
+SELF_CHECK_PROMPT_KEY = "chat.self_check"
+# Share of the model's context window the conversation may fill (the rest is left for the answer).
+BUDGET_SHARE = 0.7
+
+
+@dataclass(frozen=True)
+class PromptWindow:
+    """Messages to send, attachments of the latest message, and how full the model's context is."""
+
+    messages: List[Dict[str, object]]
+    latest_files: List[str]
+    latest_calendars: List[Dict[str, object]]
+    usage: ContextUsage
 
 
 def read_calendar(event: Dict[str, str]):
@@ -66,6 +97,7 @@ class SessionRun:
         self,
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
+        plan_mode: bool = False,
     ) -> None:
         """
         Track one running generation
@@ -73,6 +105,7 @@ class SessionRun:
         Args:
             tool_names (Optional[List[str]]): tools picked for this message, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for the user's approval
+            plan_mode (bool): the assistant proposes a plan, reviewed by the user, before acting
         Returns:
             None
         """
@@ -84,6 +117,48 @@ class SessionRun:
         self.gate = ApprovalGate()
         self.outcomes: List[ToolOutcome] = []
         self.meter = GenerationMeter()
+        # Model round running now (1-based) and the most rounds allowed (0: no limit).
+        self.round = 0
+        self.max_rounds = 0
+        self.plan = PlanBoard() if plan_mode else None
+        # "working", or "checking" while the model reviews its answer.
+        self.phase = "working"
+
+    def set_phase(self, phase: str) -> None:
+        """
+        Record what the answer is doing
+
+        Args:
+            phase (str): "working" or "checking"
+        Returns:
+            None
+        """
+        with self.lock:
+            self.phase = phase
+
+    def plan_json(self) -> Optional[str]:
+        """
+        Plan of the answer for storage
+
+        Returns:
+            Optional[str]: JSON list of steps, None without a plan
+        """
+        steps = self.plan.view() if self.plan is not None else []
+        return json.dumps(steps) if steps else None
+
+    def set_round(self, number: int, limit: int) -> None:
+        """
+        Record which model round runs
+
+        Args:
+            number (int): round number (1-based)
+            limit (int): most rounds allowed
+        Returns:
+            None
+        """
+        with self.lock:
+            self.round = number
+            self.max_rounds = limit
 
     def start_round(self) -> None:
         """
@@ -162,85 +237,181 @@ class ChatManager:
     # MARK: Prompt building
 
     @classmethod
-    def build_messages(cls, chat_id):
+    def _attachment_parts(
+        cls, files: List[str], attachments: List[Attachment], vision_ok: bool, references: bool
+    ) -> List[Dict[str, object]]:
         """
-        Build a structured, multi-turn, multimodal message list for the whole conversation,
-        windowed to fit the configured model's context budget. Returns
-        (messages, latest_files, latest_calendars).
-        """
-        history = cls.get_chat_messages(chat_id)
-        if not history:
-            return [], [], []
-
-        ai_type, model = cls.session_routing(chat_id) or (get_setting("chat_type"), get_setting("chat_model"))
-        vision_ok = provider_supports_vision(ai_type, model)
-
-        system_text = with_custom_instructions(get_prompt("chat.system"), custom_instructions())
-
-        turns = []
-        for msg in history:
-            files = _extract_file_paths(json.loads(msg["files"]) if msg["files"] else [])
-            calendars = json.loads(msg["calendar"]) if msg["calendar"] else []
-            role = "user" if msg["user"] == "user" else "assistant"
-
-            parts = [cls._file_content_part(file, vision_ok) for file in files]
-            parts += [
-                {"type": "text", "text": render_attachment(attachment)}
-                for attachment in parse_attachments(msg.get("attachments"))
-            ]
-            parts += [
-                {"type": "text", "text": f"--- Calendar Event ---\n{read_calendar(event)}\n"}
-                for event in calendars
-            ]
-            content = msg["content"] if role == "user" else strip_tool_blocks(msg["content"] or "")
-            parts.append({"type": "text", "text": content})
-
-            turns.append({"role": role, "content": parts})
-
-        latest_files = _extract_file_paths(json.loads(history[-1]["files"]) if history[-1]["files"] else [])
-        latest_calendars = json.loads(history[-1]["calendar"]) if history[-1]["calendar"] else []
-
-        def turn_tokens(turn):
-            return sum(
-                count_tokens(part["text"]) if part["type"] == "text" else 300
-                for part in turn["content"]
-            )
-
-        budget = capped_budget(
-            int(get_model_context_tokens(ai_type, model) * 0.7),
-            get_setting(f"chat{TOKEN_LIMIT_SUFFIX}"),
-        )
-        remaining = budget - count_tokens(system_text)
-
-        kept = []
-        for i, turn in enumerate(reversed(turns)):
-            tokens = turn_tokens(turn)
-            if i == 0 or tokens <= remaining:
-                kept.insert(0, turn)
-                remaining -= tokens
-            else:
-                break  # everything older than this is dropped too
-
-        messages = [{"role": "system", "content": [{"type": "text", "text": system_text}]}] + kept
-        return messages, latest_files, latest_calendars
-
-    @staticmethod
-    def _add_tools_prompt(messages: List[Message], tools: Dict[str, Tool], ask_tools: Set[str]) -> None:
-        """
-        Teach the available tools in the system message
+        Prompt parts of a message's attached files and items
 
         Args:
-            messages (List[Message]): conversation, system message first (changed in place)
-            tools (Dict[str, Tool]): available tools
-            ask_tools (Set[str]): tools whose calls wait for approval
+            files (List[str]): attached file paths
+            attachments (List[Attachment]): attached tasks, mail, people, projects
+            vision_ok (bool): the model reads images
+            references (bool): list them by reference (the model reads them with read_item)
         Returns:
-            None
+            List[Dict[str, object]]: parts (images stay inline when the model reads them)
         """
-        if not tools:
-            return
-        system = messages[0]
-        part = {"type": "text", "text": tools_prompt(tools, date.today(), ask_tools)}
-        messages[0] = {"role": system["role"], "content": list(system["content"]) + [part]}
+        if not references:
+            content = [cls._file_content_part(file, vision_ok) for file in files]
+            return content + [{"type": "text", "text": render_attachment(item)} for item in attachments]
+        images = [file for file in files if vision_ok and guess_mime(file).startswith("image/")]
+        parts: List[Dict[str, object]] = [{"type": "image", "path": file} for file in images]
+        listed = reference_lines([file for file in files if file not in images], attachments)
+        return parts + ([{"type": "text", "text": listed}] if listed else [])
+
+    @classmethod
+    def _turn(cls, msg: Dict[str, object], vision_ok: bool, references: bool) -> Dict[str, object]:
+        """
+        Prompt message of one stored message: its attachments, events, then its text
+
+        Args:
+            msg (Dict[str, object]): stored message
+            vision_ok (bool): the model reads images
+            references (bool): list attachments by reference (the model reads them with read_item)
+        Returns:
+            Dict[str, object]: prompt message
+        """
+        files = _extract_file_paths(json.loads(str(msg["files"])) if msg["files"] else [])
+        calendars = json.loads(str(msg["calendar"])) if msg["calendar"] else []
+        role = "user" if msg["user"] == "user" else "assistant"
+        parts = cls._attachment_parts(files, parse_attachments(msg.get("attachments")), vision_ok, references)  # type: ignore[arg-type]
+        parts += [{"type": "text", "text": f"--- Calendar Event ---\n{read_calendar(event)}\n"} for event in calendars]
+        content = str(msg["content"]) if role == "user" else strip_tool_blocks(str(msg["content"] or ""))
+        parts.append({"type": "text", "text": content})
+        return {"role": role, "content": parts}
+
+    @staticmethod
+    def _turn_tokens(turn: Dict[str, object], ai_type: str) -> int:
+        """
+        Tokens of one prompt message (images counted for the provider)
+
+        Args:
+            turn (Dict[str, object]): prompt message
+            ai_type (str): provider value
+        Returns:
+            int: tokens
+        """
+        parts: List[Dict[str, str]] = turn["content"]  # type: ignore[assignment]
+        total = 0
+        for part in parts:
+            total += count_tokens(part["text"]) if part["type"] == "text" else image_tokens(part["path"], ai_type)
+        return total
+
+    @classmethod
+    def build_messages(cls, chat_id, references: bool = False):
+        """
+        Build a structured, multi-turn, multimodal message list for the whole conversation,
+        windowed to fit the configured model's context budget (older messages summarized). Returns
+        (messages, latest_files, latest_calendars).
+
+        references: list attachments by reference instead of their content (the model reads them with
+        read_item).
+        """
+        window = cls.prompt_window(chat_id, references, summarize=True)
+        return window.messages, window.latest_files, window.latest_calendars
+
+    @classmethod
+    def prompt_window(cls, chat_id: str, references: bool = False, summarize: bool = False) -> PromptWindow:
+        """
+        Fit the conversation in the model's context: newest messages first, a summary of the older ones
+
+        Args:
+            chat_id (str): session id
+            references (bool): list attachments by reference (the model reads them with read_item)
+            summarize (bool): extend the stored summary when older messages are not covered (one model call)
+        Returns:
+            PromptWindow: messages to send, latest attachments and how full the context is
+        """
+        history = cls.get_chat_messages(chat_id)
+        routing = cls.session_routing(chat_id)
+        ai_type, model = routing or (get_setting("chat_type"), get_setting("chat_model"))
+        system_text = with_custom_instructions(get_prompt("chat.system"), custom_instructions())
+        window_tokens = get_model_context_tokens(ai_type, model)
+        budget = capped_budget(int(window_tokens * BUDGET_SHARE), get_setting(f"chat{TOKEN_LIMIT_SUFFIX}"))
+        if not history:
+            usage = ContextUsage(count_tokens(system_text), budget, window_tokens, 0, 0, 0)
+            return PromptWindow([], [], [], usage)
+        vision_ok = provider_supports_vision(ai_type, model)
+        turns = [cls._turn(msg, vision_ok, references) for msg in history]
+        tokens = [cls._turn_tokens(turn, ai_type) for turn in turns]
+        remaining = budget - count_tokens(system_text)
+        start = first_kept(tokens, remaining)
+        if start > 0:
+            start = first_kept(tokens, remaining - SUMMARY_RESERVE_TOKENS)
+        summary = cls._stored_summary(chat_id, history)
+        covered = summary.covered if summary is not None else 0
+        if summarize and start > covered:
+            summary = cls._extend_summary(chat_id, summary, history, summary_cutoff(start, len(history)), routing) or summary
+            covered = summary.covered if summary is not None else 0
+        first = max(start, covered)
+        system_parts: List[Dict[str, object]] = [{"type": "text", "text": system_text}]
+        if summary is not None:
+            system_parts.append(summary_part(summary))
+        used = count_tokens(system_text) + summary_tokens(summary) + sum(tokens[first:])
+        usage = ContextUsage(used, budget, window_tokens, len(history), covered, max(0, start - covered))
+        messages: List[Dict[str, object]] = [{"role": "system", "content": system_parts}, *turns[first:]]
+        latest = history[-1]
+        latest_files = _extract_file_paths(json.loads(latest["files"]) if latest["files"] else [])
+        latest_calendars = json.loads(latest["calendar"]) if latest["calendar"] else []
+        return PromptWindow(messages, latest_files, latest_calendars, usage)
+
+    @staticmethod
+    def _stored_summary(chat_id: str, history: List[Dict[str, object]]) -> Optional[StoredSummary]:
+        """
+        Summary stored on a conversation, with how many first messages it covers
+
+        Args:
+            chat_id (str): session id
+            history (List[Dict[str, object]]): stored messages, oldest first
+        Returns:
+            Optional[StoredSummary]: summary, None when there is none or its last message is gone
+        """
+        with get_db() as db:
+            session = db.get(ChatSession, chat_id)
+            text = session.history_summary if session is not None else None
+            until = session.summary_until if session is not None else None
+        ids = [message["id"] for message in history]
+        if not text or until not in ids:
+            return None
+        return StoredSummary(str(text), ids.index(until) + 1)
+
+    @staticmethod
+    def _extend_summary(
+        chat_id: str,
+        previous: Optional[StoredSummary],
+        history: List[Dict[str, object]],
+        cutoff: int,
+        routing: Optional[Routing],
+    ) -> Optional[StoredSummary]:
+        """
+        Summarize the first `cutoff` messages (extending the previous summary) and store it
+
+        Args:
+            chat_id (str): session id
+            previous (Optional[StoredSummary]): current summary
+            history (List[Dict[str, object]]): stored messages, oldest first
+            cutoff (int): messages the new summary covers
+            routing (Optional[Routing]): provider and model of the conversation
+        Returns:
+            Optional[StoredSummary]: new summary, None when the model call failed
+        """
+        added = history[previous.covered if previous is not None else 0 : cutoff]
+        prompt = summary_prompt(previous, added)
+        try:
+            _ai_type, _model, text = request_chat_llm(
+                "chat", [{"role": "user", "content": [{"type": "text", "text": prompt}]}], routing=routing
+            )
+        except Exception:  # noqa: BLE001 - any provider failure: answer without the new summary
+            logging.exception(f"CHAT >> Could not summarize the older messages of {chat_id}")
+            return None
+        summary = StoredSummary(str(text).strip(), cutoff)
+        with get_db() as db:
+            session = db.get(ChatSession, chat_id)
+            if session is not None:
+                session.history_summary = summary.text
+                session.summary_until = str(history[cutoff - 1]["id"])
+                db.commit()
+        return summary
 
     @staticmethod
     def _answer(
@@ -257,34 +428,30 @@ class ChatManager:
         Returns:
             Tuple[str, LoopResult]: sender label, answer and tool outcomes
         """
-        sender = ""
-
-        def generate(conversation: List[Message]) -> str:
-            nonlocal sender
-            session_run.meter.start_round()
-            ai_type, model, text = request_chat_llm(
-                "chat",
-                conversation,
-                stream_callback=session_run.append,
-                cancel_event=session_run.cancel_event,
-                routing=routing,
-            )
-            session_run.meter.end_round(str(text))
-            sender = f"{provider_label(ai_type)} - {model}"
-            return str(text)
-
+        caller = ModelCaller(
+            tools,
+            session_run.ask_tools,
+            routing,
+            session_run.meter,
+            session_run.append,
+            session_run.cancel_event,
+        )
         hooks = LoopHooks(
-            generate=generate,
+            generate=caller,
             on_round=session_run.start_round,
+            on_round_number=session_run.set_round,
             on_outcome=session_run.record,
             cancelled=session_run.cancel_event.is_set,
         )
-        if session_run.ask_tools:
-            hooks.approve = session_run.gate.request
-            hooks.asks = session_run.ask_tools.__contains__
-        max_rounds = load_config().tools_max_rounds if tools else 0
-        result = run_tool_loop(messages, tools, max_rounds, hooks)
-        return sender, result
+        config = load_config()
+        hooks.approve = session_run.gate.request
+        hooks.asks = session_run.ask_tools.__contains__
+        hooks.stop_reason = budget_check(session_run.meter, config.answer_token_budget, config.answer_minutes)
+        if config.self_check:
+            hooks.review_prompt = get_prompt(SELF_CHECK_PROMPT_KEY)
+            hooks.on_review = lambda: session_run.set_phase("checking")
+        result = run_tool_loop(caller.prepare(messages), tools, None if tools else 0, hooks)
+        return caller.sender, result
 
     @staticmethod
     def _sanitize_error(e: Exception) -> str:
@@ -334,14 +501,16 @@ class ChatManager:
         if session_run.cancel_event.is_set():
             cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", None, None)
             return
-        messages, files, calendars = cls.build_messages(chat_id)
-        if not messages:
-            cls._finalize(chat_id, "system-error", "No conversation context available.", None, None)
-            return
         config = load_config()
         context = ChatContext(chat_id, cls.get_chat_messages(chat_id))
         tools = select_tools(available_tools(config, context), session_run.tool_names)
-        cls._add_tools_prompt(messages, tools, session_run.ask_tools)
+        messages, files, calendars = cls.build_messages(chat_id, references=READ_TOOL_NAME in tools)
+        if not messages:
+            cls._finalize(chat_id, "system-error", "No conversation context available.", None, None)
+            return
+        if session_run.plan is not None:
+            tools = {**tools, **{tool.name: tool for tool in session_run.plan.tools()}}
+            messages = with_system_part(messages, get_prompt(PLAN_PROMPT_KEY))
         sender, result = cls._answer(messages, tools, session_run, cls.session_routing(chat_id))
         persisted_files = (
             [{"path": f, "source": "manual"} for f in files]
@@ -350,13 +519,28 @@ class ChatManager:
         context.apply_removals()
         stored = (persisted_files, calendars, outcomes_json(result.outcomes), context.persisted_attachments())
         if session_run.cancel_event.is_set():
-            cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", *stored)
+            cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", *stored, plan=session_run.plan_json())
             return
-        cls._finalize_and_title(chat_id, sender, result.answer, stored, session_run.meter.stats())
+        cls._finalize_and_title(
+            chat_id,
+            sender,
+            result.answer,
+            stored,
+            session_run.meter.stats(),
+            exhausted=result.exhausted,
+            plan=session_run.plan_json(),
+        )
 
     @classmethod
     def _finalize_and_title(
-        cls, chat_id: str, sender: str, answer: str, stored: Tuple, stats: GenerationStats
+        cls,
+        chat_id: str,
+        sender: str,
+        answer: str,
+        stored: StoredParts,
+        stats: GenerationStats,
+        exhausted: bool = False,
+        plan: Optional[str] = None,
     ) -> None:
         """
         Store the answer, then let the AI (re)name the conversation (polled as "titling" meanwhile)
@@ -367,6 +551,8 @@ class ChatManager:
             answer (str): answer text
             stored (Tuple): files, calendars, tool outcomes JSON and attachments, as _finalize takes them
             stats (GenerationStats): speed and duration of the answer
+            exhausted (bool): the answer stopped early (budget, repeated calls)
+            plan (Optional[str]): plan of the answer as JSON
         Returns:
             None
         """
@@ -374,7 +560,7 @@ class ChatManager:
         with cls._sessions_lock:
             cls._titling.add(chat_id)
         try:
-            cls._finalize(chat_id, sender, answer, *stored, stats=stats)
+            cls._finalize(chat_id, sender, answer, *stored, stats=stats, exhausted=exhausted, plan=plan)
             refresh_title(chat_id, cls.get_chat_messages(chat_id))
         finally:
             with cls._sessions_lock:
@@ -391,6 +577,8 @@ class ChatManager:
         tools: Optional[str] = None,
         attachments: Optional[List[Dict[str, str]]] = None,
         stats: Optional[GenerationStats] = None,
+        exhausted: bool = False,
+        plan: Optional[str] = None,
     ) -> None:
         """
         Store the answer (or error) of a run and release the session
@@ -404,10 +592,12 @@ class ChatManager:
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): items the assistant added to the context
             stats (Optional[GenerationStats]): speed and duration, None for errors and cancellations
+            exhausted (bool): the answer stopped early (budget, repeated calls)
+            plan (Optional[str]): plan of the answer as JSON
         Returns:
             None
         """
-        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments, stats)
+        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments, stats, exhausted, plan)
         if not stored:
             cls._store(chat_id, "system-error", PERSIST_ERROR_MESSAGE, None, None, None)
 
@@ -424,6 +614,8 @@ class ChatManager:
         tools: Optional[str],
         attachments: Optional[List[Dict[str, str]]] = None,
         stats: Optional[GenerationStats] = None,
+        exhausted: bool = False,
+        plan: Optional[str] = None,
     ) -> bool:
         """
         Insert one message of a session
@@ -437,6 +629,8 @@ class ChatManager:
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): attached items
             stats (Optional[GenerationStats]): speed and duration of an answer
+            exhausted (bool): the answer stopped early (budget, repeated calls)
+            plan (Optional[str]): plan of the answer as JSON
         Returns:
             bool: True when stored
         """
@@ -454,6 +648,8 @@ class ChatManager:
                     output_tokens=stats.output_tokens if stats else None,
                     generation_seconds=stats.generation_seconds if stats else None,
                     total_seconds=stats.total_seconds if stats else None,
+                    rounds_exhausted=True if exhausted else None,
+                    plan=plan,
                     date=datetime.now(),
                 )
             )
@@ -481,6 +677,10 @@ class ChatManager:
                 "answer": visible_text(session_run.buffer),
                 "tools": [asdict(outcome) for outcome in session_run.outcomes],
                 "pending": session_run.gate.pending(),
+                "round": session_run.round,
+                "max_rounds": session_run.max_rounds,
+                "phase": session_run.phase,
+                "plan": session_run.plan.view() if session_run.plan is not None else [],
             }
 
     @classmethod
@@ -494,7 +694,13 @@ class ChatManager:
         return {"message": "Cancellation requested"}
 
     @classmethod
-    def approve(cls, chat_id: str, decisions: List[bool], auto_approve_rest: bool = False) -> Dict[str, str]:
+    def approve(
+        cls,
+        chat_id: str,
+        decisions: List[bool],
+        auto_approve_rest: bool = False,
+        edits: Optional[List[Optional[Dict[str, ArgumentValue]]]] = None,
+    ) -> Dict[str, str]:
         """
         Answer the tool calls a running answer is waiting on (ask-first mode)
 
@@ -502,17 +708,25 @@ class ChatManager:
             chat_id (str): session id
             decisions (List[bool]): approval per pending call, in order
             auto_approve_rest (bool): run every later call of this answer without asking
+            edits (Optional[List[Optional[Dict[str, ArgumentValue]]]]): arguments edited by the user per call
+                (None = as written)
         Returns:
             Dict[str, str]: confirmation
         Raises:
-            HTTPException: 404 when nothing runs, 409 when nothing waits or the count differs
+            HTTPException: 404 when nothing runs, 409 when nothing waits or the count differs,
+                422 when edits do not match the decisions
         """
         with cls._sessions_lock:
             session_run = cls._sessions.get(chat_id)
         if session_run is None:
             raise HTTPException(status_code=404, detail="No generation is currently running for this chat session")
+        if edits is not None and len(edits) != len(decisions):
+            raise HTTPException(status_code=422, detail="Give one argument edit (or null) per decision.")
+        arguments = edits if edits is not None else [None] * len(decisions)
         try:
-            session_run.gate.decide(decisions, auto_approve_rest)
+            session_run.gate.decide(
+                [Decision(approved, edit) for approved, edit in zip(decisions, arguments)], auto_approve_rest
+            )
         except ApprovalError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
         return {"message": "Decision recorded"}
@@ -654,11 +868,12 @@ class ChatManager:
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
         attachments: Optional[List[Dict[str, str]]] = None,
+        plan_mode: bool = False,
     ):
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools)
+            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools, plan_mode=plan_mode)
 
         db = get_db()
         try:
@@ -692,6 +907,7 @@ class ChatManager:
         session_id: str,
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
+        plan_mode: bool = False,
     ) -> Dict[str, str]:
         """
         Answer the conversation again without adding a message (retry after an error or a lost answer)
@@ -700,6 +916,7 @@ class ChatManager:
             session_id (str): session id
             tool_names (Optional[List[str]]): tools picked, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for approval
+            plan_mode (bool): the assistant proposes a plan, reviewed by the user, before acting
         Returns:
             Dict[str, str]: confirmation
         Raises:
@@ -711,7 +928,7 @@ class ChatManager:
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools)
+            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools, plan_mode=plan_mode)
         cls._get_executor().submit(cls._run_generation, session_id)
         return {"message": "Generation started"}
 

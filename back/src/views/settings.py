@@ -93,9 +93,12 @@ default_settings = {
     "chat_rag_auto_index": True,  # index a file for retrieval when its summary finishes
     "chat_tools_enabled": True,  # master switch: off = the assistant never calls tools
     "chat_tools_allow_write": True,  # offer tools that create tasks, log time, link files
-    "chat_tools_max_rounds": 5,  # tool rounds before the answer is taken as is
+    "chat_answer_token_budget": 0,  # tokens the model may write in one answer (0: no limit)
+    "chat_answer_minutes": 0,  # minutes one answer may take (0: no limit)
+    "chat_self_check": True,  # review an answer that used tools before giving it
+    "chat_native_tools": True,  # declare tools through the provider's API (off: ```tool blocks in the text)  # tool rounds before the answer is taken as is
     # Approval per tool, "ask" | "auto" (front-only); unlisted tools ask first.
-    "chat_tools_approval": {"get_chat_context": "auto", "edit_chat_context": "auto"},
+    "chat_tools_approval": {"get_chat_context": "auto", "read_item": "auto", "edit_chat_context": "auto"},
     # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
     "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
     "chat_auto_title": True,  # the AI names and describes conversations, and renames them when the topic drifts

@@ -771,6 +771,15 @@
                 (onClick)="summaryPopover.toggle($event)"
               />
               <p-button
+                label="Chat about it"
+                icon="pi pi-comments"
+                size="small"
+                severity="secondary"
+                [outlined]="true"
+                pTooltip="Ask the assistant with this mail attached"
+                (onClick)="chatAbout(mail)"
+              />
+              <p-button
                 label="Thread tree"
                 icon="pi pi-sitemap"
                 size="small"

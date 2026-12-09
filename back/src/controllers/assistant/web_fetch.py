@@ -27,6 +27,8 @@ class FetchedPage:
     content_type: str
     charset: str
     body: bytes
+    # File name announced by Content-Disposition, if any.
+    filename: str | None = None
 
     def text(self) -> str:
         """
@@ -112,7 +114,27 @@ class PublicRedirectHandler(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(PublicRedirectHandler)
 
 
-def fetch(url: str, data: bytes | None = None, trusted: bool = False) -> FetchedPage:
+def read_body(response: IO[bytes], max_bytes: int | None) -> bytes:
+    """
+    Read a response body: truncated at MAX_BODY_BYTES, or refused past max_bytes
+
+    Args:
+        response (IO[bytes]): open response
+        max_bytes (Optional[int]): size limit for whole files (None = keep the first MAX_BODY_BYTES)
+    Returns:
+        bytes: body
+    Raises:
+        ToolError: when a whole file is larger than max_bytes
+    """
+    if max_bytes is None:
+        return response.read(MAX_BODY_BYTES)
+    body = response.read(max_bytes + 1)
+    if len(body) > max_bytes:
+        raise ToolError(f"The file is larger than {max_bytes // (1024 * 1024)} MB.")
+    return body
+
+
+def fetch(url: str, data: bytes | None = None, trusted: bool = False, max_bytes: int | None = None) -> FetchedPage:
     """
     Download a public URL (GET, or POST when data is given), keeping at most MAX_BODY_BYTES
 
@@ -120,23 +142,25 @@ def fetch(url: str, data: bytes | None = None, trusted: bool = False) -> Fetched
         url (str): http(s) URL
         data (Optional[bytes]): url-encoded form body for a POST
         trusted (bool): URL set by the app (an internal service), exempt from the public address check
+        max_bytes (Optional[int]): download the whole file up to this size instead of truncating
     Returns:
         FetchedPage: final URL, content type, charset and body
     Raises:
-        ToolError: when the URL is refused, unreachable or answers with an HTTP error
+        ToolError: when the URL is refused, unreachable, answers with an HTTP error or the file is too large
     """
     if not trusted:
         check_public_url(url)
     request = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT, "Accept": ACCEPT})
     try:
         with OPENER.open(request, timeout=FETCH_TIMEOUT_SECONDS) as response:
-            body = response.read(MAX_BODY_BYTES)
+            body = read_body(response, max_bytes)
             headers = response.headers
             return FetchedPage(
                 url=response.geturl(),
                 content_type=headers.get_content_type(),
                 charset=headers.get_content_charset() or DEFAULT_CHARSET,
                 body=body,
+                filename=headers.get_filename(),
             )
     except urllib.error.HTTPError as error:
         raise ToolError(f"{url} answered HTTP {error.code} {error.reason}.") from error

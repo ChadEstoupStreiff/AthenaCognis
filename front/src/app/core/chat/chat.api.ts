@@ -6,6 +6,7 @@ import type {
   ChatGenerationOptions,
   ChatMessageRequest,
   ChatRouting,
+  ChatContextSize,
   ChatRunState,
   ChatSession,
   ChatToolDecision,
@@ -117,6 +118,47 @@ export class ChatApi {
   }
 
   /**
+   * Address of the live state stream of an answer (server-sent events).
+   *
+   * @param id - Session id.
+   * @param waitForStart - Keep listening a few seconds when nothing runs yet (message just sent).
+   * @returns Stream URL.
+   */
+  eventsUrl(id: string, waitForStart: boolean): string {
+    return `${backendUrl(`/chat/${id}/events`)}${waitForStart ? '?wait=true' : ''}`;
+  }
+
+  /**
+   * How full the model's context is for the next message.
+   *
+   * @param id - Session id, `undefined` for a new conversation.
+   * @param tools - Tools picked in the composer.
+   * @returns Context size.
+   */
+  contextSize(id: string | undefined, tools: readonly string[]): Promise<ChatContextSize> {
+    const params = { tools, no_tools: tools.length === 0 ? 'true' : undefined, session_id: id };
+    return this.api.get<ChatContextSize>(backendUrl('/chat/context/size'), {
+      params,
+      silent: true,
+    });
+  }
+
+  /**
+   * Branch a conversation before one message (to send an edited version of it).
+   *
+   * @param id - Session id.
+   * @param messageId - First message left out.
+   * @returns Id of the new conversation.
+   */
+  async fork(id: string, messageId: string): Promise<string> {
+    const branch = await this.api.post<{ id: string }>(backendUrl(`/chat/${id}/fork`), {
+      message_id: messageId,
+    });
+    this.sync.invalidate('chat');
+    return branch.id;
+  }
+
+  /**
    * Stop the generation.
    *
    * @param id - Session id.
@@ -145,6 +187,7 @@ export class ChatApi {
     await this.api.post(backendUrl(`/chat/${id}/approve`), {
       approved: decision.approved,
       auto_approve_rest: decision.autoApproveRest,
+      arguments: decision.arguments ?? null,
     });
   }
 

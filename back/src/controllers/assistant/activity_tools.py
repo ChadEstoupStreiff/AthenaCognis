@@ -16,7 +16,7 @@ from controllers.activity.base import (
 from controllers.activity.generation_schedule import read_zone
 from controllers.activity.registry import IMPLEMENTED
 from controllers.assistant.calendar_tools import parse_day
-from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam
+from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam, always_taints
 from controllers.assistant.web_fetch import fetch
 from views.settings import get_setting
 
@@ -216,5 +216,6 @@ ACTIVITY_TOOLS = (
             ToolParam("sort", "string", "relevance (default) or citations"),
         ),
         group="activity",
+        taints=always_taints,
     ),
 )

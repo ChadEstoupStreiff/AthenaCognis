@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_
 
 from controllers.assistant.config import load_config
-from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam
+from controllers.assistant.registry import START_PARAM, Tool, ToolArgs, ToolError, ToolParam, always_taints, paged_text
 from controllers.FileManager import FileManager
 from controllers.SummarizeManager import SummarizeManager
 from db import get_db
@@ -20,6 +20,7 @@ FAST_SEARCH_MODE = 0
 SEMANTIC_TOOL_THRESHOLD = 0.25
 SUMMARY_PREVIEW_CHARS = 300
 MAIL_BODY_CHARS = 6000
+NO_TEXT = "[No readable text in this file]"
 DEFAULT_FILE_LIMIT = 8
 MAX_FILE_LIMIT = 25
 DEFAULT_TASK_LIMIT = 30
@@ -98,15 +99,19 @@ def semantic_matches(query: str, limit: int) -> list[str]:
 
 def search_files(args: ToolArgs) -> list[JsonRow]:
     """
-    Search library files by name, summary, keywords, notes and meaning
+    Search library files by name, summary, keywords, notes and meaning (no query: the newest files)
 
     Args:
         args (ToolArgs): query, limit
     Returns:
         list[JsonRow]: matching files with summary previews
     """
-    query = args.required_text("query")
+    query = args.text("query")
     limit = bounded(args.integer("limit", DEFAULT_FILE_LIMIT), MAX_FILE_LIMIT)
+    if query is None:
+        # Paths start with their day folder (/shared/YYYY-MM-DD/...): reverse order is newest first.
+        newest = sorted(FileManager.search_files(), reverse=True)[:limit]
+        return [file_entry(path) for path in newest]
     keyword_hits = FileManager.search_files(text=query, search_mode=FAST_SEARCH_MODE)
     merged = list(dict.fromkeys(semantic_matches(query, limit) + list(keyword_hits)))
     return [file_entry(path) for path in merged[:limit]]
@@ -123,7 +128,7 @@ def read_file(args: ToolArgs) -> str:
     """
     path = str(shared_file(args.required_text("path")))
     content = read_content(path, include_note=True, include_projects=True, include_tags=True, include_summary=True)
-    return content or "[No readable text in this file]"
+    return paged_text(content or NO_TEXT, max(0, args.integer("start", 0)), f"File: {path}")
 
 
 def project_rows(query: str | None = None) -> list[JsonRow]:
@@ -274,7 +279,7 @@ def contact_rows(query: str | None, limit: int) -> list[JsonRow]:
 
 def find_contacts(args: ToolArgs) -> list[JsonRow]:
     """
-    Find people by name, email, company or role
+    Find people by name, email, company or role (no query: everyone, by name)
 
     Args:
         args (ToolArgs): query, limit
@@ -282,7 +287,7 @@ def find_contacts(args: ToolArgs) -> list[JsonRow]:
         list[JsonRow]: contacts
     """
     limit = bounded(args.integer("limit", DEFAULT_CONTACT_LIMIT), MAX_LIST_LIMIT)
-    return contact_rows(args.required_text("query"), limit)
+    return contact_rows(args.text("query"), limit)
 
 
 def mail_rows(query: str | None, limit: int) -> list[JsonRow]:
@@ -316,7 +321,7 @@ def mail_rows(query: str | None, limit: int) -> list[JsonRow]:
 
 def search_mail(args: ToolArgs) -> list[JsonRow]:
     """
-    Search stored mail by subject, sender and preview text, newest first
+    Search stored mail by subject, sender and preview text, newest first (no query: the latest mail)
 
     Args:
         args (ToolArgs): query, limit
@@ -324,17 +329,18 @@ def search_mail(args: ToolArgs) -> list[JsonRow]:
         list[JsonRow]: messages
     """
     limit = bounded(args.integer("limit", DEFAULT_MAIL_LIMIT), MAX_LIST_LIMIT)
-    return mail_rows(args.required_text("query"), limit)
+    return mail_rows(args.text("query"), limit)
 
 
-def mail_detail(mail_id: str) -> JsonRow:
+def mail_detail(mail_id: str, start: int = 0) -> JsonRow:
     """
-    Headers and text body of one stored mail
+    Headers and one page of the text body of one stored mail
 
     Args:
         mail_id (str): mail id
+        start (int): first body character
     Returns:
-        JsonRow: headers and body
+        JsonRow: headers, body page and, when the body goes on, where the next page starts
     Raises:
         ToolError: when the mail is unknown or trashed
     """
@@ -348,8 +354,32 @@ def mail_detail(mail_id: str) -> JsonRow:
             "to": message.recipients,
             "cc": message.cc,
             "subject": message.subject,
-            "body": message.body_text[:MAIL_BODY_CHARS],
+            "body": message.body_text[start : start + MAIL_BODY_CHARS],
+            **body_position(len(message.body_text), start),
         }
+
+
+def body_position(total: int, start: int) -> JsonRow:
+    """
+    Where a mail body page sits, when the body does not fit one page
+
+    Args:
+        total (int): body length
+        start (int): first character shown
+    Returns:
+        JsonRow: empty for a whole body, else the range and the next start
+    Raises:
+        ToolError: when start is past the end of the body
+    """
+    if start and start >= total:
+        raise ToolError(f"start={start} is past the end of the body ({total} characters).")
+    end = min(total, start + MAIL_BODY_CHARS)
+    if start == 0 and end == total:
+        return {}
+    position: JsonRow = {"body_characters": f"{start}-{end} of {total}"}
+    if end < total:
+        position["next_start"] = end
+    return position
 
 
 def read_mail(args: ToolArgs) -> JsonRow:
@@ -361,7 +391,7 @@ def read_mail(args: ToolArgs) -> JsonRow:
     Returns:
         JsonRow: headers and text body
     """
-    return mail_detail(args.required_text("id"))
+    return mail_detail(args.required_text("id"), max(0, args.integer("start", 0)))
 
 
 def about_me(args: ToolArgs) -> str:
@@ -387,17 +417,18 @@ READ_TOOLS = (
         "Search the user's library (file names, summaries, keywords, notes, meaning). Returns paths with summaries.",
         search_files,
         (
-            ToolParam("query", "string", "words to look for", required=True),
+            ToolParam("query", "string", "words to look for (empty: all files, newest first)"),
             ToolParam("limit", "integer", f"maximum files (default {DEFAULT_FILE_LIMIT})"),
         ),
         group="files",
     ),
     Tool(
         "read_file",
-        "Read the text of one library file, with its summary, notes, projects and tags.",
+        "Read the text of one library file, with its summary, notes, projects and tags, page by page.",
         read_file,
-        (ToolParam("path", "string", "file path from search_files", required=True),),
+        (ToolParam("path", "string", "file path from search_files", required=True), START_PARAM),
         group="files",
+        taints=always_taints,
     ),
     Tool("list_projects", "List every project with its description.", list_projects, group="projects"),
     Tool(
@@ -428,7 +459,10 @@ READ_TOOLS = (
         "find_contacts",
         "Find people by name, email, company or role.",
         find_contacts,
-        (ToolParam("query", "string", "text to look for", required=True),),
+        (
+            ToolParam("query", "string", "text to look for (empty: everyone, by name)"),
+            ToolParam("limit", "integer", f"maximum people (default {DEFAULT_CONTACT_LIMIT})"),
+        ),
         group="people",
     ),
     Tool(
@@ -436,17 +470,19 @@ READ_TOOLS = (
         "Search stored mail by subject, sender or preview text, newest first.",
         search_mail,
         (
-            ToolParam("query", "string", "text to look for", required=True),
+            ToolParam("query", "string", "text to look for (empty: the latest mail)"),
             ToolParam("limit", "integer", f"maximum messages (default {DEFAULT_MAIL_LIMIT})"),
         ),
         group="people",
+        taints=always_taints,
     ),
     Tool(
         "read_mail",
-        "Read one stored mail with its body.",
+        "Read one stored mail with its body (long bodies page by page: pass next_start as start).",
         read_mail,
-        (ToolParam("id", "string", "mail id from search_mail", required=True),),
+        (ToolParam("id", "string", "mail id from search_mail", required=True), START_PARAM),
         group="people",
+        taints=always_taints,
     ),
     Tool(
         "about_me",

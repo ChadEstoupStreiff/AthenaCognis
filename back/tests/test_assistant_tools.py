@@ -65,7 +65,7 @@ def config(allow_write: bool) -> AssistantConfig:
     Returns:
         AssistantConfig: settings
     """
-    return AssistantConfig(True, True, allow_write, 5)
+    return AssistantConfig(True, True, allow_write, 0, 0, False)
 
 
 def test_write_tools_follow_the_setting() -> None:
@@ -74,7 +74,7 @@ def test_write_tools_follow_the_setting() -> None:
     """
     assert "create_task" in available_tools(config(True))
     assert "create_task" not in available_tools(config(False))
-    assert available_tools(AssistantConfig(True, False, True, 5)) == {}
+    assert available_tools(AssistantConfig(True, False, True, 0, 0, False)) == {}
 
 
 def test_create_task_links_projects_and_lands_in_first_column(

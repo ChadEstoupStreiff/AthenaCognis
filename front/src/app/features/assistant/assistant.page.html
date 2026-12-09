@@ -1,27 +1,34 @@
-<div class="assistant" [class.sessions-open]="conversations.open()">
-  <aside class="sessions ac-panel">
-    <p-button
-      label="New conversation"
-      icon="pi pi-plus"
-      [fluid]="true"
-      (onClick)="newConversation()"
-    />
-    <nav class="session-list" aria-label="Conversations">
-      @for (item of sessions.value() ?? []; track item.id) {
-        <button
-          type="button"
-          class="session"
-          [class.active]="item.id === id()"
-          (click)="open(item.id)"
-        >
-          <strong>{{ item.title }}</strong>
-          <small class="ac-muted">{{ item.date.slice(0, 10) }}</small>
-        </button>
-      } @empty {
-        <p class="ac-muted empty">No conversation yet.</p>
-      }
-    </nav>
-  </aside>
+<div
+  class="assistant"
+  [class.sessions-open]="conversations.open()"
+  [class.embedded]="embedded()"
+  [class.list-open]="listOpen()"
+>
+  @if (!embedded() || listOpen()) {
+    <aside class="sessions ac-panel">
+      <p-button
+        label="New conversation"
+        icon="pi pi-plus"
+        [fluid]="true"
+        (onClick)="newConversation()"
+      />
+      <nav class="session-list" aria-label="Conversations">
+        @for (item of sessions.value() ?? []; track item.id) {
+          <button
+            type="button"
+            class="session"
+            [class.active]="item.id === id()"
+            (click)="open(item.id)"
+          >
+            <strong>{{ item.title }}</strong>
+            <small class="ac-muted">{{ item.date.slice(0, 10) }}</small>
+          </button>
+        } @empty {
+          <p class="ac-muted empty">No conversation yet.</p>
+        }
+      </nav>
+    </aside>
+  }
 
   <section class="conversation">
     <header class="head">
@@ -32,6 +39,17 @@
         }
       </div>
       @if (current(); as item) {
+        @if (!embedded()) {
+          <p-button
+            icon="pi pi-window-minimize"
+            [text]="true"
+            [rounded]="true"
+            severity="secondary"
+            pTooltip="Move to the bottom right"
+            ariaLabel="Move to the bottom right"
+            (onClick)="chatDock.dockFromPage(item.id)"
+          />
+        }
         <p-button
           icon="pi pi-pencil"
           [text]="true"
@@ -55,6 +73,9 @@
       @for (message of history(); track message.id) {
         <article class="message" [attr.data-role]="message.role">
           <div class="bubble">
+            @if (message.plan.length > 0) {
+              <ac-plan-view [steps]="message.plan" />
+            }
             @if (message.tools.length > 0) {
               <ac-tool-trace [calls]="message.tools" />
             }
@@ -113,6 +134,16 @@
               <button type="button" class="copy" aria-label="Copy" (click)="copy(message)">
                 <i class="pi pi-copy"></i>
               </button>
+            } @else if (message.role === 'user' && !stream.running()) {
+              <button
+                type="button"
+                class="copy"
+                aria-label="Edit and resend"
+                pTooltip="Edit and resend (in a new branch, this conversation is kept)"
+                (click)="editMessage(message)"
+              >
+                <i class="pi pi-pencil"></i>
+              </button>
             }
           </footer>
         </article>
@@ -143,6 +174,18 @@
           message (the server restarted or the answer failed).
         </p>
       }
+      @if (canContinue()) {
+        <p-button
+          class="retry"
+          label="Continue"
+          icon="pi pi-forward"
+          size="small"
+          severity="secondary"
+          [outlined]="true"
+          pTooltip="The answer stopped early (budget or repeated calls): let the assistant go on"
+          (onClick)="continueAnswer()"
+        />
+      }
       @if (canRetry()) {
         <p-button
           class="retry"
@@ -157,19 +200,39 @@
       @if (stream.running()) {
         <article class="message" data-role="assistant">
           <div class="bubble live">
+            @if (stream.plan().length > 0) {
+              <ac-plan-view [steps]="stream.plan()" />
+            }
             @if (stream.tools().length > 0) {
               <ac-tool-trace [calls]="stream.tools()" />
             }
             @if (stream.pending().length > 0) {
-              <ac-tool-approval [calls]="stream.pending()" (decide)="approve($event)" />
+              <ac-tool-approval
+                [calls]="stream.pending()"
+                [catalog]="toolChoices.catalog.value() ?? []"
+                (decide)="approve($event)"
+              />
             }
             @if (stream.partial()) {
               <ac-markdown-view [source]="stream.partial()" />
             } @else if (stream.pending().length === 0) {
-              <span class="thinking"><i class="pi pi-spin pi-spinner"></i> Thinking…</span>
+              <span class="thinking"
+                ><i class="pi pi-spin pi-spinner"></i>
+                {{ stream.checking() ? 'Checking the answer…' : 'Thinking…' }}</span
+              >
             }
           </div>
           <footer class="meta">
+            @if (stream.checking()) {
+              <span class="round ac-muted">Checking the answer</span>
+            } @else if (stream.round() > 1) {
+              <span
+                class="round ac-muted"
+                pTooltip="Model rounds used by this answer (tool lookups)"
+                >Round {{ stream.round()
+                }}{{ stream.maxRounds() > 0 ? '/' + stream.maxRounds() : '' }}</span
+              >
+            }
             <p-button
               label="Stop"
               icon="pi pi-stop-circle"
@@ -184,6 +247,16 @@
     </div>
 
     <form class="composer ac-panel" (ngSubmit)="send()">
+      @if (editingMessage()) {
+        <div class="editing">
+          <i class="pi pi-pencil" aria-hidden="true"></i>
+          <span
+            >Editing a message: sending it starts a new branch from there (this conversation is
+            kept).</span
+          >
+          <p-button label="Cancel" size="small" [text]="true" (onClick)="cancelEdit()" />
+        </div>
+      }
       @if (files().length + calendars().length + attachments().length > 0) {
         <div class="attachments">
           @for (item of attachments(); track item.kind + item.ref) {
@@ -251,9 +324,35 @@
           ariaLabel="Presets"
           (onClick)="presetMenu.toggle($event)"
         />
+        <p-button
+          icon="pi pi-list-check"
+          [text]="!planMode()"
+          [rounded]="true"
+          [severity]="planMode() ? 'primary' : 'secondary'"
+          [pTooltip]="
+            planMode()
+              ? 'Plan mode on: the assistant proposes a plan for you to review before acting'
+              : 'Plan mode: review a plan before the assistant acts'
+          "
+          ariaLabel="Plan mode"
+          [ariaPressed]="planMode()"
+          (onClick)="planMode.set(!planMode())"
+        />
         <ac-tools-menu />
         <ac-chat-model-picker [routing]="routing()" (changed)="setRouting($event)" />
         <span class="spacer"></span>
+        @if (gauge(); as context) {
+          <span
+            class="gauge"
+            [class.warn]="context.warn"
+            [pTooltip]="context.detail"
+            tooltipStyleClass="gauge-tooltip"
+            [attr.aria-label]="'Context ' + context.label + ' tokens'"
+          >
+            <span class="bar"><span class="fill" [style.width.%]="context.percent"></span></span>
+            <span class="caption">{{ context.label }}</span>
+          </span>
+        }
         <p-button
           type="submit"
           icon="pi pi-send"

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from controllers.assistant import context_items
 from controllers.assistant.read_tools import SHARED_ROOT, bounded
-from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam
+from controllers.assistant.registry import START_PARAM, Tool, ToolArgs, ToolError, ToolParam, paged_text
 from controllers.note_history import NoteHistory
 
 NOTES_FOLDER = "notes"
@@ -16,6 +16,7 @@ MAX_NOTE_LIMIT = 50
 NOTE_PREVIEW_CHARS = 200
 MAX_NOTE_CHARS = 20000
 MAX_TITLE_CHARS = 120
+EMPTY_NOTE = "[Empty note]"
 UNSAFE_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 
 JsonRow = dict[str, object]
@@ -75,15 +76,16 @@ def search_notes(args: ToolArgs) -> list[JsonRow]:
 
 def read_note(args: ToolArgs) -> str:
     """
-    Read the full Markdown of a post-it
+    Read one page of a post-it's Markdown
 
     Args:
-        args (ToolArgs): path
+        args (ToolArgs): path, start
     Returns:
-        str: note text
+        str: note page with its position
     """
-    text = note_path(args.required_text("path")).read_text(encoding="utf-8", errors="replace")
-    return text or "[Empty note]"
+    path = note_path(args.required_text("path"))
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return paged_text(text or EMPTY_NOTE, max(0, args.integer("start", 0)), f"Note: {path}")
 
 
 def note_file_name(title: str) -> str:
@@ -161,6 +163,31 @@ def append_note(args: ToolArgs) -> JsonRow:
     return {"path": str(path), "characters": path.stat().st_size}
 
 
+def edit_note(args: ToolArgs) -> JsonRow:
+    """
+    Replace one exact passage of a post-it (the previous version is kept in its history)
+
+    Args:
+        args (ToolArgs): path, old_text, new_text
+    Returns:
+        JsonRow: path and new length
+    Raises:
+        ToolError: when the passage is missing or found more than once
+    """
+    path = note_path(args.required_text("path"))
+    old_text = args.required_text("old_text")
+    new_text = checked_text(args.text("new_text") or "")
+    current = path.read_text(encoding="utf-8", errors="replace")
+    count = current.count(old_text)
+    if count != 1:
+        found = "not found" if count == 0 else f"found {count} times"
+        raise ToolError(f"old_text is {found}; read_note and copy one exact, unique passage.")
+    updated = checked_text(current.replace(old_text, new_text, 1))
+    NoteHistory().snapshot(path, force=True)
+    path.write_text(updated, encoding="utf-8")
+    return {"path": str(path), "characters": len(updated)}
+
+
 NOTE_TOOLS = (
     Tool(
         "search_notes",
@@ -174,9 +201,9 @@ NOTE_TOOLS = (
     ),
     Tool(
         "read_note",
-        "Read the full Markdown of a post-it.",
+        "Read the Markdown of a post-it, page by page.",
         read_note,
-        (ToolParam("path", "string", "note path from search_notes", required=True),),
+        (ToolParam("path", "string", "note path from search_notes", required=True), START_PARAM),
         group="notes",
     ),
     Tool(
@@ -197,6 +224,18 @@ NOTE_TOOLS = (
         (
             ToolParam("path", "string", "note path from search_notes", required=True),
             ToolParam("text", "string", "Markdown to add", required=True),
+        ),
+        writes=True,
+        group="notes",
+    ),
+    Tool(
+        "edit_note",
+        "Change a post-it: replace one exact passage (copied from read_note) with new text; empty new_text deletes it.",
+        edit_note,
+        (
+            ToolParam("path", "string", "note path from search_notes", required=True),
+            ToolParam("old_text", "string", "exact passage to replace, found once in the note", required=True),
+            ToolParam("new_text", "string", "replacement text (empty to delete the passage)"),
         ),
         writes=True,
         group="notes",

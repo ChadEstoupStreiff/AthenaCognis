@@ -1,3 +1,5 @@
+@use 'responsive' as r;
+
 // Composer Tools button (the popup content is ac-tool-mode-picker).
 .toggle {
   display: inline-flex;
@@ -20,4 +22,11 @@
 }
 .count {
   opacity: 0.7;
+}
+
+// Phone and tablet: icon only (Tools button, provider and model button).
+@include r.handheld {
+  .caption {
+    display: none;
+  }
 }

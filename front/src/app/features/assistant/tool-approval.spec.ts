@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import type { ChatToolDecision } from '@domain/contracts';
 import { type Confirmation, ConfirmationService } from 'primeng/api';
-import { argumentLines, ToolApprovalComponent } from './tool-approval.component';
+import { ToolApprovalComponent } from './tool-approval.component';
 
 const CALLS = [
   { name: 'log_time', arguments: { hours: 2 } },
@@ -44,13 +44,6 @@ function renderCard(): {
 }
 
 describe('tool approval', () => {
-  it('lists call arguments as key: value lines', () => {
-    expect(argumentLines({ name: 'log_time', arguments: { hours: 2, title: 'Review' } })).toEqual([
-      'hours: 2',
-      'title: Review',
-    ]);
-  });
-
   it('asks for confirmation before running the rest of the answer automatically', () => {
     const { decisions, confirmations, autoButton } = renderCard();
 
@@ -68,5 +61,50 @@ describe('tool approval', () => {
     autoButton.click();
     confirmations[0]?.reject?.();
     expect(decisions).toEqual([]);
+  });
+
+  it('sends the arguments the user edited', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: ConfirmationService, useValue: { confirm: () => undefined } }],
+    });
+    const fixture = TestBed.createComponent(ToolApprovalComponent);
+    fixture.componentRef.setInput('calls', [{ name: 'log_time', arguments: { title: 'Review' } }]);
+    const decisions: ChatToolDecision[] = [];
+    fixture.componentInstance.decide.subscribe((decision) => decisions.push(decision));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Title"]');
+    if (input === null) {
+      throw new Error('Title field missing');
+    }
+    input.value = 'Code review';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    const run = [...root.querySelectorAll('button')].find((button) =>
+      button.textContent.includes('Run 1 of 1'),
+    );
+    run?.click();
+    expect(decisions).toEqual([
+      { approved: [true], autoApproveRest: false, arguments: [{ title: 'Code review' }] },
+    ]);
+  });
+
+  it('says why a call runs only with approval', () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: ConfirmationService, useValue: { confirm: () => undefined } }],
+    });
+    const fixture = TestBed.createComponent(ToolApprovalComponent);
+    fixture.componentRef.setInput('calls', [
+      {
+        name: 'create_task',
+        arguments: {},
+        reason: 'Asked because the assistant read outside content first',
+      },
+    ]);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.reason')?.textContent).toContain(
+      'read outside content',
+    );
   });
 });

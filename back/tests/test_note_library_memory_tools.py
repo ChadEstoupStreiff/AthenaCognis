@@ -75,6 +75,53 @@ def test_save_web_page_as_markdown(assistant_env: Path, monkeypatch: pytest.Monk
         library_tools.save_web_page_to_library(ToolArgs({"url": "https://example.org/pi"}))
 
 
+def test_download_file_keeps_bytes(assistant_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Store a file unchanged under its announced name in downloads, register it, refuse pages and overwriting
+
+    Args:
+        assistant_env (Path): library root
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    body = b"PK\x03\x04 zip bytes"
+    seen: list[tuple[str, int | None]] = []
+
+    def fake_fetch(url: str, max_bytes: int | None = None) -> FetchedPage:
+        seen.append((url, max_bytes))
+        if url.endswith("/page"):
+            return FetchedPage(url, "text/html", "utf-8", b"<html></html>")
+        return FetchedPage(url, "application/zip", "utf-8", body, filename="Report 2026.zip")
+
+    monkeypatch.setattr(library_tools, "fetch", fake_fetch)
+    registered: list[Path] = []
+    monkeypatch.setattr(library_tools, "register_new_file", registered.append)
+    saved = library_tools.download_file(ToolArgs({"url": "https://example.org/get?id=1"}))
+    path = Path(str(saved["path"]))
+    assert path.name == "Report 2026.zip" and path.parent.name == "downloads"
+    assert path.read_bytes() == body and registered == [path]
+    assert seen[0][1] == library_tools.MAX_DOWNLOAD_BYTES
+    renamed = library_tools.download_file(
+        ToolArgs({"url": "https://example.org/get?id=1", "name": "Q1.zip", "folder": "reports"})
+    )
+    assert Path(str(renamed["path"])).relative_to(path.parent.parent).as_posix() == "reports/Q1.zip"
+    with pytest.raises(ToolError, match="already exists"):
+        library_tools.download_file(ToolArgs({"url": "https://example.org/get?id=1"}))
+    with pytest.raises(ToolError, match="save_web_page_to_library"):
+        library_tools.download_file(ToolArgs({"url": "https://example.org/page"}))
+
+
+def test_download_name_falls_back_to_url_and_type() -> None:
+    """
+    Name a download from the URL path, else from its host and content type
+    """
+    from_url = FetchedPage("https://example.org/files/paper.PDF", "application/pdf", "utf-8", b"")
+    assert library_tools.download_name(from_url, None) == "paper.pdf"
+    from_type = FetchedPage("https://example.org/", "image/png", "utf-8", b"")
+    assert library_tools.download_name(from_type, None) == "example.org.png"
+
+
 def test_extract_media_text_starts_missing_jobs(assistant_env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """
     Queue OCR when an image has no result, return the text once it exists, refuse documents

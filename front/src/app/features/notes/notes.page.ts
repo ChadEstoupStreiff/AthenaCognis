@@ -16,6 +16,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { ChatDock } from '../../core/chat/chat-dock';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { IconFieldModule } from 'primeng/iconfield';
@@ -177,6 +178,7 @@ export class NotesPage {
   private readonly confirm = inject(ConfirmationService);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
+  private readonly chatDock = inject(ChatDock);
   private readonly logger = inject(Logger);
   private readonly history = inject(NoteHistoryApi);
   private readonly relations = inject(NoteRelations);
@@ -441,6 +443,16 @@ export class NotesPage {
     if (path !== null) {
       void this.router.navigate(viewerCommands(path));
     }
+  }
+
+  /**
+   * Save pending edits, then open the docked assistant with the note attached.
+   *
+   * @param path - Note path.
+   */
+  protected async chatAbout(path: string): Promise<void> {
+    await this.autosave.flush();
+    this.chatDock.chatAbout({ files: [path], attachments: [] });
   }
 
   /** Confirm and delete the current note. */

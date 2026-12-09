@@ -13,6 +13,7 @@ import type { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { MenuModule } from 'primeng/menu';
 import { TooltipModule } from 'primeng/tooltip';
+import { ChatDockComponent } from '../../features/assistant/chat-dock.component';
 import { DropOverlayComponent } from '../../features/capture/drop-overlay.component';
 import { UploadDialogComponent } from '../../features/capture/upload-dialog.component';
 import { VoiceDockComponent } from '../../features/capture/voice-dock.component';
@@ -20,6 +21,7 @@ import { FilePeekComponent } from '../../features/viewer/file-peek.component';
 import { persistedWidth } from '../../shared/ui/persisted-width';
 import { ResizeHandleComponent } from '../../shared/ui/resize-handle.component';
 import { CaptureService } from '../capture/capture.service';
+import { ChatDock, isAssistantUrl } from '../chat/chat-dock';
 import { SettingsStore } from '../settings/settings.store';
 import { fileKindOf, fileNameOf, FILE_KIND_ICONS } from '@domain/files';
 import { viewerCommands } from '../../shared/files/file-row';
@@ -69,6 +71,7 @@ const RAIL_TRANSITION_MS = 200;
     FilePeekComponent,
     TelemetryConsentComponent,
     ResizeHandleComponent,
+    ChatDockComponent,
   ],
   templateUrl: './shell.component.html',
   styleUrls: ['./shell.component.scss', './shell-handheld.component.scss'],
@@ -92,6 +95,8 @@ export class ShellComponent {
   protected readonly viewport = inject(ViewportService);
   /** Sidebar the current page folds into the bubble next to the app bubble. */
   protected readonly pageSidebar = inject(PageSidebarService);
+  /** Floating assistant: its toggle replaces the logo bubble on phones and tablets. */
+  protected readonly chatDock = inject(ChatDock);
   /** Current URL, updated after each navigation. */
   private readonly url = toSignal(
     this.router.events.pipe(
@@ -100,6 +105,8 @@ export class ShellComponent {
     ),
     { initialValue: this.router.url },
   );
+  /** The full assistant page is open (the chat bubble gives way to the logo). */
+  protected readonly onAssistantPage = computed(() => isAssistantUrl(this.router, this.url()));
 
   /** Rail sections in the user's order, hidden ones removed (still reachable by ⌘K and `g` keys). */
   protected readonly mainNav = computed(() =>

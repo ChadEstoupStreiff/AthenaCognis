@@ -51,6 +51,28 @@ export function attachmentLink(attachment: ChatAttachment): AttachmentLink {
   }
 }
 
+/** Title of a mail attached from the URL without a subject. */
+export const UNTITLED_MAIL = '(no subject)';
+
+/**
+ * Mail attachment from the assistant query parameters ("Chat about it" in Mail).
+ *
+ * @param id - `mail` query parameter (mail id).
+ * @param subject - `subject` query parameter.
+ * @returns Attachment, `null` without an id.
+ */
+export function mailAttachment(
+  id: string | undefined,
+  subject: string | undefined,
+): ChatAttachment | null {
+  const ref = id?.trim() ?? '';
+  if (ref === '') {
+    return null;
+  }
+  const title = subject?.trim() ?? '';
+  return { kind: 'mail', ref, title: title === '' ? UNTITLED_MAIL : title };
+}
+
 /**
  * Key identifying an attachment (to avoid duplicates).
  *

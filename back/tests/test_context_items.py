@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 import views.chat
 from controllers.assistant import context_items, read_tools
 from controllers.assistant.context_items import (
+    ATTACHED_HEADER,
     MISSING_ITEM,
     Attachment,
     parse_attachments,
@@ -19,6 +20,7 @@ from controllers.assistant.context_items import (
     search_items,
 )
 from controllers.ChatManager import ChatManager
+from tools.prompts import get_prompt
 from db.models import (
     ChatMessage,
     ChatSession,
@@ -94,8 +96,9 @@ def test_render_reads_fresh_details_and_survives_deletion(data: Path) -> None:
     Render tasks, people and projects with their details; deleted items become a notice
     """
     task = render_attachment(Attachment("task", "t1", "Write budget"))
-    assert "Due: 2026-03-01" in task and "Projects: Alpha" in task
-    assert "Prefers mail" in render_attachment(Attachment("contact", "c1", "Ada"))
+    assert "Id: t1" in task and "Due: 2026-03-01" in task and "Projects: Alpha" in task
+    person = render_attachment(Attachment("contact", "c1", "Ada"))
+    assert "Id: c1" in person and "Prefers mail" in person
     assert "[x] Draft" in render_attachment(Attachment("project", "Alpha", "Alpha"))
     assert MISSING_ITEM in render_attachment(Attachment("task", "gone", "Gone"))
 
@@ -138,3 +141,57 @@ def test_search_endpoint_validates_the_kind(data: Path) -> None:
     assert client.get("/chat/context/search", params={"kind": "project"}).json()[0]["ref"] == "Alpha"
     assert client.get("/chat/context/search", params={"kind": "bogus"}).status_code == 422
     assert read_tools.contact_rows(None, 5)[0]["name"] == "Ada Lovelace"
+
+
+def test_render_mail_gives_its_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Write the mail id in the block, so the assistant can pass it to tools instead of searching
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr(context_items, "mail_detail", lambda ref: {"subject": "Invoice", "body": "Pay by Friday."})
+    block = render_attachment(Attachment("mail", "m1", "Invoice"))
+    assert block == "--- Mail ---\nId: m1\nSubject: Invoice\nBody: Pay by Friday.\n"
+
+
+def test_chat_prompt_explains_attached_items() -> None:
+    """
+    Tell the assistant what attached mail, task, person and project blocks are
+    """
+    system = get_prompt("chat.system")
+    assert all(f"--- {kind} ---" in system for kind in ("Mail", "Task", "Person", "Project"))
+
+
+def test_attachments_are_listed_by_reference_when_the_read_tool_is_on(
+    data: Path, session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    List the user's attachments as "kind:ref (title)" without their content when the model can read them
+
+    Args:
+        data (Path): library root
+        session_factory (SessionFactory): test database
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr("controllers.ChatManager.get_model_context_tokens", lambda ai_type, model: 100000)
+    note = next(data.rglob("*.md"))
+    with session_factory() as db:
+        db.add(ChatSession(id="s1", title="t", date=datetime.now()))
+        db.add(
+            ChatMessage(
+                session_id="s1", user="user", content="Status?", date=datetime.now(),
+                files=json.dumps([str(note)]),
+                attachments=json.dumps([{"kind": "task", "ref": "t1", "title": "Write budget"}]),
+            )
+        )
+        db.commit()
+    messages, _files, _calendars = ChatManager.build_messages("s1", references=True)
+    text = " ".join(part["text"] for part in messages[-1]["content"] if part["type"] == "text")
+    assert ATTACHED_HEADER in text
+    assert "- task:t1 (Write budget)" in text and f"- file:{note} ({note.name})" in text
+    assert "--- Task ---" not in text and "--- File:" not in text

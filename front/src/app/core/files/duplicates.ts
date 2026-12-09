@@ -29,7 +29,10 @@ export function toHex(buffer: ArrayBuffer): string {
  * @param candidates - Sizes found in the library.
  * @returns Positions worth hashing.
  */
-export function candidateIndexes(sizes: readonly number[], candidates: readonly number[]): number[] {
+export function candidateIndexes(
+  sizes: readonly number[],
+  candidates: readonly number[],
+): number[] {
   const known = new Set(candidates);
   return sizes.flatMap((size, index) => (known.has(size) ? [index] : []));
 }

@@ -86,15 +86,26 @@ function approvalMap(value: SettingValue | undefined): Readonly<Record<string, u
     : {};
 }
 
+/** Conversation-only tools that run without asking until the user sets them otherwise. */
+const AUTO_BY_DEFAULT: ReadonlySet<string> = new Set([
+  'get_chat_context',
+  'read_item',
+  'edit_chat_context',
+]);
+
 /**
  * Approval of one tool from the per-tool setting.
  *
  * @param value - Stored setting (`{tool: "auto" | "ask"}`).
  * @param name - Tool name.
- * @returns Mode, `ask` unless the tool is set to `auto`.
+ * @returns Stored mode; unset tools ask first, except conversation-only ones.
  */
 export function approvalOf(value: SettingValue | undefined, name: string): ToolApproval {
-  return approvalMap(value)[name] === 'auto' ? 'auto' : 'ask';
+  const stored = approvalMap(value)[name];
+  if (stored === 'auto' || stored === 'ask') {
+    return stored;
+  }
+  return AUTO_BY_DEFAULT.has(name) ? 'auto' : 'ask';
 }
 
 /** Retrieval, per-tool and approval choices of the composer, saved as settings. */

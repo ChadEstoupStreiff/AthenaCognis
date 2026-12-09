@@ -22,7 +22,6 @@ import { SettingsSection } from './settings-section';
 
 const STATUS_POLL_MS = 1500;
 const PERCENT = 100;
-const DEFAULT_ROUNDS = 5;
 
 /**
  * Share of the summarized files the retrieval index covers.
@@ -140,16 +139,60 @@ export function coverage(status: RagIndexStatus): number {
       </div>
       <div class="row">
         <div class="label">
-          <strong>Tool rounds</strong
-          ><small class="ac-muted">Lookups per answer before it is given as is.</small>
+          <strong>Native tool calling</strong
+          ><small class="ac-muted"
+            >Declare tools through the provider's API (more reliable calls). Models that refuse
+            tools fall back to written tool blocks automatically.</small
+          >
+        </div>
+        <p-toggleswitch
+          [ngModel]="writer.value('chat_native_tools') !== false"
+          (ngModelChange)="save('chat_native_tools', $event, true)"
+          ariaLabel="Native tool calling"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
+          <strong>Self-check</strong
+          ><small class="ac-muted"
+            >After an answer that used tools, the assistant checks it against your request once and
+            fixes what is missing.</small
+          >
+        </div>
+        <p-toggleswitch
+          [ngModel]="writer.value('chat_self_check') !== false"
+          (ngModelChange)="save('chat_self_check', $event, true)"
+          ariaLabel="Self-check"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
+          <strong>Answer budget: tokens</strong
+          ><small class="ac-muted"
+            >Tokens the assistant may write in one answer before it stops (0: no limit). There is no
+            limit on tool rounds.</small
+          >
         </div>
         <p-inputnumber
-          [ngModel]="num('chat_tools_max_rounds', defaultRounds)"
-          (ngModelChange)="save('chat_tools_max_rounds', $event ?? defaultRounds)"
-          [min]="1"
-          [max]="20"
+          [ngModel]="num('chat_answer_token_budget', 0)"
+          (ngModelChange)="save('chat_answer_token_budget', $event ?? 0)"
+          [min]="0"
+          [step]="1000"
           [showButtons]="true"
-          ariaLabel="Tool rounds"
+          ariaLabel="Answer token budget"
+        />
+      </div>
+      <div class="row">
+        <div class="label">
+          <strong>Answer budget: minutes</strong
+          ><small class="ac-muted">Time one answer may take before it stops (0: no limit).</small>
+        </div>
+        <p-inputnumber
+          [ngModel]="num('chat_answer_minutes', 0)"
+          (ngModelChange)="save('chat_answer_minutes', $event ?? 0)"
+          [min]="0"
+          [showButtons]="true"
+          ariaLabel="Answer time budget"
         />
       </div>
       <div class="row">
@@ -207,7 +250,6 @@ export class KnowledgeSectionComponent extends SettingsSection {
   private readonly statusVersion = signal(0);
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly defaultRounds = DEFAULT_ROUNDS;
   protected readonly ragOn = computed(() => this.writer.value('chat_rag_enabled') !== false);
   protected readonly toolsOn = computed(() => this.writer.value('chat_tools_enabled') !== false);
   protected readonly writeOn = computed(
