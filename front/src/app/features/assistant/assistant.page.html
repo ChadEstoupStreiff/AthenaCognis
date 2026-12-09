@@ -210,7 +210,7 @@
               <ac-thinking-box [text]="stream.thinking()" [live]="true" />
             }
             @if (stream.tools().length > 0) {
-              <ac-tool-trace [calls]="stream.tools()" />
+              <ac-tool-trace [calls]="stream.tools()" [live]="true" />
             }
             @if (stream.pending().length > 0) {
               <ac-tool-approval
@@ -330,22 +330,14 @@
           ariaLabel="Presets"
           (onClick)="presetMenu.toggle($event)"
         />
-        <p-button
-          icon="pi pi-list-check"
-          [text]="!planMode()"
-          [rounded]="true"
-          [severity]="planMode() ? 'primary' : 'secondary'"
-          [pTooltip]="
-            planMode()
-              ? 'Plan mode on: the assistant proposes a plan for you to review before acting'
-              : 'Plan mode: review a plan before the assistant acts'
-          "
-          ariaLabel="Plan mode"
-          [ariaPressed]="planMode()"
-          (onClick)="planMode.set(!planMode())"
-        />
         <ac-tools-menu />
-        <ac-chat-model-picker [routing]="routing()" (changed)="setRouting($event)" />
+        <ac-chat-model-picker
+          [routing]="routing()"
+          (changed)="setRouting($event)"
+          [(planMode)]="planMode"
+          [effort]="effort()"
+          (effortChange)="setEffort($event)"
+        />
         <span class="spacer"></span>
         @if (gauge(); as context) {
           <span

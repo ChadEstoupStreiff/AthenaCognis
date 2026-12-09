@@ -206,3 +206,66 @@ def widen_string_columns(engine: Engine) -> list[str]:
             widened.append(f"{table_name}.{column.name}")
             logger.info("Widened column %s.%s", table_name, column.name)
     return widened
+
+
+# MySQL text types from smallest to largest.
+TEXT_SIZES = ("TINYTEXT", "TEXT", "MEDIUMTEXT", "LONGTEXT")
+
+
+def text_size(type_name: str) -> int:
+    """
+    Rank of a MySQL text type by capacity
+
+    Args:
+        type_name (str): compiled type, e.g. "MEDIUMTEXT"
+    Returns:
+        int: rank, -1 when not a text type
+    """
+    name = type_name.upper().split("(")[0].strip()
+    return TEXT_SIZES.index(name) if name in TEXT_SIZES else -1
+
+
+def small_text_columns(engine: Engine) -> list[tuple[str, Column[object]]]:
+    """
+    List text columns stored smaller than the model declares (e.g. TEXT for a MEDIUMTEXT model)
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[tuple[str, Column[object]]]: (table name, model column) pairs to enlarge
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    small: list[tuple[str, Column[object]]] = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in tables:
+            continue
+        stored = {column["name"]: str(column["type"]) for column in inspector.get_columns(table.name)}
+        for column in table.columns:
+            wanted = text_size(str(column.type.compile(dialect=engine.dialect)))
+            current = text_size(stored.get(column.name, ""))
+            if current != -1 and wanted > current:
+                small.append((table.name, column))
+    return small
+
+
+def enlarge_text_columns(engine: Engine) -> list[str]:
+    """
+    ALTER text columns to the larger text type the model declares (MySQL/MariaDB only)
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[str]: "table.column" enlarged
+    """
+    if engine.dialect.name not in WIDENABLE_DIALECTS:
+        return []
+    enlarged: list[str] = []
+    with engine.begin() as connection:
+        for table_name, column in small_text_columns(engine):
+            table = engine.dialect.identifier_preparer.quote(table_name)
+            definition = CreateColumn(column).compile(dialect=engine.dialect)
+            connection.execute(text(f"ALTER TABLE {table} MODIFY COLUMN {definition}"))
+            enlarged.append(f"{table_name}.{column.name}")
+            logger.info("Enlarged text column %s.%s", table_name, column.name)
+    return enlarged

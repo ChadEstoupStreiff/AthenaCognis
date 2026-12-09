@@ -244,6 +244,10 @@ class CalendarTag(Base):
     )
 
 
+# Chat texts that outgrow MySQL TEXT (64 KB): long answers, tool traces of long runs, reasoning.
+CHAT_TEXT = TEXT().with_variant(MEDIUMTEXT(), "mysql", "mariadb")
+
+
 class ChatSession(Base):
     __tablename__ = "ChatSession"
 
@@ -278,9 +282,9 @@ class ChatMessage(Base):
 
     files = Column(TEXT, nullable=True)
     calendar = Column(TEXT, nullable=True)
-    content = Column(TEXT, nullable=False)
+    content = Column(CHAT_TEXT, nullable=False)
     # Tool calls made for this answer: JSON [{name, arguments, ok, result}], None when no tool ran.
-    tools = Column(TEXT, nullable=True)
+    tools = Column(CHAT_TEXT, nullable=True)
     # Tasks, mail, people and projects attached by the user: JSON [{kind, ref, title}].
     attachments = Column(TEXT, nullable=True)
     # Answer speed: tokens written, seconds spent writing them, seconds from question to answer.
@@ -290,9 +294,9 @@ class ChatMessage(Base):
     # True when the tool round limit stopped the answer before it was complete (the user can continue).
     rounds_exhausted = Column(Boolean, nullable=True)
     # Plan of an answer made in plan mode: JSON [{text, status, note}], None otherwise.
-    plan = Column(TEXT, nullable=True)
+    plan = Column(CHAT_TEXT, nullable=True)
     # What the model said between tool calls and its reasoning (the Thinking box), None when nothing.
-    thinking = Column(TEXT, nullable=True)
+    thinking = Column(CHAT_TEXT, nullable=True)
 
 
 class Link(Base):

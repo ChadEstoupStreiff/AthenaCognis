@@ -44,6 +44,8 @@ class ModelReply:
 
     text: str
     calls: list[ToolCall] | None = None
+    # Provider content blocks to replay unchanged with the calls (Claude thinking with signatures).
+    provider_content: list[dict[str, object]] | None = None
 
 
 def decode_call(raw: str) -> ToolCall:

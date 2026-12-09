@@ -48,6 +48,7 @@ from tools.ai import (
 from tools.prompts import get_prompt
 from tools.token_count import count_tokens
 from tools.token_limit import SETTING_SUFFIX as TOKEN_LIMIT_SUFFIX
+from tools.reasoning_effort import clean_effort
 from tools.token_limit import TokenLimitError, capped_budget, image_tokens
 from utils import guess_mime, read_content
 from views.settings import get_setting
@@ -61,6 +62,7 @@ StoredParts = Tuple[
 ]
 PERSIST_ERROR_MESSAGE = "The answer could not be saved. Check the server logs for details."
 PLAN_PROMPT_KEY = "chat.plan"
+EFFORT_SETTING = "chat_thinking_effort"
 SELF_CHECK_PROMPT_KEY = "chat.self_check"
 # Share of the model's context window the conversation may fill (the rest is left for the answer).
 BUDGET_SHARE = 0.7
@@ -98,6 +100,7 @@ class SessionRun:
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
         plan_mode: bool = False,
+        effort: Optional[str] = None,
     ) -> None:
         """
         Track one running generation
@@ -106,9 +109,12 @@ class SessionRun:
             tool_names (Optional[List[str]]): tools picked for this message, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for the user's approval
             plan_mode (bool): the assistant proposes a plan, reviewed by the user, before acting
+            effort (Optional[str]): thinking effort, None for the Assistant setting
         Returns:
             None
         """
+        # Asked thinking effort, None for the Assistant setting (read when the answer starts).
+        self.effort = effort
         self.buffer = ""
         self.cancel_event = threading.Event()
         self.lock = threading.Lock()
@@ -454,6 +460,7 @@ class ChatManager:
             session_run.append,
             session_run.cancel_event,
             session_run.append_thinking,
+            clean_effort(session_run.effort if session_run.effort is not None else get_setting(EFFORT_SETTING)),
         )
         hooks = LoopHooks(
             generate=caller,
@@ -627,6 +634,10 @@ class ChatManager:
         stored = cls._store(
             chat_id, user, content, files, calendars, tools, attachments, stats, exhausted, plan, thinking
         )
+        if not stored and (tools or thinking):
+            # Keep the answer itself when its trace or reasoning could not be saved.
+            logging.warning(f"CHAT >> Saving the answer of {chat_id} without its tool trace and thinking")
+            stored = cls._store(chat_id, user, content, files, calendars, None, attachments, stats, exhausted, plan)
         if not stored:
             cls._store(chat_id, "system-error", PERSIST_ERROR_MESSAGE, None, None, None)
 
@@ -902,11 +913,12 @@ class ChatManager:
         ask_tools: Optional[List[str]] = None,
         attachments: Optional[List[Dict[str, str]]] = None,
         plan_mode: bool = False,
+        effort: Optional[str] = None,
     ):
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools, plan_mode=plan_mode)
+            cls._sessions[session_id] = SessionRun(tool_names, ask_tools, plan_mode, effort)
 
         db = get_db()
         try:
@@ -941,6 +953,7 @@ class ChatManager:
         tool_names: Optional[List[str]] = None,
         ask_tools: Optional[List[str]] = None,
         plan_mode: bool = False,
+        effort: Optional[str] = None,
     ) -> Dict[str, str]:
         """
         Answer the conversation again without adding a message (retry after an error or a lost answer)
@@ -950,6 +963,7 @@ class ChatManager:
             tool_names (Optional[List[str]]): tools picked, None for all allowed
             ask_tools (Optional[List[str]]): tools whose calls wait for approval
             plan_mode (bool): the assistant proposes a plan, reviewed by the user, before acting
+            effort (Optional[str]): thinking effort, None for the Assistant setting
         Returns:
             Dict[str, str]: confirmation
         Raises:
@@ -961,7 +975,7 @@ class ChatManager:
         with cls._sessions_lock:
             if session_id in cls._sessions:
                 raise HTTPException(status_code=400, detail="Chat session is currently running")
-            cls._sessions[session_id] = SessionRun(tool_names=tool_names, ask_tools=ask_tools, plan_mode=plan_mode)
+            cls._sessions[session_id] = SessionRun(tool_names, ask_tools, plan_mode, effort)
         cls._get_executor().submit(cls._run_generation, session_id)
         return {"message": "Generation started"}
 

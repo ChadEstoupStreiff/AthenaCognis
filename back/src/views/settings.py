@@ -95,7 +95,8 @@ default_settings = {
     "chat_tools_allow_write": True,  # offer tools that create tasks, log time, link files
     "chat_answer_token_budget": 0,  # tokens the model may write in one answer (0: no limit)
     "chat_answer_minutes": 0,  # minutes one answer may take (0: no limit)
-    "chat_self_check": True,  # review an answer that used tools before giving it
+    "chat_self_check": True,
+    "chat_thinking_effort": "default",  # default (provider's own), off, low, medium, high or max  # review an answer that used tools before giving it
     "chat_native_tools": True,  # declare tools through the provider's API (off: ```tool blocks in the text)  # tool rounds before the answer is taken as is
     # Approval per tool, "ask" | "auto" (front-only); unlisted tools ask first.
     "chat_tools_approval": {"get_chat_context": "auto", "read_item": "auto", "edit_chat_context": "auto"},

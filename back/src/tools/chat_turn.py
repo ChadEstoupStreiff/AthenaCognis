@@ -20,6 +20,15 @@ from typing import Any, Optional
 from tools import ai
 from tools.custom_providers import is_custom_provider
 from tools.provider_errors import provider_error
+from tools.reasoning_effort import (
+    DEFAULT_EFFORT,
+    ThinkingEffort,
+    claude_fields,
+    gemini_fields,
+    ollama_fields,
+    openai_fields,
+    refuses_effort,
+)
 from tools.thinking import ThinkSplitter
 from tools.token_usage import (
     UsageMeter,
@@ -53,10 +62,16 @@ logger = logging.getLogger(__name__)
 
 # (provider, model) pairs that refused tool definitions: asked with the text protocol from then on.
 _TEXT_PROTOCOL_MODELS: set[tuple[str, str]] = set()
+# (provider, model) pairs that refused thinking or effort fields: asked with the provider default from then on.
+_NO_EFFORT_MODELS: set[tuple[str, str]] = set()
 
 
 class ToolsUnsupportedError(Exception):
     """Raised when the provider or model refuses tool definitions."""
+
+
+class EffortUnsupportedError(Exception):
+    """Raised when the provider or model refuses thinking or effort fields."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +104,9 @@ class ChatTurn:
     model: str
     text: str
     calls: Optional[list[NativeCall]] = None
+    # Claude: the answer's content blocks as returned (thinking with signatures, text, tool uses),
+    # replayed unchanged in the next round of the same answer.
+    provider_content: Optional[list[JsonDict]] = None
 
 
 @dataclass
@@ -103,6 +121,23 @@ class TurnRequest:
     timeout: float
     cancel_event: Optional[Event] = None
     meter: UsageMeter = field(default_factory=UsageMeter)
+    effort: ThinkingEffort = DEFAULT_EFFORT
+    # Set by the provider function when it added thinking or effort fields.
+    effort_sent: bool = False
+    # Claude content blocks of the answer, filled by claude_turn.
+    provider_content: Optional[list[JsonDict]] = None
+
+    def with_effort(self, fields: JsonDict) -> JsonDict:
+        """
+        Note that thinking or effort fields go into the payload
+
+        Args:
+            fields (JsonDict): fields for the request's effort
+        Returns:
+            JsonDict: the same fields
+        """
+        self.effort_sent = bool(fields)
+        return fields
 
     def cancelled(self) -> bool:
         """
@@ -283,6 +318,8 @@ def open_stream(
     """
     with ai.requests.post(url, headers=headers, json=payload, stream=True, timeout=request.timeout) as response:
         if response.status_code != 200:
+            if request.effort_sent and refuses_effort(response.status_code, response.text):
+                raise EffortUnsupportedError(response.text)
             if request.tools and refuses_tools(response.status_code, response.text):
                 raise ToolsUnsupportedError(response.text)
             raise provider_error(label, response.status_code, response.text)
@@ -498,6 +535,7 @@ def openai_turn(request: TurnRequest, collector: Collector) -> None:
         "messages": openai_messages(request.messages, ai_type, text_only),
         "stream": True,
         **ai.stream_usage_options(ai_type),
+        **request.with_effort(openai_fields(ai_type, request.effort)),
     }
     if request.tools:
         payload["tools"] = openai_tools(request.tools)
@@ -527,6 +565,10 @@ def claude_content(message: Message) -> list[JsonDict]:
     Returns:
         list[JsonDict]: content blocks
     """
+    replayed = [part for part in message["content"] if part.get("type") == "provider_content"]
+    if replayed:
+        # Blocks as Claude returned them, thinking signatures included: sent back unchanged.
+        return list(replayed[0]["blocks"])
     blocks: list[JsonDict] = []
     for part in message["content"]:
         kind = part.get("type")
@@ -574,47 +616,91 @@ def claude_messages(messages: Sequence[Message]) -> tuple[str, list[JsonDict]]:
     return "\n".join(system), converted
 
 
+def start_claude_block(block: JsonDict) -> JsonDict:
+    """
+    Empty record of a content block Claude starts streaming
+
+    Args:
+        block (JsonDict): content_block of a content_block_start event
+    Returns:
+        JsonDict: record filled by the following deltas
+    """
+    kind = block.get("type")
+    if kind == "tool_use":
+        return {"type": "tool_use", "id": block.get("id", ""), "name": block.get("name", ""), "json": ""}
+    if kind == "thinking":
+        return {"type": "thinking", "thinking": "", "signature": ""}
+    if kind == "redacted_thinking":
+        return {"type": "redacted_thinking", "data": block.get("data", "")}
+    return {"type": "text", "text": ""}
+
+
 def read_claude_event(data: JsonDict, blocks: dict[int, JsonDict], collector: Collector) -> None:
     """
-    Apply one Claude stream event: text deltas, tool use starts and argument fragments
+    Apply one Claude stream event: block starts, text and thinking deltas, signatures, argument fragments
 
     Args:
         data (JsonDict): stream event
-        blocks (dict[int, JsonDict]): tool uses being assembled, by block index (changed in place)
-        collector (Collector): receives text
+        blocks (dict[int, JsonDict]): content blocks being assembled, by block index (changed in place)
+        collector (Collector): receives text and thinking
     Returns:
         None
     """
     kind = data.get("type")
     index = int(data.get("index", 0))
     if kind == "content_block_start":
-        block = data.get("content_block") or {}
-        if block.get("type") == "tool_use":
-            blocks[index] = {"id": block.get("id", ""), "name": block.get("name", ""), "json": ""}
+        blocks[index] = start_claude_block(data.get("content_block") or {})
         return
     if kind != "content_block_delta":
         return
     delta = data.get("delta") or {}
-    if delta.get("type") == "text_delta":
+    block = blocks.setdefault(index, {"type": "text", "text": ""})
+    delta_kind = delta.get("type")
+    if delta_kind == "text_delta":
         collector.add_text(delta.get("text", ""))
-    elif delta.get("type") == "thinking_delta":
+        block["text"] = block.get("text", "") + delta.get("text", "")
+    elif delta_kind == "thinking_delta":
         collector.add_thinking(delta.get("thinking", ""))
-    elif delta.get("type") == "input_json_delta" and index in blocks:
-        blocks[index]["json"] += delta.get("partial_json", "")
+        block["thinking"] = block.get("thinking", "") + delta.get("thinking", "")
+    elif delta_kind == "signature_delta":
+        block["signature"] = block.get("signature", "") + delta.get("signature", "")
+    elif delta_kind == "input_json_delta":
+        block["json"] = block.get("json", "") + delta.get("partial_json", "")
+
+
+def claude_block(record: JsonDict, call: Optional[NativeCall]) -> Optional[JsonDict]:
+    """
+    Content block to replay from a streamed record
+
+    Args:
+        record (JsonDict): assembled block
+        call (Optional[NativeCall]): decoded call of a tool_use block
+    Returns:
+        Optional[JsonDict]: block as the API expects it back, None for empty text
+    """
+    kind = record["type"]
+    if kind == "tool_use" and call is not None:
+        return {"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments}
+    if kind == "thinking":
+        return {"type": "thinking", "thinking": record["thinking"], "signature": record["signature"]}
+    if kind == "redacted_thinking":
+        return {"type": "redacted_thinking", "data": record["data"]}
+    return {"type": "text", "text": record["text"]} if record.get("text") else None
 
 
 def claude_turn(request: TurnRequest, collector: Collector) -> None:
     """
-    Ask Claude and stream its answer
+    Ask Claude and stream its answer (thinking blocks kept for the next round)
 
     Args:
         request (TurnRequest): request
-        collector (Collector): receives text and calls
+        collector (Collector): receives text, thinking and calls
     Returns:
         None
     """
     system, messages = claude_messages(request.messages)
     payload: JsonDict = {"model": request.model, "max_tokens": CLAUDE_MAX_TOKENS, "messages": messages, "stream": True}
+    payload.update(request.with_effort(claude_fields(request.effort)))
     if system:
         payload["system"] = system
     if request.tools:
@@ -632,10 +718,16 @@ def claude_turn(request: TurnRequest, collector: Collector) -> None:
         for data in sse_payloads(line for line in lines if line.startswith(SSE_PREFIX)):
             read_claude_usage(request.meter, data)
             read_claude_event(data, blocks, collector)
-    collector.calls = [
-        decoded_call(block["id"] or new_call_id(), block["name"], block["json"])
-        for _index, block in sorted(blocks.items())
-    ]
+    content: list[JsonDict] = []
+    for _index, record in sorted(blocks.items()):
+        call = None
+        if record["type"] == "tool_use":
+            call = decoded_call(record["id"] or new_call_id(), record["name"], record["json"])
+            collector.calls.append(call)
+        block = claude_block(record, call)
+        if block is not None:
+            content.append(block)
+    request.provider_content = content
 
 
 # MARK: Gemini
@@ -729,7 +821,7 @@ def gemini_turn(request: TurnRequest, collector: Collector) -> None:
         None
     """
     system, contents = gemini_contents(request.messages)
-    payload: JsonDict = {"contents": contents}
+    payload: JsonDict = {"contents": contents, **request.with_effort(gemini_fields(request.effort))}
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
     if request.tools:
@@ -800,6 +892,7 @@ def ollama_turn(request: TurnRequest, collector: Collector) -> None:
             "num_ctx": ai.parse_token_count(str(ai.get_context_size(request.model))),
             "num_keep": OLLAMA_KEEP_TOKENS,
         },
+        **request.with_effort(ollama_fields(request.model, request.effort)),
     }
     if request.tools:
         payload["tools"] = openai_tools(request.tools)
@@ -849,6 +942,7 @@ def request_chat_turn(
     cancel_event: Optional[Event] = None,
     routing: Optional[tuple[str, str]] = None,
     thinking_callback: StreamCallback = None,
+    effort: ThinkingEffort = DEFAULT_EFFORT,
 ) -> ChatTurn:
     """
     Ask a chat model, declaring tools natively when given
@@ -861,6 +955,7 @@ def request_chat_turn(
         cancel_event (Optional[Event]): stops reading the stream when set
         routing (Optional[tuple[str, str]]): provider and model instead of the task's routing
         thinking_callback (StreamCallback): receives each reasoning chunk (kept out of the answer)
+        effort (ThinkingEffort): thinking effort (retried with the provider default when the model refuses it)
     Returns:
         ChatTurn: provider, model, text and calls (calls None when no tools were declared)
     Raises:
@@ -878,9 +973,16 @@ def request_chat_turn(
         tools or (),
         ai.get_setting("chat_llm_timeout_seconds", DEFAULT_TIMEOUT_SECONDS),
         cancel_event,
+        effort=DEFAULT_EFFORT if (ai_type, model) in _NO_EFFORT_MODELS else effort,
     )
     collector = Collector(stream_callback, thinking_callback)
-    provider_turn(ai_type)(request, collector)
+    try:
+        provider_turn(ai_type)(request, collector)
+    except EffortUnsupportedError:
+        logger.info("AI >> %s %s refuses thinking effort fields: using the provider default", ai_type, model)
+        _NO_EFFORT_MODELS.add((ai_type, model))
+        request.effort, request.effort_sent = DEFAULT_EFFORT, False
+        provider_turn(ai_type)(request, collector)
     collector.close()
     ai.finish_call(setting_prefix, ai_type, model, request.meter, input_estimate, collector.text)
-    return ChatTurn(ai_type, model, collector.text, collector.calls if tools else None)
+    return ChatTurn(ai_type, model, collector.text, collector.calls if tools else None, request.provider_content)

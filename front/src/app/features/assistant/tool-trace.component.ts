@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import type { ChatToolCall } from '@domain/contracts';
 
 const ARGUMENT_PREVIEW_LENGTH = 60;
@@ -6,33 +6,65 @@ const ARGUMENT_PREVIEW_LENGTH = 60;
 /** Tools that change data (shown with a pencil instead of a magnifier). */
 const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'create_task',
+  'update_task',
+  'create_project',
   'log_time',
   'link_file_to_project',
+  'create_note',
+  'append_note',
+  'edit_note',
+  'draft_mail',
+  'update_mail_draft',
+  'add_contact',
+  'update_contact',
+  'tag_file',
+  'save_web_page_to_library',
+  'download_file',
 ]);
 
-/** Tool calls the assistant made for one answer, each expandable to its raw result. */
+/** Actions box: the tool calls of one answer (like the Thinking box), each expandable to its raw result. */
 @Component({
   selector: 'ac-tool-trace',
   template: `
-    <div class="trace" aria-label="Tools used">
-      @for (call of calls(); track $index) {
-        <details class="call" [class.failed]="!call.ok">
-          <summary>
-            <i [class]="iconOf(call)" aria-hidden="true"></i>
-            <code>{{ call.name }}</code>
-            <span class="args ac-muted">{{ argumentsOf(call) }}</span>
-          </summary>
-          <pre>{{ call.result }}</pre>
-        </details>
-      }
-    </div>
+    <details class="box" [open]="live()">
+      <summary class="caption">
+        <i [class]="live() ? 'pi pi-spin pi-cog' : 'pi pi-bolt'" aria-hidden="true"></i>
+        {{ caption() }}
+      </summary>
+      <div class="trace" aria-label="Actions">
+        @for (call of calls(); track $index) {
+          <details class="call" [class.failed]="!call.ok">
+            <summary>
+              <i [class]="iconOf(call)" aria-hidden="true"></i>
+              <code>{{ call.name }}</code>
+              <span class="args ac-muted">{{ argumentsOf(call) }}</span>
+            </summary>
+            <pre>{{ call.result }}</pre>
+          </details>
+        }
+      </div>
+    </details>
   `,
   styles: `
+    .box {
+      margin-bottom: 8px;
+      padding: 6px 10px;
+      border-left: 3px solid var(--ac-panel-border);
+      border-radius: 6px;
+      background: color-mix(in srgb, var(--ac-muted) 6%, transparent);
+      font-size: calc(12px * var(--ac-font-scale));
+    }
+    .caption {
+      color: var(--ac-muted);
+      font-weight: 600;
+    }
     .trace {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      margin-bottom: 8px;
+      max-height: 260px;
+      margin-top: 4px;
+      overflow-y: auto;
     }
     .call {
       border: 1px solid var(--p-content-border-color);
@@ -74,6 +106,16 @@ const WRITE_TOOLS: ReadonlySet<string> = new Set([
 export class ToolTraceComponent {
   /** Tool calls in order. */
   readonly calls = input.required<readonly ChatToolCall[]>();
+  /** The answer is running: open, with a spinner. */
+  readonly live = input(false);
+  /** `Working · 3 actions` / `5 actions · 1 failed`. */
+  protected readonly caption = computed(() => {
+    const calls = this.calls();
+    const failed = calls.filter((call) => !call.ok).length;
+    const count = `${calls.length} action${calls.length === 1 ? '' : 's'}`;
+    const failures = failed > 0 ? ` · ${failed} failed` : '';
+    return this.live() ? `Working · ${count}${failures}` : `${count}${failures}`;
+  });
 
   /**
    * Icon of a call: failure, data change or lookup.

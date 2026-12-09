@@ -123,7 +123,10 @@ def round_messages(reply: ModelReply, calls: list[ToolCall], outcomes: list[Tool
         {"type": "tool_result", "id": call.id, "name": call.name, "text": outcome.result, "ok": outcome.ok}
         for call, outcome in zip(calls, outcomes, strict=True)
     ]
-    return [{"role": "assistant", "content": text + call_parts}, {"role": "tool", "content": results}]
+    replay = (
+        [{"type": "provider_content", "blocks": reply.provider_content}] if reply.provider_content else []
+    )
+    return [{"role": "assistant", "content": replay + text + call_parts}, {"role": "tool", "content": results}]
 
 
 def run_call(tools: Mapping[str, Tool], call: ToolCall) -> ToolOutcome:

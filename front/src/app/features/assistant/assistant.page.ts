@@ -39,6 +39,7 @@ import type {
   ChatToolDecision,
   ContextItem,
   ContextKind,
+  ThinkingEffort,
 } from '@domain/contracts';
 import { fileNameOf, isSharedFilePath } from '@domain/files';
 import { formatAnswerStats, parsePresets, toChatCalendar } from '@domain/mappers';
@@ -67,7 +68,7 @@ import { ToolTraceComponent } from './tool-trace.component';
 import { ToolsMenuComponent } from './tools-menu.component';
 import { PlanViewComponent } from './plan-view.component';
 import { ThinkingBoxComponent } from './thinking-box.component';
-import { ChatModelPickerComponent } from './chat-model-picker.component';
+import { ChatModelPickerComponent, EFFORT_OPTIONS } from './chat-model-picker.component';
 import { routingOf } from './chat-routing';
 import { contextGauge } from './context-gauge';
 import { ToolChoices } from '../../core/chat/tool-choices';
@@ -81,6 +82,21 @@ const FILE_ORIGIN: Readonly<Record<ChatFile['source'], { icon: string; label: st
 };
 /** Distance from the bottom (px) under which new content keeps the view scrolled down. */
 const STICK_THRESHOLD_PX = 80;
+/** Setting holding the thinking effort picked in the composer. */
+const EFFORT_SETTING = 'chat_thinking_effort';
+
+/**
+ * Read a stored thinking effort.
+ *
+ * @param value - Setting value.
+ * @returns Effort, `default` when unknown.
+ */
+function toEffort(value: unknown): ThinkingEffort {
+  return EFFORT_OPTIONS.some((option) => option.value === value)
+    ? (value as ThinkingEffort)
+    : 'default';
+}
+
 /** Message sent by the Continue button after an answer stopped early (budget, repeated calls). */
 const CONTINUE_MESSAGE = 'Continue where you stopped.';
 /** Query parameters that attach items, dropped once the conversation changes. */
@@ -273,6 +289,10 @@ export class AssistantPage {
   );
   /** Plan mode: the assistant proposes a plan, reviewed before it acts (kept until switched off). */
   protected readonly planMode = signal(false);
+  /** Thinking effort of the next messages (saved as the Assistant setting). */
+  protected readonly effort = linkedSignal<ThinkingEffort>(() =>
+    toEffort(this.settings.values()[EFFORT_SETTING]),
+  );
   /** User message being edited: sending it branches the conversation before it. */
   protected readonly editingMessage = signal<ChatMessage | null>(null);
   /** The last answer stopped early (budget, repeated calls): offer to continue. */
@@ -487,6 +507,7 @@ export class AssistantPage {
         attachments: this.attachments(),
         ...this.toolChoices.request(),
         plan: this.planMode(),
+        effort: this.effort(),
       });
       this.draft.set('');
       this.sync.invalidate('chat');
@@ -535,6 +556,16 @@ export class AssistantPage {
     this.attachments.set(message.attachments);
   }
 
+  /**
+   * Use a thinking effort for the next messages and keep it for later conversations.
+   *
+   * @param level - Effort.
+   */
+  protected setEffort(level: ThinkingEffort): void {
+    this.effort.set(level);
+    void this.settings.set(EFFORT_SETTING, level);
+  }
+
   /** Stop editing a past message. */
   protected cancelEdit(): void {
     this.editingMessage.set(null);
@@ -579,7 +610,11 @@ export class AssistantPage {
    * @param id - Session id.
    */
   private async regenerate(id: string): Promise<void> {
-    await this.chat.regenerate(id, { ...this.toolChoices.request(), plan: this.planMode() });
+    await this.chat.regenerate(id, {
+      ...this.toolChoices.request(),
+      plan: this.planMode(),
+      effort: this.effort(),
+    });
     this.stream.follow(
       id,
       () => {

@@ -225,6 +225,8 @@ class GenerationOptions(BaseModel):
     ask: Optional[List[str]] = None
     # Plan mode: the assistant proposes a plan, reviewed by the user, before acting.
     plan: bool = False
+    # Thinking effort: default, off, low, medium, high or max; None for the Assistant setting.
+    effort: Optional[Literal["default", "off", "low", "medium", "high", "max"]] = None
 
 
 @router.post("/{session_id}/regenerate")
@@ -238,7 +240,7 @@ def regenerate_answer(session_id: str, options: GenerationOptions) -> Dict[str, 
     Returns:
         Dict[str, str]: confirmation
     """
-    return ChatManager.regenerate(session_id, options.tools, options.ask, options.plan)
+    return ChatManager.regenerate(session_id, options.tools, options.ask, options.plan, options.effort)
 
 
 class AttachmentModel(BaseModel):
@@ -267,4 +269,5 @@ def add_chat_message(session_id: str, request: ChatMessageRequest):
         ask_tools=request.ask,
         attachments=[item.dict() for item in request.attachments or []],
         plan_mode=request.plan,
+        effort=request.effort,
     )

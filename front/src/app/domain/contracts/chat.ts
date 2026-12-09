@@ -137,7 +137,12 @@ export interface ChatGenerationOptions {
   readonly ask: readonly string[];
   /** Plan mode: the assistant proposes a plan, reviewed by the user, before acting. */
   readonly plan?: boolean;
+  /** Thinking effort of the answer. */
+  readonly effort?: ThinkingEffort;
 }
+
+/** How hard the model thinks: `default` leaves it to the provider. */
+export type ThinkingEffort = 'default' | 'off' | 'low' | 'medium' | 'high' | 'max';
 
 /** Body of `POST /chat/{id}/message`. */
 export interface ChatMessageRequest extends ChatGenerationOptions {

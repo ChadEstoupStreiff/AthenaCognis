@@ -24,6 +24,7 @@ from tools.chat_turn import (
     request_chat_turn,
     uses_text_protocol,
 )
+from tools.reasoning_effort import DEFAULT_EFFORT, ThinkingEffort
 from views.settings import get_setting
 
 CHAT_PREFIX = "chat"
@@ -70,7 +71,7 @@ def as_reply(turn: ChatTurn) -> str | ModelReply:
     if turn.calls is None:
         return turn.text
     calls = [ToolCall(call.name, call.arguments, call.error, call.id, call.meta) for call in turn.calls]
-    return ModelReply(turn.text, calls)
+    return ModelReply(turn.text, calls, turn.provider_content)
 
 
 class ModelCaller:
@@ -85,6 +86,7 @@ class ModelCaller:
         stream_callback: Callable[[str], None],
         cancel_event: Event,
         thinking_callback: Optional[Callable[[str], None]] = None,
+        effort: ThinkingEffort = DEFAULT_EFFORT,
     ) -> None:
         """
         Pick the protocol for this answer
@@ -97,6 +99,7 @@ class ModelCaller:
             stream_callback (Callable[[str], None]): receives streamed text
             cancel_event (Event): stops the stream when set
             thinking_callback (Optional[Callable[[str], None]]): receives the model's reasoning
+            effort (ThinkingEffort): thinking effort of this answer
         Returns:
             None
         """
@@ -111,6 +114,7 @@ class ModelCaller:
         self._stream_callback = stream_callback
         self._cancel_event = cancel_event
         self._thinking_callback = thinking_callback
+        self._effort = effort
 
     def prepare(self, messages: list[Message]) -> list[Message]:
         """
@@ -161,6 +165,7 @@ class ModelCaller:
             tool_specs(self.tools) if self.native else None,
             stream_callback=self._stream_callback,
             thinking_callback=self._thinking_callback,
+            effort=self._effort,
             cancel_event=self._cancel_event,
             routing=self.routing,
         )
