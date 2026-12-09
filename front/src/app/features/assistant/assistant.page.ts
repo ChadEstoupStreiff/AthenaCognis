@@ -27,6 +27,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import type {
   CalendarRecord,
+  ChatAnswerStats,
   ChatAttachment,
   ChatCalendar,
   ChatFile,
@@ -36,7 +37,7 @@ import type {
   ContextKind,
 } from '@domain/contracts';
 import { fileNameOf, isSharedFilePath } from '@domain/files';
-import { parsePresets, toChatCalendar } from '@domain/mappers';
+import { formatAnswerStats, parsePresets, toChatCalendar } from '@domain/mappers';
 import { ChatStream } from '../../core/chat/chat-stream';
 import { ChatApi } from '../../core/chat/chat.api';
 import { PeekService } from '../../core/files/peek.service';
@@ -332,6 +333,16 @@ export class AssistantPage {
    */
   protected nameOf(path: string): string {
     return fileNameOf(path);
+  }
+
+  /**
+   * Caption of an answer's speed and duration.
+   *
+   * @param stats - Stats.
+   * @returns Label (`42.3 tok/s · 12.4 s`).
+   */
+  protected statsOf(stats: ChatAnswerStats): string {
+    return formatAnswerStats(stats);
   }
 
   /** Send the draft (creates a session on first message). */

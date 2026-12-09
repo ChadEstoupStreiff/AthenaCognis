@@ -104,8 +104,11 @@
                       ? 'Error'
                       : 'Stopped'
               }}
-              · {{ message.date.slice(0, 16).replace('T', ' ') }}</span
-            >
+              · {{ message.date.slice(0, 16).replace('T', ' ') }}
+              @if (message.stats) {
+                · {{ statsOf(message.stats) }}
+              }
+            </span>
             @if (message.role === 'assistant') {
               <button type="button" class="copy" aria-label="Copy" (click)="copy(message)">
                 <i class="pi pi-copy"></i>

@@ -111,9 +111,26 @@ summarize:
     {input}
     </file_content>
 
-    Summarize the file above in at most 200 words, in the language of the file. The summary is shown when the user browses their files and is used to compare files and answer questions, so state concretely what the file is (paper, report, meeting notes, invoice, code...), its main points, and any key facts: names, dates, figures, conclusions, decisions.
+    Summarize the file above in at most 300 words, in the language of the file. The summary is shown when the user browses their files and is used to compare files and answer questions, so state concretely what the file is (paper, report, meeting notes, invoice, code...), its main points, and any key facts: names, dates, figures, conclusions, decisions.
 
     If the content is empty, unreadable or only boilerplate, say so in one sentence.
+
+    Answer with the summary only, in plain markdown, without a title.
+  # {input}: the file split into sentences, one per line, each prefixed with its number ([S12]).
+  cited_summary: |
+    <file_content>
+    {input}
+    </file_content>
+
+    Summarize the file above in at most 300 words, in the language of the file. The summary is shown when the user browses their files and is used to compare files and answer questions, so state concretely what the file is (paper, report, meeting notes, invoice, code...), its main points, and any key facts: names, dates, figures, conclusions, decisions.
+
+    Every fact must be verifiable: right after each claim, cite the sentence(s) it comes from with their number, so the user can click and check the source.
+    - [12] cites sentence S12, [12-14] cites sentences S12 to S14, [3; 8] cites two places.
+    - For a precise claim (figure, name, date, decision), add the exact words that support it, copied verbatim from that sentence, 3 to 15 words: [12: "revenue grew by 14% in 2025"].
+    - Only cite numbers present above. Never invent a quote, never paraphrase inside the quotes.
+    - Write the citation before the punctuation ending the claim: "Revenue grew [12: "revenue grew by 14%"]."
+
+    If the content is empty, unreadable or only boilerplate, say so in one sentence, without citation.
 
     Answer with the summary only, in plain markdown, without a title.
 

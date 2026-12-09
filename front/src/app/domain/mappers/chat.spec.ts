@@ -1,4 +1,5 @@
 import {
+  formatAnswerStats,
   parseAttachments,
   parseChatFiles,
   parseToolCalls,
@@ -67,5 +68,29 @@ describe('chat mappers', () => {
     const presets = parsePresets([['A', 'a'], ['bad'], 3]);
     expect(presets).toEqual([{ title: 'A', message: 'a' }]);
     expect(serializePresets(presets)).toEqual([['A', 'a']]);
+  });
+
+  it('reads answer stats only when complete, and only for answers', () => {
+    const base = { id: '1', session_id: 's', date: 'd', files: null, calendar: null, content: 'x' };
+    const measured = { output_tokens: 100, generation_seconds: 4, total_seconds: 9.5 };
+    expect(toChatMessage({ ...base, user: 'Claude - m', ...measured }).stats).toEqual({
+      outputTokens: 100,
+      generationSeconds: 4,
+      totalSeconds: 9.5,
+    });
+    expect(toChatMessage({ ...base, user: 'Claude - m' }).stats).toBeNull();
+    expect(toChatMessage({ ...base, user: 'user', ...measured }).stats).toBeNull();
+  });
+
+  it('formats speed and full time', () => {
+    expect(formatAnswerStats({ outputTokens: 100, generationSeconds: 4, totalSeconds: 9.5 })).toBe(
+      '25.0 tok/s · 9.5 s',
+    );
+    expect(formatAnswerStats({ outputTokens: 10, generationSeconds: 1, totalSeconds: 125 })).toBe(
+      '10.0 tok/s · 2 min 05 s',
+    );
+    expect(formatAnswerStats({ outputTokens: 0, generationSeconds: 0, totalSeconds: 3 })).toBe(
+      '3.0 s',
+    );
   });
 });

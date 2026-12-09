@@ -1,4 +1,4 @@
-import type { SummaryRecord } from '../contracts/jobs';
+import type { BackendSummaryRecord, SummaryRecord } from '../contracts/jobs';
 
 const FENCE_LINE = /^\s*(```|~~~)[\w-]*\s*$/;
 const LANGUAGE_LINE = /^\s*(markdown|md)\s*$/i;
@@ -43,11 +43,21 @@ export function cleanSummaryText(text: string): string {
 }
 
 /**
- * Summary record with a cleaned text.
+ * Summary record with cleaned texts and citation defaults.
  *
  * @param record - Backend record or null.
  * @returns Cleaned record, or null.
  */
-export function toSummaryRecord(record: SummaryRecord | null): SummaryRecord | null {
-  return record === null ? null : { ...record, summary: cleanSummaryText(record.summary) };
+export function toSummaryRecord(record: BackendSummaryRecord | null): SummaryRecord | null {
+  if (record === null) {
+    return null;
+  }
+  const cited = record.cited_summary ?? null;
+  return {
+    ...record,
+    summary: cleanSummaryText(record.summary),
+    cited_summary: cited === null ? null : cleanSummaryText(cited),
+    citations: record.citations ?? [],
+    citations_stale: record.citations_stale ?? false,
+  };
 }

@@ -105,6 +105,13 @@ class Summary(Base):
     date: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     summary: Mapped[str] = mapped_column(TEXT, nullable=False)
     keywords: Mapped[str] = mapped_column(TEXT, nullable=False)
+    # Summary with [cN] markers and their citations (JSON); None for summaries without citations.
+    cited_summary: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    citations: Mapped[str | None] = mapped_column(
+        TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
+    # File version ("mtime_ns:size") the citations point into.
+    source_stamp: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class SummaryTask(JobTask):
@@ -269,6 +276,10 @@ class ChatMessage(Base):
     tools = Column(TEXT, nullable=True)
     # Tasks, mail, people and projects attached by the user: JSON [{kind, ref, title}].
     attachments = Column(TEXT, nullable=True)
+    # Answer speed: tokens written, seconds spent writing them, seconds from question to answer.
+    output_tokens = Column(Integer, nullable=True)
+    generation_seconds = Column(Float, nullable=True)
+    total_seconds = Column(Float, nullable=True)
 
 
 class Link(Base):

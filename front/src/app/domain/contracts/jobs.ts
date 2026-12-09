@@ -99,13 +99,53 @@ export interface ParsedOcr {
   readonly boxes: readonly OcrBox[];
 }
 
-/** Summary record (`GET /summarize/get/{file}`). */
+/** How precisely a summary citation was located in its source. */
+export type CitationStatus = 'exact' | 'fuzzy' | 'approximate';
+
+/** Highlight rectangle on a PDF page, coordinates 0..1 of the page size. */
+export interface CitationRect {
+  readonly page: number;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+/** Source passage a summary claim cites (`[cN]` marker in `cited_summary`). */
+export interface SummaryCitation {
+  readonly number: number;
+  readonly first_sentence: number;
+  readonly last_sentence: number;
+  readonly status: CitationStatus;
+  /** Cited words, with the text around them. */
+  readonly text: string;
+  readonly before: string;
+  readonly after: string;
+  /** 0-based PDF page, null for text sources. */
+  readonly page: number | null;
+  /** Empty for text sources. */
+  readonly rects: readonly CitationRect[];
+}
+
+/** Summary record (`GET /summarize/get/{file}`), citations always set once mapped. */
 export interface SummaryRecord {
   readonly file: string;
   readonly date: string;
   readonly summary: string;
   readonly keywords: readonly string[];
+  /** Summary with `[cN]` citation markers, null when it has no citation. */
+  readonly cited_summary: string | null;
+  readonly citations: readonly SummaryCitation[];
+  /** File changed since the summary: highlights may be off. */
+  readonly citations_stale: boolean;
 }
+
+/** Summary as served: citation fields are absent on older backends. */
+export type BackendSummaryRecord = Omit<
+  SummaryRecord,
+  'cited_summary' | 'citations' | 'citations_stale'
+> &
+  Partial<Pick<SummaryRecord, 'cited_summary' | 'citations' | 'citations_stale'>>;
 
 /** Transcription record (`GET /transcription/get/{file}`). */
 export interface TranscriptionRecord {

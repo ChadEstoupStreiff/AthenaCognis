@@ -99,6 +99,8 @@ def test_answer_runs_tools_and_stores_the_trace(
     assert trace[0]["name"] == "list_projects" and "Alpha" in trace[0]["result"]
     system_text = " ".join(part["text"] for part in chat[0][0]["content"])  # type: ignore[union-attr]
     assert "list_projects" in system_text
+    assert answer.output_tokens > 0
+    assert answer.total_seconds >= answer.generation_seconds >= 0
 
 
 def test_tools_off_means_one_plain_generation(

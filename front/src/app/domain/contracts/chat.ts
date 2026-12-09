@@ -19,6 +19,19 @@ export interface BackendChatMessage {
   readonly tools?: string | null;
   /** Attached tasks, mail, people and projects (JSON list), absent or null when none. */
   readonly attachments?: string | null;
+  /** Tokens the model wrote for an answer, null for questions, errors and older answers. */
+  readonly output_tokens?: number | null;
+  /** Seconds the model spent writing them (from its first streamed chunk, summed over rounds). */
+  readonly generation_seconds?: number | null;
+  /** Seconds from the question to the stored answer (tool runs and approvals included). */
+  readonly total_seconds?: number | null;
+}
+
+/** Speed and duration of an answer. */
+export interface ChatAnswerStats {
+  readonly outputTokens: number;
+  readonly generationSeconds: number;
+  readonly totalSeconds: number;
 }
 
 /** Kind of item the attach picker searches (post-its are attached as files). */
@@ -82,6 +95,8 @@ export interface ChatMessage {
   readonly calendars: readonly ChatCalendar[];
   readonly tools: readonly ChatToolCall[];
   readonly attachments: readonly ChatAttachment[];
+  /** Speed and duration, null when not measured. */
+  readonly stats: ChatAnswerStats | null;
 }
 
 /** Tools and approval of one answer (`POST /chat/{id}/regenerate`). */

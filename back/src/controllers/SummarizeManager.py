@@ -1,9 +1,14 @@
 import json
+from dataclasses import asdict
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Type, TypedDict
 
 from sqlalchemy.orm import Session
 
+from controllers.citations.resolve import CitedSummary, cite_summary
+from controllers.citations.sentences import number_sentences
+from controllers.citations.source import SourceText, load_source, source_stamp
 from controllers.JobManager import JobManager
 from controllers.OCRManager import OCRManager
 from controllers.TranscriptionManager import TranscriptionManager
@@ -20,16 +25,35 @@ MISSING_TEXT_REASONS: Dict[Optional[TaskStateEnum], str] = {
     TaskStateEnum.FAILED: "last {job} run failed",
 }
 UNFINISHED_REASON = "{job} not finished"
+FILE_NAME_LINE = "File name: {name}\n\n"
 
+
+class CitationRecord(TypedDict):
+    """Citation of a summary, as stored and served (see citations.resolve.Citation)."""
+
+    number: int
+    first_sentence: int
+    last_sentence: int
+    start: int
+    end: int
+    status: str
+    text: str
+    before: str
+    after: str
+    page: Optional[int]
+    rects: List[Dict[str, float]]
 
 
 class SummaryRecord(TypedDict):
-    """Stored summary and keywords of a file."""
+    """Stored summary and keywords of a file; cited_summary holds [cN] markers."""
 
     file: str
     date: datetime
     summary: str
     keywords: List[str]
+    cited_summary: Optional[str]
+    citations: List[CitationRecord]
+    citations_stale: bool
 
 
 class JobInputError(Exception):
@@ -117,7 +141,7 @@ class SummarizeManager(JobManager):
     @classmethod
     def process(cls, file: str, db: Session) -> str:
         """
-        Summarize a file and add the summary row
+        Summarize a file with citations and add the summary row
 
         Args:
             file (str): file path
@@ -130,17 +154,21 @@ class SummarizeManager(JobManager):
         content = read_content(file)
         if content is None:
             raise JobInputError(cls.missing_input_reason(file))
-        keywords, summary = cls.make_summary(content)
+        keywords = cls.make_keywords(content)
+        summary = cls.make_cited_summary(file, content)
         db.query(Summary).filter(Summary.file == file).delete()
         db.add(
             Summary(
                 file=file,
                 date=datetime.now(),
-                summary=summary,
+                summary=summary.plain,
                 keywords=json.dumps(keywords),
+                cited_summary=summary.text if summary.citations else None,
+                citations=json.dumps([asdict(citation) for citation in summary.citations]),
+                source_stamp=source_stamp(file),
             )
         )
-        return f"{keywords} - {summary}"
+        return f"{keywords} - {summary.plain}"
 
     @classmethod
     def missing_input_reason(cls, file: str) -> str:
@@ -160,22 +188,81 @@ class SummarizeManager(JobManager):
         return f"Nothing to summarize: {reason.format(job=prerequisite.name)}."
 
     @classmethod
+    def make_keywords(cls, content: str) -> List[str]:
+        """
+        Ask the LLM for the keywords of a text
+
+        Args:
+            content (str): text with its metadata header
+        Returns:
+            List[str]: keywords
+        """
+        _, _, keywords = request_llm(
+            setting_prefix=SETTING_PREFIX, prompt=get_prompt("summarize.keywords"), input_text=content
+        )
+        return parse_keywords(keywords)
+
+    @classmethod
+    def make_plain_summary(cls, content: str) -> str:
+        """
+        Ask the LLM for a summary without citations
+
+        Args:
+            content (str): text to summarize
+        Returns:
+            str: markdown summary
+        """
+        _, _, summary = request_llm(
+            setting_prefix=SETTING_PREFIX, prompt=get_prompt("summarize.summary"), input_text=content
+        )
+        return strip_code_fence(summary)
+
+    @classmethod
+    def make_cited_summary(cls, file: str, content: str) -> CitedSummary:
+        """
+        Summarize a file citing its sentences; plain summary when it has no citable text
+
+        Args:
+            file (str): file path
+            content (str): text with its metadata header (fallback input)
+        Returns:
+            CitedSummary: summary with markers, plain summary and citations
+        """
+        source = load_source(file)
+        if not source.sentences:
+            plain = cls.make_plain_summary(content)
+            return CitedSummary(plain, plain, [])
+        return cite_summary(cls.ask_cited_summary(file, source), source)
+
+    @classmethod
+    def ask_cited_summary(cls, file: str, source: SourceText) -> str:
+        """
+        Ask the LLM for a summary citing the numbered sentences of a source
+
+        Args:
+            file (str): file path (its name gives context)
+            source (SourceText): numbered source
+        Returns:
+            str: markdown summary with raw citations
+        """
+        name = FILE_NAME_LINE.format(name=Path(file).name)
+        numbered = name + number_sentences(source.text, source.sentences)
+        _, _, summary = request_llm(
+            setting_prefix=SETTING_PREFIX, prompt=get_prompt("summarize.cited_summary"), input_text=numbered
+        )
+        return strip_code_fence(summary)
+
+    @classmethod
     def make_summary(cls, content: str) -> Tuple[List[str], str]:
         """
-        Ask the LLM for the keywords and summary of a text
+        Ask the LLM for the keywords and a summary without citations of a text
 
         Args:
             content (str): text to summarize
         Returns:
             Tuple[List[str], str]: keywords and markdown summary
         """
-        _, _, keywords = request_llm(
-            setting_prefix=SETTING_PREFIX, prompt=get_prompt("summarize.keywords"), input_text=content
-        )
-        _, _, summary = request_llm(
-            setting_prefix=SETTING_PREFIX, prompt=get_prompt("summarize.summary"), input_text=content
-        )
-        return parse_keywords(keywords), strip_code_fence(summary)
+        return cls.make_keywords(content), cls.make_plain_summary(content)
 
     @classmethod
     def delete_results(cls, db: Session, file: str) -> None:
@@ -218,11 +305,15 @@ class SummarizeManager(JobManager):
             row = db.query(Summary).filter(Summary.file == file).first()
             if row is None:
                 return None
+            citations: List[CitationRecord] = json.loads(row.citations) if row.citations else []
             return SummaryRecord(
                 file=row.file,
                 date=row.date,
                 summary=row.summary,
                 keywords=json.loads(row.keywords),
+                cited_summary=row.cited_summary,
+                citations=citations,
+                citations_stale=bool(citations) and row.source_stamp != source_stamp(row.file),
             )
 
 

@@ -14,13 +14,16 @@ import { JobsStore } from '../../core/jobs/jobs.store';
 import { NotifyService } from '../../core/notify/notify.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
+import { CitationDialogComponent } from './citation-dialog.component';
+import { citationMarkup, citationNumberOf } from './citation-markup';
 
 const CHARS_PER_LINE = 70;
 
 /** AI summary of a file: keywords, rendered text, summarize / refresh. */
 @Component({
   selector: 'ac-summary-block',
-  imports: [ButtonModule, TagModule, MarkdownViewComponent],
+  imports: [ButtonModule, TagModule, MarkdownViewComponent, CitationDialogComponent],
+  host: { '(click)': 'openCitation($event)', '(keydown.enter)': 'openCitation($event)' },
   template: `
     <section class="block">
       <h3>Summary</h3>
@@ -37,12 +40,41 @@ const CHARS_PER_LINE = 70;
           [class.clamped]="clamped()"
           [style.--ac-clamp-lines]="collapsedLines()"
         >
-          <ac-markdown-view [source]="record.summary" />
+          <ac-markdown-view [source]="summaryText()" />
         </div>
+        @if (record.citations.length > 0) {
+          <ac-citation-dialog
+            [path]="path()"
+            [citations]="record.citations"
+            [stale]="record.citations_stale"
+            [(selected)]="selectedCitation"
+          />
+        }
         @if (collapsible()) {
           <button type="button" class="more" (click)="expanded.set(!expanded())">
             {{ expanded() ? 'Show less' : 'Show more' }}
           </button>
+        }
+        @if (record.citations.length > 0 && !clamped()) {
+          <ol class="citations" aria-label="Citations">
+            @for (citation of record.citations; track citation.number) {
+              <li>
+                <button
+                  type="button"
+                  class="ac-cite"
+                  [class]="citation.status"
+                  [attr.data-cite]="citation.number"
+                  [attr.aria-label]="'Open source ' + citation.number"
+                >
+                  {{ citation.number }}
+                </button>
+                <span class="citation-text" [title]="citation.text">“{{ citation.text }}”</span>
+                @if (citation.page !== null) {
+                  <span class="ac-muted page">p. {{ citation.page + 1 }}</span>
+                }
+              </li>
+            }
+          </ol>
         }
       } @else if (!summary.isLoading()) {
         <p class="empty">No summary yet.</p>
@@ -69,6 +101,40 @@ const CHARS_PER_LINE = 70;
   `,
   styleUrl: './inspector.scss',
   styles: `
+    .citations {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0;
+      padding: 8px 0 0;
+      border-top: 1px solid var(--ac-panel-border);
+      list-style: none;
+      font-size: calc(13px * var(--ac-font-scale));
+    }
+    .citations li {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+    .citations .ac-cite {
+      flex: none;
+      margin-left: 0;
+      vertical-align: baseline;
+    }
+    .citation-text {
+      flex: 1;
+      min-width: 0;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+    }
+    .page {
+      flex: none;
+      font-size: calc(12px * var(--ac-font-scale));
+    }
     .summary-text.clamped {
       max-height: calc(var(--ac-clamp-lines) * 1.65em);
       overflow: hidden;
@@ -103,10 +169,26 @@ export class SummaryBlockComponent {
   readonly collapsedLines = input(0);
 
   protected readonly expanded = linkedSignal({ source: this.path, computation: () => false });
+  /** Citation shown in the source dialog, null when closed. */
+  protected readonly selectedCitation = linkedSignal<string, number | null>({
+    source: this.path,
+    computation: () => null,
+  });
 
   protected readonly summary = resource({
     params: () => ({ path: this.path(), version: this.sync.version('jobs')() }),
     loader: ({ params }) => this.details.summary(params.path),
+  });
+
+  /** Summary with clickable citation chips when it has citations. */
+  protected readonly summaryText = computed(() => {
+    const record = this.summary.value();
+    if (!record) {
+      return '';
+    }
+    return record.cited_summary === null
+      ? record.summary
+      : citationMarkup(record.cited_summary, record.citations);
   });
 
   protected readonly collapsible = computed(
@@ -115,6 +197,19 @@ export class SummaryBlockComponent {
       (this.summary.value()?.summary.length ?? 0) > this.collapsedLines() * CHARS_PER_LINE,
   );
   protected readonly clamped = computed(() => this.collapsible() && !this.expanded());
+
+  /**
+   * Open the source of a clicked (or Enter-pressed) citation chip.
+   *
+   * @param event - Click or keydown event.
+   */
+  protected openCitation(event: Event): void {
+    const citation = citationNumberOf(event.target);
+    if (citation !== null) {
+      event.preventDefault();
+      this.selectedCitation.set(citation);
+    }
+  }
 
   /** Queue a summary (waits for OCR/transcription when needed). */
   protected summarize(): void {

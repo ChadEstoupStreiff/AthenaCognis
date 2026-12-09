@@ -448,6 +448,40 @@
     }
   }
 
+  /* Summary citation chip ([cN] marker), opens its source passage. */
+  .ac-cite {
+    display: inline-block;
+    min-width: 1.5em;
+    margin-left: 2px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--p-primary-color) 14%, transparent);
+    color: var(--p-primary-color);
+    font: inherit;
+    font-size: 0.72em;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: center;
+    vertical-align: super;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--p-primary-color);
+      color: var(--p-primary-contrast-color);
+      outline: none;
+    }
+    &.fuzzy {
+      background: color-mix(in srgb, #ca8a04 18%, transparent);
+      color: #a16207;
+    }
+    &.approximate {
+      background: color-mix(in srgb, var(--p-text-muted-color) 18%, transparent);
+      color: var(--p-text-muted-color);
+    }
+  }
+
   /* Expandable text areas never shrink below three lines, even when empty. */
   textarea.p-textarea {
     min-height: calc(3lh + 1rem);

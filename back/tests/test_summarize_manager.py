@@ -1,9 +1,10 @@
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 import pytest
 from conftest import SessionFactory
 from sqlalchemy.orm import Session
 
+from controllers.citations.source import text_source
 from controllers.OCRManager import OCRManager
 from controllers.SummarizeManager import SummarizeManager
 from db.models import Summary, TaskStateEnum
@@ -28,7 +29,20 @@ def fake_ocr(cls: type, file: str, db: Session) -> str:
     return OCR_RESULT
 
 
-def fake_summary(cls: type, content: str) -> Tuple[List[str], str]:
+def fake_keywords(cls: type, content: str) -> List[str]:
+    """
+    Pretend to ask the LLM for keywords
+
+    Args:
+        cls (type): manager class
+        content (str): text
+    Returns:
+        List[str]: keywords
+    """
+    return KEYWORDS
+
+
+def fake_summary(cls: type, content: str) -> str:
     """
     Pretend to ask the LLM for a summary
 
@@ -36,9 +50,9 @@ def fake_summary(cls: type, content: str) -> Tuple[List[str], str]:
         cls (type): manager class
         content (str): text
     Returns:
-        Tuple[List[str], str]: keywords and summary
+        str: summary
     """
-    return KEYWORDS, SUMMARY
+    return SUMMARY
 
 
 def summary_state(file: str) -> Optional[TaskStateEnum]:
@@ -64,7 +78,9 @@ def fake_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
         None
     """
     monkeypatch.setattr(OCRManager, "process", classmethod(fake_ocr))
-    monkeypatch.setattr(SummarizeManager, "make_summary", classmethod(fake_summary))
+    monkeypatch.setattr(SummarizeManager, "make_keywords", classmethod(fake_keywords))
+    monkeypatch.setattr(SummarizeManager, "make_plain_summary", classmethod(fake_summary))
+    monkeypatch.setattr("controllers.SummarizeManager.load_source", lambda file: text_source(""))
     monkeypatch.setattr(
         "controllers.SummarizeManager.read_content",
         lambda file: "text" if OCRManager.latest_state(file) == TaskStateEnum.COMPLETED else None,

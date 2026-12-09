@@ -12,6 +12,7 @@ import type {
   JobTask,
   LinkSuggestion,
   OcrRecord,
+  BackendSummaryRecord,
   SummaryRecord,
   Tag,
   TranscriptionRecord,
@@ -212,7 +213,18 @@ export class FileDetailsApi {
    * @returns The record, or `null`.
    */
   async summary(path: string): Promise<SummaryRecord | null> {
-    return toSummaryRecord(await this.result<SummaryRecord>('summarize', path));
+    return toSummaryRecord(await this.result<BackendSummaryRecord>('summarize', path));
+  }
+
+  /**
+   * Rendered PDF page behind citation highlights.
+   *
+   * @param path - Shared path of a PDF.
+   * @param page - 0-based page.
+   * @returns Same-origin PNG URL.
+   */
+  citedPageUrl(path: string, page: number): string {
+    return backendUrl(`/summarize/page/${encodeFileSegment(path)}?page=${page}`);
   }
 
   /**

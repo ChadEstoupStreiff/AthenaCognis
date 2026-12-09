@@ -19,6 +19,7 @@ from controllers.assistant.custom_instructions import (
     custom_instructions,
     with_custom_instructions,
 )
+from controllers.assistant.generation_stats import GenerationMeter, GenerationStats
 from controllers.assistant.loop import LoopHooks, LoopResult, Message, run_tool_loop
 from controllers.assistant.protocol import strip_tool_blocks, visible_text
 from controllers.assistant.registry import Tool, ToolOutcome
@@ -80,6 +81,7 @@ class SessionRun:
         self.ask_tools = set(ask_tools or [])
         self.gate = ApprovalGate()
         self.outcomes: List[ToolOutcome] = []
+        self.meter = GenerationMeter()
 
     def start_round(self) -> None:
         """
@@ -100,6 +102,7 @@ class SessionRun:
         Returns:
             None
         """
+        self.meter.chunk()
         with self.lock:
             self.buffer += text
 
@@ -254,9 +257,11 @@ class ChatManager:
 
         def generate(conversation: List[Message]) -> str:
             nonlocal sender
+            session_run.meter.start_round()
             ai_type, model, text = request_chat_llm(
                 "chat", conversation, stream_callback=session_run.append, cancel_event=session_run.cancel_event
             )
+            session_run.meter.end_round(str(text))
             sender = f"{provider_label(ai_type)} - {model}"
             return str(text)
 
@@ -339,10 +344,12 @@ class ChatManager:
         if session_run.cancel_event.is_set():
             cls._finalize(chat_id, "system-cancelled", "Generation cancelled by user.", *stored)
             return
-        cls._finalize_and_title(chat_id, sender, result.answer, stored)
+        cls._finalize_and_title(chat_id, sender, result.answer, stored, session_run.meter.stats())
 
     @classmethod
-    def _finalize_and_title(cls, chat_id: str, sender: str, answer: str, stored: Tuple) -> None:
+    def _finalize_and_title(
+        cls, chat_id: str, sender: str, answer: str, stored: Tuple, stats: GenerationStats
+    ) -> None:
         """
         Store the answer, then let the AI (re)name the conversation (polled as "titling" meanwhile)
 
@@ -351,6 +358,7 @@ class ChatManager:
             sender (str): sender label
             answer (str): answer text
             stored (Tuple): files, calendars, tool outcomes JSON and attachments, as _finalize takes them
+            stats (GenerationStats): speed and duration of the answer
         Returns:
             None
         """
@@ -358,7 +366,7 @@ class ChatManager:
         with cls._sessions_lock:
             cls._titling.add(chat_id)
         try:
-            cls._finalize(chat_id, sender, answer, *stored)
+            cls._finalize(chat_id, sender, answer, *stored, stats=stats)
             refresh_title(chat_id, cls.get_chat_messages(chat_id))
         finally:
             with cls._sessions_lock:
@@ -374,6 +382,7 @@ class ChatManager:
         calendars: Optional[List[Dict[str, str]]],
         tools: Optional[str] = None,
         attachments: Optional[List[Dict[str, str]]] = None,
+        stats: Optional[GenerationStats] = None,
     ) -> None:
         """
         Store the answer (or error) of a run and release the session
@@ -386,10 +395,11 @@ class ChatManager:
             calendars (Optional[List[Dict[str, str]]]): attached events
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): items the assistant added to the context
+            stats (Optional[GenerationStats]): speed and duration, None for errors and cancellations
         Returns:
             None
         """
-        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments)
+        stored = cls._store(chat_id, user, content, files, calendars, tools, attachments, stats)
         if not stored:
             cls._store(chat_id, "system-error", PERSIST_ERROR_MESSAGE, None, None, None)
 
@@ -405,6 +415,7 @@ class ChatManager:
         calendars: Optional[List[Dict[str, str]]],
         tools: Optional[str],
         attachments: Optional[List[Dict[str, str]]] = None,
+        stats: Optional[GenerationStats] = None,
     ) -> bool:
         """
         Insert one message of a session
@@ -417,6 +428,7 @@ class ChatManager:
             calendars (Optional[List[Dict[str, str]]]): attached events
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): attached items
+            stats (Optional[GenerationStats]): speed and duration of an answer
         Returns:
             bool: True when stored
         """
@@ -431,6 +443,9 @@ class ChatManager:
                     calendar=json.dumps(calendars) if calendars else None,
                     tools=tools,
                     attachments=json.dumps(attachments) if attachments else None,
+                    output_tokens=stats.output_tokens if stats else None,
+                    generation_seconds=stats.generation_seconds if stats else None,
+                    total_seconds=stats.total_seconds if stats else None,
                     date=datetime.now(),
                 )
             )

@@ -33,6 +33,40 @@ describe('toSummaryRecord', () => {
     expect(toSummaryRecord(null)).toBeNull();
     expect(
       toSummaryRecord({ file: 'f', date: 'd', summary: '```md\nHi\n```', keywords: ['k'] }),
-    ).toEqual({ file: 'f', date: 'd', summary: 'Hi', keywords: ['k'] });
+    ).toEqual({
+      file: 'f',
+      date: 'd',
+      summary: 'Hi',
+      keywords: ['k'],
+      cited_summary: null,
+      citations: [],
+      citations_stale: false,
+    });
+  });
+
+  it('cleans the cited text and keeps citations', () => {
+    const citation = {
+      number: 1,
+      first_sentence: 2,
+      last_sentence: 2,
+      status: 'exact' as const,
+      text: 'grew',
+      before: 'Revenue ',
+      after: ' by 14%',
+      page: null,
+      rects: [],
+    };
+    const record = toSummaryRecord({
+      file: 'f',
+      date: 'd',
+      summary: 'Up.',
+      keywords: [],
+      cited_summary: '```\nUp[c1].\n```',
+      citations: [citation],
+      citations_stale: true,
+    });
+    expect(record?.cited_summary).toBe('Up[c1].');
+    expect(record?.citations).toEqual([citation]);
+    expect(record?.citations_stale).toBe(true);
   });
 });

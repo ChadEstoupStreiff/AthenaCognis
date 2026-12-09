@@ -1,5 +1,6 @@
 import type {
   BackendChatMessage,
+  ChatAnswerStats,
   ChatCalendar,
   ChatFile,
   ChatMessage,
@@ -10,6 +11,7 @@ import type {
 } from '../contracts/chat';
 import type { CalendarRecord } from '../contracts/time';
 
+const SECONDS_PER_MINUTE = 60;
 const DESCRIPTION_PREFIX = /^User description: [\s\S]*?\n\nMessage: /;
 const SYSTEM_ROLES: Readonly<Record<string, ChatRole>> = {
   user: 'user',
@@ -64,9 +66,7 @@ export function parseChatFiles(raw: string | null): ChatFile[] {
       unknown
     >;
     const path = record['path'];
-    return typeof path === 'string'
-      ? [{ path, source: fileSource(record['source']) }]
-      : [];
+    return typeof path === 'string' ? [{ path, source: fileSource(record['source']) }] : [];
   });
 }
 
@@ -100,7 +100,9 @@ function toToolCall(item: unknown): ChatToolCall | null {
  * @param raw - Stored JSON (or an already-parsed list from the run state).
  * @returns Tool calls, empty when none or malformed.
  */
-export function parseToolCalls(raw: string | readonly unknown[] | null | undefined): ChatToolCall[] {
+export function parseToolCalls(
+  raw: string | readonly unknown[] | null | undefined,
+): ChatToolCall[] {
   const value = typeof raw === 'string' ? parseJson(raw) : (raw ?? null);
   if (!Array.isArray(value)) {
     return [];
@@ -130,9 +132,68 @@ export function parseAttachments(raw: string | null | undefined): ChatAttachment
     }
     const { kind, ref, title } = item as Record<string, unknown>;
     return typeof kind === 'string' && ATTACHMENT_KINDS.has(kind) && typeof ref === 'string'
-      ? [{ kind: kind as ChatAttachment['kind'], ref, title: typeof title === 'string' ? title : ref }]
+      ? [
+          {
+            kind: kind as ChatAttachment['kind'],
+            ref,
+            title: typeof title === 'string' ? title : ref,
+          },
+        ]
       : [];
   });
+}
+
+/**
+ * Read the stored speed and duration of an answer.
+ *
+ * @param message - Raw message.
+ * @returns Stats, `null` when any value is missing.
+ */
+export function parseAnswerStats(message: BackendChatMessage): ChatAnswerStats | null {
+  const { output_tokens, generation_seconds, total_seconds } = message;
+  if (
+    typeof output_tokens !== 'number' ||
+    typeof generation_seconds !== 'number' ||
+    typeof total_seconds !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    outputTokens: output_tokens,
+    generationSeconds: generation_seconds,
+    totalSeconds: total_seconds,
+  };
+}
+
+/**
+ * Format a duration (`8.4 s`, `2 min 05 s`).
+ *
+ * @param seconds - Duration in seconds.
+ * @returns Short label.
+ */
+function formatDuration(seconds: number): string {
+  if (seconds < SECONDS_PER_MINUTE) {
+    return `${seconds.toFixed(1)} s`;
+  }
+  const rounded = Math.round(seconds);
+  const minutes = Math.floor(rounded / SECONDS_PER_MINUTE);
+  const rest = String(rounded % SECONDS_PER_MINUTE).padStart(2, '0');
+  return `${minutes} min ${rest} s`;
+}
+
+/**
+ * Caption of an answer's speed and duration (`42.3 tok/s · 12.4 s`).
+ *
+ * @param stats - Stats.
+ * @returns Label; speed omitted when the writing time is zero.
+ */
+export function formatAnswerStats(stats: ChatAnswerStats): string {
+  const duration = formatDuration(stats.totalSeconds);
+  if (stats.generationSeconds <= 0) {
+    return duration;
+  }
+  const speed = stats.outputTokens / stats.generationSeconds;
+  return `${speed.toFixed(1)} tok/s · ${duration}`;
 }
 
 /**
@@ -164,6 +225,7 @@ export function toChatMessage(message: BackendChatMessage): ChatMessage {
     calendars: Array.isArray(calendars) ? (calendars as ChatCalendar[]) : [],
     tools: parseToolCalls(message.tools),
     attachments: parseAttachments(message.attachments),
+    stats: role === 'assistant' ? parseAnswerStats(message) : null,
   };
 }
 
