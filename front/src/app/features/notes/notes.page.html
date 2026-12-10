@@ -240,6 +240,7 @@
               [value]="content()"
               [fileUploader]="isMarkdown() ? uploadFile : null"
               [completionSources]="isMarkdown() ? completions.sources : []"
+              [richText]="isMarkdown() && layout() === 'rich'"
               (valueChange)="onEdit($event)"
             />
           </div>
@@ -254,7 +255,7 @@
             (restore)="resetPreviewWidth()"
           />
         }
-        @if (layout() !== 'edit') {
+        @if (layout() === 'split' || layout() === 'preview') {
           <div #previewPane class="pane ac-panel preview-pane">
             @if (isMarkdown()) {
               <ac-markdown-view

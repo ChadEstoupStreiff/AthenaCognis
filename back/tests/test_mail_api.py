@@ -2772,6 +2772,23 @@ def test_condition_validation_rejects_bad_trees() -> None:
         rule_conditions.validate(deep)
 
 
+def test_ai_condition_accepts_long_description() -> None:
+    """
+    Accept AI descriptions past the short text cap, refuse past their own cap
+
+    Returns:
+        None
+    """
+    longest = "x" * rule_conditions.MAX_AI_DESCRIPTION_CHARS
+    rule_conditions.validate({"type": "ai", "description": longest})
+    with pytest.raises(rule_conditions.InvalidRuleError):
+        rule_conditions.validate({"type": "ai", "description": longest + "x"})
+    with pytest.raises(rule_conditions.InvalidRuleError):
+        rule_conditions.validate(
+            {"type": "regex", "field": "from", "pattern": "x" * 501}
+        )
+
+
 def rule_with(
     client: TestClient, actions: list[dict[str, object]], pattern: str = "shop"
 ) -> dict[str, object]:

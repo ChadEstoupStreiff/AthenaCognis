@@ -13,6 +13,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
+import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import {
   CONDITION_TYPES,
@@ -51,6 +52,8 @@ const ATTACHMENT_OPTIONS = [
 ];
 /** Weekday toggles, Monday first (0 = Monday, as the server counts). */
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+/** Longest AI condition description the back accepts. */
+const AI_DESCRIPTION_MAX_CHARS = 10000;
 
 /** Editor of a group of rule conditions (All / Any), nesting sub-groups. */
 @Component({
@@ -63,6 +66,7 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     MultiSelectModule,
     SelectModule,
     SelectButtonModule,
+    TextareaModule,
     TooltipModule,
   ],
   template: `
@@ -150,15 +154,18 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
                 />
               }
               @case ('ai') {
-                <input
-                  pInputText
+                <textarea
+                  pTextarea
                   pSize="small"
-                  class="wide"
+                  class="wide ai-description"
+                  [rows]="1"
+                  [autoResize]="true"
+                  [maxlength]="aiDescriptionMaxChars"
                   placeholder="e.g. invoices and receipts from online shops"
                   [ngModel]="value(condition, 'description')"
                   (ngModelChange)="patch(index, { description: $event })"
                   aria-label="Mail description"
-                />
+                ></textarea>
               }
               @case ('sender') {
                 <p-select
@@ -358,6 +365,11 @@ const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
       flex: 1 1 200px;
       min-width: 140px;
     }
+    .ai-description {
+      resize: vertical;
+      max-height: 60vh;
+      overflow-y: auto;
+    }
     .mono {
       font-family: var(--ac-mono-font, monospace);
     }
@@ -410,6 +422,7 @@ export class RuleConditionsComponent {
   readonly remove = output();
 
   protected readonly opOptions = OP_OPTIONS;
+  protected readonly aiDescriptionMaxChars = AI_DESCRIPTION_MAX_CHARS;
   protected readonly fieldOptions = FIELD_OPTIONS;
   protected readonly senderOptions = SENDER_OPTIONS;
   protected readonly attachmentOptions = ATTACHMENT_OPTIONS;

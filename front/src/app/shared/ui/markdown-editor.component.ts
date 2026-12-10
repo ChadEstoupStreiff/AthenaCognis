@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { type CompletionSource, startCompletion } from '@codemirror/autocomplete';
 import { indentWithTab } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -42,6 +42,7 @@ import {
   runCommand,
 } from './markdown-editor-commands';
 import { searchPanel } from './markdown-editor-search';
+import { livePreview } from './markdown-live-preview';
 
 export type { EditorCommand, FileUploader } from './markdown-editor-commands';
 
@@ -110,6 +111,7 @@ export class MarkdownEditorComponent {
   private readonly theme = inject(ThemeService);
   private readonly themeCompartment = new Compartment();
   private readonly completionCompartment = new Compartment();
+  private readonly livePreviewCompartment = new Compartment();
   private view: EditorView | null = null;
 
   /** Document text (two-way). */
@@ -118,6 +120,8 @@ export class MarkdownEditorComponent {
   readonly fileUploader = input<FileUploader | null>(null);
   /** Autocompletion sources (mentions, tags, emojis…). */
   readonly completionSources = input<readonly CompletionSource[]>([]);
+  /** Notion-like editing: Markdown rendered in place, raw only on the lines being edited. */
+  readonly richText = input(false);
 
   /** Create the editor and keep text, theme and completions in sync. */
   constructor() {
@@ -138,6 +142,10 @@ export class MarkdownEditorComponent {
     effect(() => {
       const extension = this.completionExtension(this.completionSources());
       this.view?.dispatch({ effects: this.completionCompartment.reconfigure(extension) });
+    });
+    effect(() => {
+      const extension = this.livePreviewExtension();
+      this.view?.dispatch({ effects: this.livePreviewCompartment.reconfigure(extension) });
     });
     inject(DestroyRef).onDestroy(() => {
       this.view?.destroy();
@@ -461,19 +469,29 @@ export class MarkdownEditorComponent {
   private extensions(): Extension[] {
     return [
       basicSetup,
-      markdown({ codeLanguages: languages }),
+      markdown({ base: markdownLanguage, codeLanguages: languages }),
       EditorView.lineWrapping,
       BASE_THEME,
       ...searchPanel(),
       ...this.formattingExtensions(),
       this.themeCompartment.of(this.themeExtension()),
       this.completionCompartment.of(this.completionExtension(this.completionSources())),
+      this.livePreviewCompartment.of(this.livePreviewExtension()),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
           this.value.set(update.state.doc.toString());
         }
       }),
     ];
+  }
+
+  /**
+   * Live preview extension when rich text editing is on.
+   *
+   * @returns Live preview, or nothing.
+   */
+  private livePreviewExtension(): Extension {
+    return this.richText() ? livePreview() : [];
   }
 
   /**

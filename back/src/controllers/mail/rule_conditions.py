@@ -47,6 +47,7 @@ ATTACHMENT_EXTENSIONS: dict[str, tuple[str, ...]] = {
 MAX_DEPTH = 4
 MAX_ITEMS = 20
 MAX_TEXT_CHARS = 500
+MAX_AI_DESCRIPTION_CHARS = 10000
 MAX_HEADER_NAME_CHARS = 100
 DAYS_PER_WEEK = 7
 BYTES_PER_KB = 1024
@@ -102,13 +103,14 @@ def compile_pattern(pattern: str) -> re.Pattern[str]:
         raise InvalidRuleError(f"Invalid regex {pattern!r}: {error}") from error
 
 
-def _text(node: Node, key: str) -> str:
+def _text(node: Node, key: str, max_chars: int = MAX_TEXT_CHARS) -> str:
     """
     Read a required text value of a condition
 
     Args:
         node (Node): condition
         key (str): value name
+        max_chars (int): longest accepted value
     Returns:
         str: text
     Raises:
@@ -117,8 +119,8 @@ def _text(node: Node, key: str) -> str:
     value = node.get(key)
     if not isinstance(value, str) or not value.strip():
         raise InvalidRuleError(f"A {node.get('type')} condition needs a {key}.")
-    if len(value) > MAX_TEXT_CHARS:
-        raise InvalidRuleError(f"A {key} is longer than {MAX_TEXT_CHARS} chars.")
+    if len(value) > max_chars:
+        raise InvalidRuleError(f"A {key} is longer than {max_chars} chars.")
     return value
 
 
@@ -209,7 +211,7 @@ def _check_condition(node: Node) -> None:
         _choice(node, "field", REGEX_FIELDS)
         compile_pattern(_text(node, "pattern"))
     elif kind == "ai":
-        _text(node, "description")
+        _text(node, "description", MAX_AI_DESCRIPTION_CHARS)
     elif kind == "sender":
         if _choice(node, "value", SENDER_KINDS) == "listed":
             _check_emails(node.get("emails"))

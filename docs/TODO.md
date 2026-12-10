@@ -6,7 +6,7 @@
 
 - Un vrai index vectoriel. La recherche recharge aujourd'hui tous les vecteurs stockés en JSON à chaque requête, ce qui ne tiendra pas au-delà de quelques milliers de fichiers.
 - Sauvegarde et export en un clic. Héberger soi-même ses données, c'est aussi être responsable de leur sauvegarde. Export import de parametres d'application, BD, fichiers etc en 1 zip.
-- Ajouter "Create task" based on post-it and mail.
+- AthenaCognis can connect to a meeting and save audio.
 
 ## Bugs:
 

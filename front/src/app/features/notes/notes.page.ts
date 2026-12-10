@@ -75,7 +75,7 @@ import { NoteScrollSync } from './note-scroll-sync';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
 /** Editor layouts. */
-type NotesLayout = 'split' | 'edit' | 'preview';
+type NotesLayout = 'split' | 'edit' | 'preview' | 'rich';
 
 /** Pending autosave. */
 interface NoteDraft {
@@ -100,6 +100,7 @@ const LAYOUTS = [
   { value: 'edit', icon: 'pi pi-pencil', label: 'Edit' },
   { value: 'split', icon: 'pi pi-pause', label: 'Split' },
   { value: 'preview', icon: 'pi pi-eye', label: 'Preview' },
+  { value: 'rich', icon: 'pi pi-align-left', label: 'Rich text' },
 ];
 
 /**
@@ -503,7 +504,7 @@ export class NotesPage {
       this.editor()?.revealLine(heading.line);
     }
     const followsEditor = layout === 'split' && this.syncScroll();
-    if (layout !== 'edit' && !followsEditor) {
+    if (layout !== 'edit' && layout !== 'rich' && !followsEditor) {
       const target = this.previewPane()?.nativeElement.querySelectorAll(HEADING_SELECTOR)[index];
       target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     }

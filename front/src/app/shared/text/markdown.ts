@@ -91,6 +91,23 @@ function viewerPath(href: string): string | null {
 }
 
 /**
+ * Displayable URL of a Markdown image (in-app viewer links become raw files or previews).
+ *
+ * @param href - Image URL as written in the Markdown.
+ * @returns URL to load.
+ */
+export function imageSource(href: string): string {
+  const path = viewerPath(href);
+  if (path === null) {
+    return href;
+  }
+  const [, date, folder, name] = href.split('/');
+  return guessMime(path).startsWith('image/')
+    ? `/raw/${date ?? ''}/${folder ?? ''}/${name ?? ''}`
+    : backendUrl(`/preview/${encodeFileSegment(path)}`);
+}
+
+/**
  * Preview card of an embedded file (`![label](/f/…)`).
  *
  * @param href - Viewer URL.
@@ -98,15 +115,11 @@ function viewerPath(href: string): string | null {
  * @returns HTML, or `false` to render a plain image.
  */
 function fileEmbed(href: string, label: string): string | false {
-  const path = viewerPath(href);
-  if (path === null) {
+  if (viewerPath(href) === null) {
     return false;
   }
-  const [, date, folder, name] = href.split('/');
-  const isImage = guessMime(path).startsWith('image/');
-  const thumbnail = isImage
-    ? `/raw/${date ?? ''}/${folder ?? ''}/${name ?? ''}`
-    : backendUrl(`/preview/${encodeFileSegment(path)}`);
+  const [, , , name] = href.split('/');
+  const thumbnail = imageSource(href);
   return (
     `<a class="file-embed" href="${escapeHtml(href)}">` +
     `<img class="file-embed-thumb" src="${escapeHtml(thumbnail)}" alt="">` +

@@ -217,7 +217,8 @@
   min-height: 0;
 
   &[data-layout='edit'],
-  &[data-layout='preview'] {
+  &[data-layout='preview'],
+  &[data-layout='rich'] {
     grid-template-columns: 1fr;
   }
 }
