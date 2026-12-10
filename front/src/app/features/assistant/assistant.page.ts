@@ -20,29 +20,28 @@ import { pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ConfirmationService, type MenuItem } from 'primeng/api';
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
-import { MenuModule } from 'primeng/menu';
 import { PopoverModule } from 'primeng/popover';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import type {
-  CalendarRecord,
   ChatAnswerStats,
   ChatAttachment,
   ChatCalendar,
   ChatRouting,
   ChatFile,
   ChatMessage,
+  ChatPreset,
   ChatToolDecision,
   ContextItem,
   ContextKind,
   ThinkingEffort,
 } from '@domain/contracts';
 import { fileNameOf, isSharedFilePath } from '@domain/files';
-import { formatAnswerStats, parsePresets, toChatCalendar } from '@domain/mappers';
+import { formatAnswerStats, parsePresets } from '@domain/mappers';
 import { type ChatAboutRequest, ChatDock, optionalRequest } from '../../core/chat/chat-dock';
 import { ChatStream } from '../../core/chat/chat-stream';
 import { ChatApi } from '../../core/chat/chat.api';
@@ -50,17 +49,15 @@ import { PeekService } from '../../core/files/peek.service';
 import { NotifyService } from '../../core/notify/notify.service';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DataSync } from '../../core/state/data-sync.service';
-import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
-import { CalendarPickerComponent } from './calendar-picker.component';
 import { PresetsDialogComponent } from './presets-dialog.component';
+import { type PresetOverride, presetOverrides } from './preset-overrides';
 import { ContextPickerComponent } from './context-picker.component';
 import {
   attachmentKey,
   attachmentLink,
   mailAttachment,
   type AttachmentLink,
-  CONTEXT_KINDS,
   kindIcon,
 } from './context-kinds';
 import { ToolApprovalComponent } from './tool-approval.component';
@@ -113,11 +110,8 @@ const CLEARED_LINK_PARAMS = { attach: null, mail: null, subject: null } as const
     PopoverModule,
     TextareaModule,
     TooltipModule,
-    CalendarPickerComponent,
     ContextPickerComponent,
-    MenuModule,
     RouterLink,
-    FilePickerDialogComponent,
     MarkdownViewComponent,
     PresetsDialogComponent,
     ToolApprovalComponent,
@@ -169,35 +163,7 @@ export class AssistantPage {
   protected readonly attachments = signal<readonly ChatAttachment[]>([]);
   protected readonly fileOrigin = FILE_ORIGIN;
   protected readonly pickingContext = signal(false);
-  protected readonly contextKind = signal<ContextKind>('task');
-  /** Attach menu: files and time entries keep their pickers, the rest share one. */
-  protected readonly attachItems: MenuItem[] = [
-    {
-      label: 'Files',
-      icon: 'pi pi-file',
-      command: (): void => {
-        this.pickingFiles.set(true);
-      },
-    },
-    {
-      label: 'Time entries',
-      icon: 'pi pi-clock',
-      command: (): void => {
-        this.pickingCalendars.set(true);
-      },
-    },
-    { separator: true },
-    ...CONTEXT_KINDS.map((meta) => ({
-      label: meta.label,
-      icon: meta.icon,
-      command: (): void => {
-        this.openContext(meta.kind);
-      },
-    })),
-  ];
   protected readonly sending = signal(false);
-  protected readonly pickingFiles = signal(false);
-  protected readonly pickingCalendars = signal(false);
   protected readonly managingPresets = signal(false);
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
   /** Phone and portrait tablet: the conversation list folds into the page bubble. */
@@ -377,25 +343,17 @@ export class AssistantPage {
   }
 
   /**
-   * Open the attach picker on a kind.
-   *
-   * @param kind - Kind shown first.
-   */
-  protected openContext(kind: ContextKind): void {
-    this.contextKind.set(kind);
-    this.pickingContext.set(true);
-  }
-
-  /**
-   * Attach picked items: post-its as files, the rest as attachments (no duplicates).
+   * Attach picked items: post-its and files as files, the rest as attachments (no duplicates).
    *
    * @param items - Picked items.
    */
   protected addContext(items: readonly ContextItem[]): void {
-    const notes = items.filter((item) => item.kind === 'note').map((item) => item.ref);
-    this.files.update((files) => [...new Set([...files, ...notes])]);
+    const paths = items
+      .filter((item) => item.kind === 'note' || item.kind === 'file')
+      .map((item) => item.ref);
+    this.files.update((files) => [...new Set([...files, ...paths])]);
     for (const item of items) {
-      if (item.kind !== 'note') {
+      if (item.kind !== 'note' && item.kind !== 'file') {
         this.addAttachment({ kind: item.kind, ref: item.ref, title: item.title });
       }
     }
@@ -645,36 +603,31 @@ export class AssistantPage {
   }
 
   /**
-   * Insert a preset into the composer.
+   * Put a preset's text in the composer and apply the AI settings it overrides.
    *
-   * @param message - Preset text.
+   * @param preset - Preset.
    */
-  protected usePreset(message: string): void {
-    this.draft.set(message);
+  protected async usePreset(preset: ChatPreset): Promise<void> {
+    this.draft.set(preset.message);
+    if (preset.effort !== null) {
+      this.effort.set(preset.effort);
+    }
+    if (preset.plan !== null) {
+      this.planMode.set(preset.plan);
+    }
+    if (preset.routing !== null) {
+      await this.setRouting(preset.routing);
+    }
   }
 
   /**
-   * Add picked files.
+   * Icons of the AI settings a preset applies.
    *
-   * @param paths - Files.
+   * @param preset - Preset.
+   * @returns Icon and label per override.
    */
-  protected addFiles(paths: readonly string[]): void {
-    this.files.update((current) => [...new Set([...current, ...paths])]);
-  }
-
-  /**
-   * Add picked time entries.
-   *
-   * @param records - Records.
-   */
-  protected addCalendars(records: readonly CalendarRecord[]): void {
-    const key = (calendar: ChatCalendar): string =>
-      `${calendar.date}|${calendar.title}|${calendar.project}`;
-    const known = new Set(this.calendars().map(key));
-    this.calendars.update((current) => [
-      ...current,
-      ...records.map(toChatCalendar).filter((calendar) => !known.has(key(calendar))),
-    ]);
+  protected overridesOf(preset: ChatPreset): readonly PresetOverride[] {
+    return presetOverrides(preset, this.settings.values());
   }
 
   /**

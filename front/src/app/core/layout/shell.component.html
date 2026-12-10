@@ -27,6 +27,9 @@
             @if (item.route === mailRoute && mailBadge.text(); as unread) {
               <span class="nav-badge" [attr.aria-label]="unread + ' unread'">{{ unread }}</span>
             }
+            @if (item.route === meetingsRoute && recorder.active()) {
+              <span class="nav-badge rec-badge" aria-label="Recording">REC</span>
+            }
           </a>
         }
       </nav>
@@ -166,6 +169,9 @@
                 <i [class]="item.icon" aria-hidden="true"></i>
                 @if (item.route === mailRoute && mailBadge.text(); as unread) {
                   <span class="nav-badge" [attr.aria-label]="unread + ' unread'">{{ unread }}</span>
+                }
+                @if (item.route === meetingsRoute && recorder.active()) {
+                  <span class="nav-badge rec-badge" aria-label="Recording">REC</span>
                 }
                 @if (item.route === settingsNav.route && updateCheck.available()) {
                   <span class="update-dot" aria-label="New version available"></span>

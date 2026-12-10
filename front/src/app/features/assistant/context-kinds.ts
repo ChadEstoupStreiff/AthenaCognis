@@ -9,11 +9,14 @@ export interface ContextKindMeta {
 
 /** Attachable kinds, in menu order. */
 export const CONTEXT_KINDS: readonly ContextKindMeta[] = [
+  { kind: 'file', label: 'Files', icon: 'pi pi-file' },
   { kind: 'task', label: 'Tasks', icon: 'pi pi-check-square' },
   { kind: 'mail', label: 'Mail', icon: 'pi pi-envelope' },
   { kind: 'note', label: 'Post-its', icon: 'pi pi-pen-to-square' },
   { kind: 'contact', label: 'People', icon: 'pi pi-users' },
   { kind: 'project', label: 'Projects', icon: 'pi pi-briefcase' },
+  { kind: 'meeting', label: 'Meetings', icon: 'pi pi-microphone' },
+  { kind: 'calendar', label: 'Time entries', icon: 'pi pi-clock' },
 ];
 
 /** Where an attachment chip leads. */
@@ -48,7 +51,22 @@ export function attachmentLink(attachment: ChatAttachment): AttachmentLink {
       return { commands: ['/projects', attachment.ref], queryParams: null };
     case 'task':
       return { commands: ['/work'], queryParams: null };
+    case 'meeting':
+      return { commands: ['/meetings', attachment.ref], queryParams: null };
+    case 'calendar':
+      return { commands: ['/time'], queryParams: null };
   }
+}
+
+/**
+ * Meeting attachment ("Chat about it" on a meeting page).
+ *
+ * @param id - Meeting id.
+ * @param title - Meeting title.
+ * @returns Attachment.
+ */
+export function meetingAttachment(id: string, title: string): ChatAttachment {
+  return { kind: 'meeting', ref: id, title };
 }
 
 /** Title of a mail attached from the URL without a subject. */

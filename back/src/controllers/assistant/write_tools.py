@@ -1,22 +1,40 @@
 """Assistant tools that change data: create tasks, log time, link files to projects."""
 
 import json
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from controllers.assistant.chat_context import (
+    FILE_KIND,
+    ITEM_FORMAT,
+    TOKEN_SEPARATOR,
+    parse_token,
+)
+from controllers.assistant.context_items import item_title
 from controllers.assistant.read_tools import shared_file
 from controllers.assistant.registry import Tool, ToolArgs, ToolError, ToolParam
+from controllers.task_attachments import (
+    CALENDAR_KIND,
+    STORED_KINDS,
+    TaskLink,
+    calendar_title,
+    replace_attachments,
+)
 from db import get_db
 from db.models import (
+    CalendarRecord,
     KanbanBoard,
     KanbanColumn,
     KanbanColumnTask,
     Project,
     ProjectFile,
     Task,
+    TaskContact,
+    TaskFile,
     TaskProject,
 )
 from views.calendar import create_calendar_record
@@ -27,7 +45,20 @@ DEFAULT_PRIORITY = 0
 MAX_HOURS_PER_ENTRY = 24.0
 TIME_FORMAT_LENGTH = len("HH:MM")
 
+CONTACT_KIND = "contact"
+PROJECT_KIND = "project"
+
 JsonRow = dict[str, object]
+
+
+@dataclass
+class TaskJoins:
+    """Everything joined to a new task, sorted by where it is stored."""
+
+    files: list[str] = field(default_factory=list)
+    contacts: list[str] = field(default_factory=list)
+    projects: list[str] = field(default_factory=list)
+    links: list[TaskLink] = field(default_factory=list)
 
 
 def parse_day(value: str | None, name: str) -> datetime | None:
@@ -130,16 +161,100 @@ def task_priority(args: ToolArgs) -> int:
     return priority
 
 
-def create_task(args: ToolArgs) -> JsonRow:
+def time_entry_link(db: Session, ref: str) -> TaskLink:
     """
-    Create a task, linked to projects and placed on a board
+    Link a time entry by id
 
     Args:
-        args (ToolArgs): title, description, projects, due_date, priority, board
+        db (Session): session
+        ref (str): time entry id
     Returns:
-        JsonRow: new task id and placement
+        TaskLink: link with the entry's day and title
+    Raises:
+        ToolError: when the entry does not exist
     """
-    projects = args.strings("projects")
+    record = db.get(CalendarRecord, ref)
+    if record is None:
+        raise ToolError(f"No time entry '{ref}'.")
+    return TaskLink(CALENDAR_KIND, ref, calendar_title(record))
+
+
+def item_link(kind: str, ref: str) -> TaskLink:
+    """
+    Link a task, mail or meeting, checking it exists
+
+    Args:
+        kind (str): item kind
+        ref (str): item id
+    Returns:
+        TaskLink: link with the item's title
+    Raises:
+        ToolError: when the item does not exist
+    """
+    try:
+        return TaskLink(kind, ref, item_title(kind, ref))  # type: ignore[arg-type]
+    except LookupError as error:
+        raise ToolError(f"No {kind} '{ref}'. {ITEM_FORMAT}") from error
+
+
+def add_join(db: Session, joins: TaskJoins, token: str) -> None:
+    """
+    Sort one "kind:ref" item into the joins of a new task
+
+    Args:
+        db (Session): session
+        joins (TaskJoins): joins collected so far
+        token (str): item, e.g. "mail:<id>", "file:<path>", "calendar:<id>"
+    Returns:
+        None
+    Raises:
+        ToolError: when the item is malformed or does not exist
+    """
+    kind, _separator, ref = token.partition(TOKEN_SEPARATOR)
+    if kind.strip() == CALENDAR_KIND:
+        joins.links.append(time_entry_link(db, ref.strip()))
+        return
+    kind, ref = parse_token(token)
+    if kind == FILE_KIND:
+        joins.files.append(str(shared_file(ref)))
+    elif kind == CONTACT_KIND:
+        item_link(kind, ref)
+        joins.contacts.append(ref)
+    elif kind == PROJECT_KIND:
+        joins.projects.append(ref)
+    elif kind in STORED_KINDS:
+        joins.links.append(item_link(kind, ref))
+
+
+def store_joins(db: Session, task_id: str, joins: TaskJoins) -> None:
+    """
+    Store the projects, files, people and items joined to a new task
+
+    Args:
+        db (Session): session (not committed)
+        task_id (str): task id
+        joins (TaskJoins): joins
+    Returns:
+        None
+    """
+    for project in dict.fromkeys(joins.projects):
+        db.add(TaskProject(task_id=task_id, project_name=project))
+    for path in dict.fromkeys(joins.files):
+        db.add(TaskFile(task_id=task_id, file=path))
+    for contact in dict.fromkeys(joins.contacts):
+        db.add(TaskContact(task_id=task_id, contact_id=contact))
+    replace_attachments(db, task_id, joins.links)
+
+
+def create_task(args: ToolArgs) -> JsonRow:
+    """
+    Create a task, linked to projects, with items joined, and placed on a board
+
+    Args:
+        args (ToolArgs): title, description, projects, attachments, due_date, priority, board
+    Returns:
+        JsonRow: new task id, placement and joined items
+    """
     task = Task(
         title=args.required_text("title"),
         description=args.text("description"),
@@ -147,14 +262,17 @@ def create_task(args: ToolArgs) -> JsonRow:
         priority=task_priority(args),
     )
     with get_db() as db:
-        check_projects(db, projects)
+        joins = TaskJoins(projects=args.strings("projects"))
+        for token in args.strings("attachments"):
+            add_join(db, joins, token)
+        check_projects(db, joins.projects)
         db.add(task)
         db.flush()
-        for project in projects:
-            db.add(TaskProject(task_id=task.id, project_name=project))
+        store_joins(db, str(task.id), joins)
         placement = place_on_board(db, str(task.id), args.text("board"))
         db.commit()
-        return {"id": task.id, "title": task.title, "board": placement or "not on a board"}
+        attached = [*joins.files, *joins.contacts, *(f"{link.kind}:{link.title}" for link in joins.links)]
+        return {"id": task.id, "title": task.title, "board": placement or "not on a board", "attached": attached}
 
 
 def entry_start(args: ToolArgs) -> str | None:
@@ -231,12 +349,19 @@ def link_file_to_project(args: ToolArgs) -> str:
 WRITE_TOOLS = (
     Tool(
         "create_task",
-        "Create a task (put on the first column of a board).",
+        "Create a task (put on the first column of a board). Join what it is about with attachments: "
+        "the mail to answer, the meeting it comes from, files, post-its, people, related tasks, time entries.",
         create_task,
         (
             ToolParam("title", "string", "short title", required=True),
             ToolParam("description", "string", "details, markdown"),
             ToolParam("projects", "string[]", "exact project names"),
+            ToolParam(
+                "attachments",
+                "string[]",
+                'items to join, as "kind:ref": file:<path>, note:<path>, mail:<id>, meeting:<id>, '
+                "task:<id>, contact:<id>, project:<name>, calendar:<time entry id>",
+            ),
             ToolParam("due_date", "string", "due day, YYYY-MM-DD"),
             ToolParam("priority", "integer", "-1 idea, 0 low (default), 1 medium, 2 high, 3 critical, 4 bug"),
             ToolParam("board", "string", "board name (default: first board)"),

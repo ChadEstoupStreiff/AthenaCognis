@@ -58,13 +58,14 @@ export interface ChatAnswerStats {
   readonly totalSeconds: number;
 }
 
-/** Kind of item the attach picker searches (post-its are attached as files). */
-export type ContextKind = 'task' | 'mail' | 'note' | 'contact' | 'project';
+/** Kind of item the smart link picker searches (post-its and files are attached as files). */
+export type ContextKind =
+  'task' | 'mail' | 'note' | 'contact' | 'project' | 'meeting' | 'calendar' | 'file';
 
 /** Search result of the attach picker (`GET /chat/context/search`). */
 export interface ContextItem {
   readonly kind: ContextKind;
-  /** Task id, mail id, note path, contact id or project name. */
+  /** Task id, mail id, note or file path, contact id, project name, meeting or time entry id. */
   readonly ref: string;
   readonly title: string;
   readonly subtitle: string | null;
@@ -72,9 +73,9 @@ export interface ContextItem {
   readonly date: string | null;
 }
 
-/** Task, mail, person or project attached to a message. */
+/** Task, mail, person, project, meeting or time entry attached to a message. */
 export interface ChatAttachment {
-  readonly kind: Exclude<ContextKind, 'note'>;
+  readonly kind: Exclude<ContextKind, 'note' | 'file'>;
   readonly ref: string;
   readonly title: string;
 }
@@ -211,11 +212,28 @@ export interface ChatContextSize {
   readonly tools_tokens: number;
 }
 
-/** Message preset (stored as `[title, message]` in the `chat_presets` setting). */
+/** Message preset of the `chat_presets` setting, with the AI settings it applies when used. */
 export interface ChatPreset {
   readonly title: string;
   readonly message: string;
+  /** Provider and model to switch the conversation to, `null` to keep the current one. */
+  readonly routing: ChatRouting | null;
+  /** Thinking effort to use, `null` to keep the current one. */
+  readonly effort: ThinkingEffort | null;
+  /** Plan mode to turn on or off, `null` to keep the current one. */
+  readonly plan: boolean | null;
 }
+
+/** Stored preset: a legacy `[title, message]` pair, or an object with optional overrides. */
+export type StoredChatPreset =
+  | readonly [string, string]
+  | {
+      readonly title: string;
+      readonly message: string;
+      readonly routing?: ChatRouting;
+      readonly effort?: ThinkingEffort;
+      readonly plan?: boolean;
+    };
 
 /** Coverage and build progress of the retrieval (RAG) index (`GET /chat/rag/status`). */
 export interface RagIndexStatus {
@@ -255,6 +273,7 @@ export interface AssistantTool {
     | 'time'
     | 'people'
     | 'notes'
+    | 'meetings'
     | 'activity'
     | 'conversation'
     | 'internet'

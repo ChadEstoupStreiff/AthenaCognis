@@ -162,8 +162,11 @@
             @if (presets().length > 0) {
               <div class="preset-grid">
                 @for (preset of presets().slice(0, 6); track preset.title) {
-                  <button type="button" class="preset" (click)="usePreset(preset.message)">
+                  <button type="button" class="preset" (click)="usePreset(preset)">
                     {{ preset.title }}
+                    @for (override of overridesOf(preset); track override.icon) {
+                      <i [class]="override.icon" [pTooltip]="override.label" aria-hidden="true"></i>
+                    }
                   </button>
                 }
               </div>
@@ -317,9 +320,9 @@
           [text]="true"
           [rounded]="true"
           severity="secondary"
-          pTooltip="Attach files, time entries, tasks, mail, post-its, people or projects"
+          pTooltip="Attach files, time entries, tasks, mail, post-its, people, projects or meetings"
           ariaLabel="Attach"
-          (onClick)="attachMenu.toggle($event)"
+          (onClick)="pickingContext.set(true)"
         />
         <p-button
           icon="pi pi-bookmark"
@@ -367,12 +370,11 @@
 <p-popover #presetMenu>
   <div class="preset-menu">
     @for (preset of presets(); track preset.title) {
-      <button
-        type="button"
-        class="preset-item"
-        (click)="usePreset(preset.message); presetMenu.hide()"
-      >
-        {{ preset.title }}
+      <button type="button" class="preset-item" (click)="usePreset(preset); presetMenu.hide()">
+        <span class="preset-title">{{ preset.title }}</span>
+        @for (override of overridesOf(preset); track override.icon) {
+          <i [class]="override.icon" [pTooltip]="override.label" aria-hidden="true"></i>
+        }
       </button>
     } @empty {
       <p class="ac-muted">No presets.</p>
@@ -387,19 +389,7 @@
   </div>
 </p-popover>
 
-<ac-file-picker-dialog
-  [(visible)]="pickingFiles"
-  title="Attach files to the conversation"
-  confirmLabel="Attach"
-  (picked)="addFiles($event)"
-/>
-<ac-calendar-picker [(visible)]="pickingCalendars" (picked)="addCalendars($event)" />
-<ac-context-picker
-  [(visible)]="pickingContext"
-  [initialKind]="contextKind()"
-  (chosen)="addContext($event)"
-/>
-<p-menu #attachMenu [model]="attachItems" [popup]="true" appendTo="body" />
+<ac-context-picker [(visible)]="pickingContext" (chosen)="addContext($event)" />
 <ac-presets-dialog [(visible)]="managingPresets" />
 
 <p-dialog

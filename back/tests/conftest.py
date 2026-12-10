@@ -33,6 +33,9 @@ def session_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[SessionFactory]
         "controllers.JobManager",
         "controllers.OCRManager",
         "controllers.TranscriptionManager",
+        "controllers.meetings.store",
+        "controllers.meetings.library",
+        "controllers.meetings.tagged",
         "controllers.SummarizeManager",
         "controllers.DocumentTreeManager",
         "controllers.ActivityGenerationManager",
@@ -100,12 +103,17 @@ ASSISTANT_DB_MODULES = (
     "controllers.assistant.people_tools",
     "controllers.assistant.library_tools",
     "controllers.assistant.memory_tools",
+    "controllers.assistant.meeting_tools",
+    "controllers.assistant.context_items",
+    "controllers.meetings.store",
+    "controllers.meetings.tagged",
     "controllers.mail.store",
 )
 ASSISTANT_ROOT_MODULES = (
     "controllers.assistant.read_tools",
     "controllers.assistant.note_tools",
     "controllers.assistant.library_tools",
+    "controllers.assistant.scratch_tools",
     "controllers.assistant.code_tools",
 )
 

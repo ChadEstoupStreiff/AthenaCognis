@@ -1,0 +1,107 @@
+<ac-page-header
+  title="Meetings"
+  subtitle="Record or upload a meeting: live transcript, speakers, then save it to the library."
+>
+  @if (unavailable === null) {
+    <p-button
+      label="Record"
+      icon="pi pi-microphone"
+      [disabled]="busy()"
+      (onClick)="record('mic')"
+    />
+    @if (canShareTab) {
+      <p-button
+        label="Record mic + tab"
+        icon="pi pi-desktop"
+        severity="secondary"
+        [disabled]="busy()"
+        (onClick)="record('mic-tab')"
+      />
+    }
+  }
+  <label
+    class="p-button p-button-secondary p-button-outlined upload"
+    [class.p-disabled]="uploading()"
+  >
+    <input
+      type="file"
+      accept="audio/*,video/*"
+      class="ac-visually-hidden"
+      [disabled]="uploading()"
+      (change)="upload($event)"
+    />
+    <i [class]="uploading() ? 'pi pi-spin pi-spinner' : 'pi pi-upload'" aria-hidden="true"></i>
+    <span>{{ uploading() ? 'Uploading…' : 'Upload audio or video' }}</span>
+  </label>
+</ac-page-header>
+
+@if (unavailable; as reason) {
+  <p-message severity="warn" icon="pi pi-exclamation-triangle" styleClass="notice">{{
+    reason
+  }}</p-message>
+}
+@if (canShareTab) {
+  <p class="ac-muted hint">
+    “Mic + tab” records your microphone mixed with a meeting tab: pick the tab and tick “Share tab
+    audio” (Chrome and Edge).
+  </p>
+}
+
+<div class="linked">
+  <p-select
+    [options]="tags()"
+    [ngModel]="linkedTag()"
+    (ngModelChange)="linkTag($event)"
+    [filter]="tags().length > 8"
+    [showClear]="true"
+    placeholder="Link a tag"
+    appendTo="body"
+    ariaLabel="Linked tag"
+  />
+  <span class="ac-muted">
+    @if (linkedTag(); as tag) {
+      Audio and video files tagged “{{ tag }}” in the library are listed here.
+    } @else {
+      Link a tag: every audio or video file carrying it is listed here, ready to transcribe.
+    }
+  </span>
+  @if (newCount() > 0) {
+    <p-button
+      [label]="'Transcribe ' + newCount() + ' new'"
+      icon="pi pi-play"
+      size="small"
+      [loading]="queueing()"
+      (onClick)="transcribeNew()"
+    />
+  }
+</div>
+
+<ac-recorder-bar />
+
+@if (sender.unsent() > 0 && !recorder.active()) {
+  <p-message severity="info" icon="pi pi-cloud-upload" styleClass="notice">
+    {{ sender.unsent() }} audio chunks from an earlier recording are being uploaded.
+  </p-message>
+}
+
+<section class="list" aria-label="Meetings">
+  @for (meeting of meetings(); track meeting.id) {
+    <a class="item" [routerLink]="['/meetings', meeting.id]">
+      <i [class]="kindIcon[meeting.source]" class="kind" aria-hidden="true"></i>
+      <span class="main">
+        <strong>{{ meeting.title }}</strong>
+        <small class="ac-muted">
+          {{ meeting.created | date: 'yyyy-MM-dd HH:mm' }} · {{ clock(meeting.duration) }}
+        </small>
+      </span>
+      @if (meeting.saved) {
+        <i class="pi pi-check-circle saved" title="Saved to the library" aria-label="Saved"></i>
+      }
+      <p-tag [value]="look[meeting.status].label" [severity]="look[meeting.status].severity" />
+    </a>
+  } @empty {
+    @if (loaded()) {
+      <p class="ac-muted empty">No meeting yet. Record one or upload a recording.</p>
+    }
+  }
+</section>

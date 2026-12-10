@@ -2,13 +2,16 @@ import logging
 import traceback
 from collections import defaultdict
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
+
+from controllers.task_attachments import TaskLink, attachments_of, replace_attachments
 
 from db import (
     KanbanBoard,
     KanbanColumn,
     KanbanColumnTask,
     Task,
+    TaskAttachment,
     TaskCalendar,
     TaskContact,
     TaskDependency,
@@ -36,6 +39,7 @@ TASK_LINKS = {
     "calendars": (TaskCalendar.calendar_id, TaskCalendar.task_id),
     "contacts": (TaskContact.contact_id, TaskContact.task_id),
     "dependencies": (TaskDependency.depends_on_task_id, TaskDependency.task_id),
+    "attachments": (TaskAttachment.ref, TaskAttachment.task_id),
 }
 MAX_HISTORY_DETAIL = 512
 
@@ -145,6 +149,14 @@ async def list_tasks(
         db.close()
 
 
+class TaskAttachmentBody(BaseModel):
+    """Task, mail, meeting or time entry attached to a task."""
+
+    kind: Literal["task", "mail", "meeting", "calendar"]
+    ref: str
+    title: str = ""
+
+
 class TaskCreateRequest(BaseModel):
     title: str
     description: Optional[str] = None
@@ -154,9 +166,31 @@ class TaskCreateRequest(BaseModel):
     calendars: Optional[List[str]] = None
     contacts: Optional[List[str]] = None
     dependencies: Optional[List[str]] = None
+    # Replaces the attached items and time entries (calendars ignored); None keeps them.
+    attachments: Optional[List[TaskAttachmentBody]] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
     priority: Optional[float] = 0.0
+
+
+def save_attachments(
+    db: Session, task_id: str, attachments: Optional[List[TaskAttachmentBody]]
+) -> None:
+    """
+    Replace the items attached to a task when the request gives them
+
+    Args:
+        db (Session): session (not committed)
+        task_id (str): task id
+        attachments (Optional[List[TaskAttachmentBody]]): new items, None to keep them
+    Returns:
+        None
+    """
+    if attachments is None:
+        return
+    replace_attachments(
+        db, task_id, [TaskLink(item.kind, item.ref, item.title) for item in attachments]
+    )
 
 
 @router.post("/tasks")
@@ -187,6 +221,7 @@ async def create_task(task: TaskCreateRequest):
             db.add(TaskContact(task_id=task_db.id, contact_id=contact))
         for depends_on in task.dependencies or []:
             db.add(TaskDependency(task_id=task_db.id, depends_on_task_id=depends_on))
+        save_attachments(db, task_db.id, task.attachments)
         db.commit()
         db.refresh(task_db)
         return task_db.__dict__
@@ -221,6 +256,7 @@ async def get_task(task_id: str):
             task.__dict__["calendars"] = [c.calendar_id for c in calendars]
             task.__dict__["contacts"] = [c.contact_id for c in contacts]
             task.__dict__["dependencies"] = [d.depends_on_task_id for d in dependencies]
+            task.__dict__["attachments"] = attachments_of(db, [task_id])[task_id]
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
         return task.__dict__
@@ -252,6 +288,7 @@ async def delete_task(task_id: str):
             db.delete(tag)
         for file in db.query(TaskFile).filter(TaskFile.task_id == task_id).all():
             db.delete(file)
+        db.query(TaskAttachment).filter(TaskAttachment.task_id == task_id).delete()
         for calendar in (
             db.query(TaskCalendar).filter(TaskCalendar.task_id == task_id).all()
         ):
@@ -334,6 +371,7 @@ async def update_task(task_id: str, task: TaskCreateRequest):
                     status_code=400, detail="A task cannot depend on itself"
                 )
             db.add(TaskDependency(task_id=task_id, depends_on_task_id=depends_on))
+        save_attachments(db, task_id, task.attachments)
         after = task_snapshot(db, existing_task)
         changed = [name for name in before if before[name] != after[name]]
         if changed:
@@ -501,6 +539,9 @@ async def get_kanban_board(board_id: str):
                     task["calendars"] = [c.calendar_id for c in calendars]
                     task["contacts"] = [c.contact_id for c in contacts]
                     task["dependencies"] = [d.depends_on_task_id for d in dependencies]
+                attached = attachments_of(db, [task["id"] for task in column["tasks"]])
+                for task in column["tasks"]:
+                    task["attachments"] = attached[task["id"]]
         if not board:
             raise HTTPException(status_code=404, detail="Kanban board not found")
         return board.__dict__

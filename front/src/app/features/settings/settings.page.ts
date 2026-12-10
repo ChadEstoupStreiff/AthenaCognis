@@ -1,16 +1,32 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  type ElementRef,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
+import { IconFieldModule } from 'primeng/iconfield';
+import { InputIconModule } from 'primeng/inputicon';
+import { InputTextModule } from 'primeng/inputtext';
 import { MessageModule } from 'primeng/message';
 import { pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
 import { UpdateCheck } from '../../core/update/update-check';
-import { AiSectionComponent } from './sections/ai.section';
 import { AuthSectionComponent } from './sections/auth.section';
 import { AssistantSectionComponent } from './sections/assistant.section';
 import { GeneralSectionComponent } from './sections/general.section';
 import { HomeSectionComponent } from './sections/home.section';
 import { LibrarySectionComponent } from './sections/library.section';
 import { MailSectionComponent } from './sections/mail.section';
+import { MeetingsSectionComponent } from './sections/meetings.section';
 import { NavigationSectionComponent } from './sections/navigation.section';
 import { NotificationsSectionComponent } from './sections/notifications.section';
 import { ProjectsSectionComponent } from './sections/projects.section';
@@ -21,6 +37,8 @@ import { TagsSectionComponent } from './sections/tags.section';
 import { TelemetrySectionComponent } from './sections/telemetry.section';
 import { TimeSectionComponent } from './sections/time.section';
 import { WorkSectionComponent } from './sections/work.section';
+import { AiRoutingState } from './ai-routing.state';
+import { type FilterResult, filterSettings } from './settings-filter';
 import { SettingsWriter } from './settings-writer';
 
 /** Navigation entry of a section. */
@@ -56,11 +74,6 @@ const SECTIONS: readonly SectionEntry[] = [
     icon: 'pi pi-bars',
   },
   {
-    id: 'ai',
-    label: 'AI routing',
-    icon: 'pi pi-sitemap',
-  },
-  {
     id: 'providers',
     label: 'Providers',
     icon: 'pi pi-key',
@@ -84,6 +97,11 @@ const SECTIONS: readonly SectionEntry[] = [
     id: 'library',
     label: 'Library',
     icon: 'pi pi-folder-open',
+  },
+  {
+    id: 'meetings',
+    label: 'Meetings',
+    icon: 'pi pi-microphone',
   },
   {
     id: 'time',
@@ -122,14 +140,18 @@ const SECTIONS: readonly SectionEntry[] = [
 @Component({
   selector: 'ac-settings-page',
   imports: [
+    FormsModule,
+    IconFieldModule,
+    InputIconModule,
+    InputTextModule,
     MessageModule,
-    AiSectionComponent,
     AuthSectionComponent,
     AssistantSectionComponent,
     GeneralSectionComponent,
     HomeSectionComponent,
     LibrarySectionComponent,
     MailSectionComponent,
+    MeetingsSectionComponent,
     NavigationSectionComponent,
     NotificationsSectionComponent,
     ProjectsSectionComponent,
@@ -141,7 +163,7 @@ const SECTIONS: readonly SectionEntry[] = [
     TimeSectionComponent,
     WorkSectionComponent,
   ],
-  providers: [SettingsWriter],
+  providers: [SettingsWriter, AiRoutingState],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -156,13 +178,35 @@ export class SettingsPage {
     inject(ViewportService).stacked,
   );
 
-  /** Scroll to the section named by the URL fragment (`/settings#research`). */
+  /** Text typed in the search bar. */
+  protected readonly query = signal('');
+  /** Outcome of the search, `null` while the search bar is empty. */
+  protected readonly result = signal<FilterResult | null>(null);
+  /** Navigation entries of the sections left by the search. */
+  protected readonly shownSections = computed(() => {
+    const found = this.result();
+    return found === null ? SECTIONS : SECTIONS.filter((section) => found.sections.has(section.id));
+  });
+
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly sectionsRoot = viewChild.required<ElementRef<HTMLElement>>('sectionsRoot');
+  /** Pending filtering pass (one per frame). */
+  private frame: number | null = null;
+
+  /** Scroll to the URL fragment section (`/settings#research`); filter on every query or DOM change. */
   constructor() {
     const fragment = inject(ActivatedRoute).snapshot.fragment;
     afterNextRender(() => {
       if (fragment !== null) {
         this.jump(fragment);
       }
+      this.watchSections();
+    });
+    effect(() => {
+      this.query();
+      untracked(() => {
+        this.scheduleFilter();
+      });
     });
   }
 
@@ -174,5 +218,49 @@ export class SettingsPage {
   protected jump(id: string): void {
     this.sectionsNav.close();
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /** Filter again when settings appear or change (lists loaded, toggles revealing rows). */
+  private watchSections(): void {
+    const observer = new MutationObserver(() => {
+      if (this.query().trim() !== '') {
+        this.scheduleFilter();
+      }
+    });
+    observer.observe(this.sectionsRoot().nativeElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    this.destroyRef.onDestroy(() => {
+      observer.disconnect();
+      this.cancelFilter();
+    });
+  }
+
+  /** Run the filter on the next frame (several changes in a frame filter once). */
+  private scheduleFilter(): void {
+    if (this.frame !== null) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null;
+      this.applyFilter();
+    });
+  }
+
+  /** Drop a pending filtering pass. */
+  private cancelFilter(): void {
+    if (this.frame !== null) {
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+  }
+
+  /** Hide the settings not matching the query and publish the outcome. */
+  private applyFilter(): void {
+    const query = this.query();
+    const found = filterSettings(this.sectionsRoot().nativeElement, query);
+    this.result.set(query.trim() === '' ? null : found);
   }
 }

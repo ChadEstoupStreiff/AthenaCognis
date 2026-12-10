@@ -24,6 +24,7 @@ import {
   supportsTranscription,
 } from '@domain/files';
 import { parseOcr } from '@domain/mappers';
+import { ChatDock } from '../../core/chat/chat-dock';
 import { FileDetailsApi } from '../../core/files/file-details.api';
 import { FilesApi, triggerDownload } from '../../core/files/files.api';
 import { LastOpenedService } from '../../core/files/last-opened.service';
@@ -85,6 +86,7 @@ export class ViewerPage {
   private readonly confirm = inject(ConfirmationService);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
+  private readonly chatDock = inject(ChatDock);
 
   /** Route parameter: date folder. */
   readonly date = input.required<string>();
@@ -188,6 +190,11 @@ export class ViewerPage {
   /** Download the file. */
   protected download(): void {
     triggerDownload(this.files.contentUrl(this.path(), 'attachment'));
+  }
+
+  /** Open the docked assistant on a new conversation with this file attached. */
+  protected chatAbout(): void {
+    this.chatDock.chatAbout({ files: [this.path()], attachments: [] });
   }
 
   /** Open the raw file in a new tab. */

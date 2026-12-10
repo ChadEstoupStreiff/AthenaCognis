@@ -3,6 +3,7 @@ import {
   attachmentLink,
   kindIcon,
   mailAttachment,
+  meetingAttachment,
   UNTITLED_MAIL,
 } from './context-kinds';
 
@@ -16,6 +17,16 @@ describe('context kinds', () => {
       '/people',
       'c1',
     ]);
+  });
+
+  it('attaches a meeting and links it to its page', () => {
+    const attachment = meetingAttachment('g1', 'Budget review');
+    expect(attachment).toEqual({ kind: 'meeting', ref: 'g1', title: 'Budget review' });
+    expect(attachmentLink(attachment)).toEqual({
+      commands: ['/meetings', 'g1'],
+      queryParams: null,
+    });
+    expect(kindIcon('meeting')).toBe('pi pi-microphone');
   });
 
   it('keys and icons', () => {

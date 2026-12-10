@@ -22,7 +22,9 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { SelectModule } from 'primeng/select';
 import { TooltipModule } from 'primeng/tooltip';
 import {
+  type ContextItem,
   TASK_PRIORITIES,
+  type TaskAttachment,
   type TaskDetail,
   type TaskSummary,
   type TaskUpsert,
@@ -33,10 +35,17 @@ import { CatalogStore } from '../../core/catalog/catalog.store';
 import { NotifyService } from '../../core/notify/notify.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { WorkApi } from '../../core/work/work.api';
-import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
 import { viewerCommands } from '../../shared/files/file-row';
 import { AiTextareaComponent } from '../../shared/ui/ai-textarea.component';
 import { TagChipComponent } from '../../shared/ui/tag-chip.component';
+import { ContextPickerComponent } from '../assistant/context-picker.component';
+import {
+  mergeAttachments,
+  sortPicked,
+  taskAttachmentIcon,
+  taskAttachmentLink,
+  unionOf,
+} from './task-attachments';
 import { TaskDetailsComponent } from './task-details.component';
 import { blockersOf, dependentsOf } from './work-model';
 
@@ -52,6 +61,7 @@ interface TaskForm {
   contacts: string[];
   dependencies: string[];
   files: string[];
+  attachments: TaskAttachment[];
 }
 
 const MIDNIGHT = 'T00:00:00';
@@ -91,7 +101,7 @@ function fromDateTime(value: string | null): Date | null {
     SelectModule,
     TooltipModule,
     AiTextareaComponent,
-    FilePickerDialogComponent,
+    ContextPickerComponent,
     TagChipComponent,
     TaskDetailsComponent,
   ],
@@ -149,7 +159,9 @@ export class TaskDialogComponent {
   protected readonly form = signal<TaskForm>(this.emptyForm());
   protected readonly editing = signal(false);
   protected readonly saving = signal(false);
-  protected readonly picking = signal(false);
+  protected readonly pickingContext = signal(false);
+  protected readonly attachmentIcon = taskAttachmentIcon;
+  protected readonly attachmentLink = taskAttachmentLink;
   protected readonly priorities = [...TASK_PRIORITIES];
   protected readonly projectOptions = computed(() =>
     this.catalog.projectList().map((project) => project.name),
@@ -233,12 +245,32 @@ export class TaskDialogComponent {
   }
 
   /**
-   * Attach picked files.
+   * Attach items picked in the smart link dialog to their fields.
    *
-   * @param paths - Picked files.
+   * @param items - Picked items.
    */
-  protected attach(paths: readonly string[]): void {
-    this.patch({ files: [...new Set([...this.form().files, ...paths])] });
+  protected attachItemsPicked(items: readonly ContextItem[]): void {
+    const picked = sortPicked(items);
+    const form = this.form();
+    this.patch({
+      files: unionOf(form.files, picked.files),
+      contacts: unionOf(form.contacts, picked.contacts),
+      projects: unionOf(form.projects, picked.projects),
+      attachments: mergeAttachments(form.attachments, picked.attachments),
+    });
+  }
+
+  /**
+   * Detach an item.
+   *
+   * @param item - Attached item.
+   */
+  protected detach(item: TaskAttachment): void {
+    this.patch({
+      attachments: this.form().attachments.filter(
+        (kept) => kept.kind !== item.kind || kept.ref !== item.ref,
+      ),
+    });
   }
 
   /** Save the task (new tasks are added to the column). */
@@ -295,7 +327,7 @@ export class TaskDialogComponent {
   private async persist(body: TaskUpsert): Promise<void> {
     const task = this.current();
     if (task !== null) {
-      await this.work.updateTask(task.id, { ...body, calendars: task.calendars });
+      await this.work.updateTask(task.id, body);
       return;
     }
     const created = await this.work.createTask(body);
@@ -323,7 +355,10 @@ export class TaskDialogComponent {
       contacts: form.contacts,
       dependencies: form.dependencies,
       files: form.files,
-      calendars: [],
+      attachments: form.attachments,
+      calendars: form.attachments
+        .filter((item) => item.kind === 'calendar')
+        .map((item) => item.ref),
     };
   }
 
@@ -348,6 +383,7 @@ export class TaskDialogComponent {
       contacts: [...task.contacts],
       dependencies: [...task.dependencies],
       files: [...task.files],
+      attachments: [...(task.attachments ?? [])],
     };
   }
 
@@ -368,6 +404,7 @@ export class TaskDialogComponent {
       contacts: [],
       dependencies: [],
       files: [],
+      attachments: [],
     };
   }
 }

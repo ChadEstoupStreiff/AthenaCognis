@@ -33,7 +33,17 @@ default_settings = {
     "ocr_type": "paddle",
     "ocr_model": "llava:7b",
     "transcription_type": "local",
-    "transcription_model": "small",
+    "transcription_model": "small",  # faster-whisper size of "local" (meetings pipeline)
+    "transcription_language": "",  # language code, empty = detect
+    "transcription_diarization": True,  # speaker names in library transcripts
+    "transcription_pyannote_model": "pyannote/speaker-diarization-3.1",
+    "meeting_hf_token": "",  # Hugging Face token (pyannote models are gated)
+    "meeting_whisper_model": "small",  # faster-whisper size, live and final pass
+    "meeting_language": "",  # language code, empty = detect
+    "meeting_pyannote_model": "pyannote/speaker-diarization-3.1",
+    "meeting_notes_outputs": ["summary", "notes", "speakers", "todos"],  # AI texts per meeting
+    "meeting_notes_auto": True,  # write the AI notes after each final pass
+    "meeting_tag": "",  # library audio and video carrying this tag are listed as meetings
     "summarization_type": "llama",
     "summarization_model": "llama3.2:1b",
     "chat_type": "llama",
@@ -99,7 +109,12 @@ default_settings = {
     "chat_thinking_effort": "default",  # default (provider's own), off, low, medium, high or max  # review an answer that used tools before giving it
     "chat_native_tools": True,  # declare tools through the provider's API (off: ```tool blocks in the text)  # tool rounds before the answer is taken as is
     # Approval per tool, "ask" | "auto" (front-only); unlisted tools ask first.
-    "chat_tools_approval": {"get_chat_context": "auto", "read_item": "auto", "edit_chat_context": "auto"},
+    "chat_tools_approval": {
+        "get_chat_context": "auto",
+        "read_item": "auto",
+        "edit_chat_context": "auto",
+        "create_temp_file": "auto",
+    },
     # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
     "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
     "chat_auto_title": True,  # the AI names and describes conversations, and renames them when the topic drifts

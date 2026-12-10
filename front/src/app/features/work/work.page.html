@@ -328,6 +328,11 @@
           ><i class="pi pi-paperclip"></i>{{ task.files.length }}</span
         >
       }
+      @if ((task.attachments ?? []).length > 0) {
+        <span class="ac-muted" [pTooltip]="attachedTitles(task)"
+          ><i class="pi pi-link"></i>{{ task.attachments?.length }}</span
+        >
+      }
     </div>
     @if (inline().has('projects') && task.projects.length > 0) {
       <div class="chips">

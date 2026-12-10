@@ -104,10 +104,20 @@
     </section>
   }
 
-  @if (files().length > 0) {
+  @if (files().length > 0 || attachments().length > 0) {
     <section>
-      <h3>Files</h3>
+      <h3>Attachments</h3>
       <div class="files">
+        @for (item of attachments(); track item.kind + ':' + item.ref) {
+          <a
+            class="file"
+            [routerLink]="item.link.commands"
+            [queryParams]="item.link.queryParams"
+            (click)="opened.emit()"
+          >
+            <i [class]="item.icon" aria-hidden="true"></i>{{ item.title }}
+          </a>
+        }
         @for (file of files(); track file.path) {
           <button type="button" class="file" (click)="peek.open(file.path)">
             <i [class]="file.icon" aria-hidden="true"></i>{{ file.name }}

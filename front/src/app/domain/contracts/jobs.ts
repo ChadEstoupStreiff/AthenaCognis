@@ -24,7 +24,7 @@ export type JobService = (typeof JOB_SERVICES)[number];
 /** Human labels of job services. */
 export const JOB_SERVICE_LABELS: Readonly<Record<JobService, string>> = {
   ocr: 'OCR & caption',
-  transcription: 'Transcription',
+  transcription: 'Transcription & Diarization',
   summarize: 'Summary',
   tree: 'Section tree',
   preview: 'Preview',
@@ -44,6 +44,8 @@ export interface JobTask {
   readonly result: string | null;
   /** Display name when `file` is not a path (mail subject for Mail Preview). */
   readonly label?: string;
+  /** `meeting`: final pass of a meeting in the transcription list (`file` = meeting id). */
+  readonly kind?: 'meeting';
 }
 
 /** Daemon health. */

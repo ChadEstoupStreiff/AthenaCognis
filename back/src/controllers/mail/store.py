@@ -11,6 +11,12 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
+from controllers.contact_emails import (
+    addresses_of_contact,
+    all_addresses,
+    contact_id_for,
+    find_contact_id,
+)
 from controllers.mail.imap_client import ServerFolder, ServerLogin
 from controllers.mail.parser import MESSAGE_ID, ParsedMail, thread_root_of
 from controllers.mail.transport import FOLDER_MAILBOX, AccountLink, FetchCursor
@@ -287,10 +293,7 @@ def contact_id_of(session: Session, sender: MailSender) -> str | None:
     """
     if sender.contact_id:
         return sender.contact_id
-    match = session.scalars(
-        select(Contact.id).where(func.lower(Contact.email) == sender.email).limit(1)
-    ).first()
-    return None if match is None else str(match)
+    return find_contact_id(session, sender.email)
 
 
 def sender_view(session: Session, sender: MailSender) -> JsonDict:
@@ -663,9 +666,8 @@ def priority_column() -> ColumnElement[str]:
         ColumnElement[str]: priority expression
     """
     flag = func.coalesce(MailSender.flag, DEFAULT_FLAG)
-    contact_emails = select(func.lower(Contact.email)).where(Contact.email.isnot(None))
     is_contact = or_(
-        MailSender.contact_id.isnot(None), MailMessage.sender_email.in_(contact_emails)
+        MailSender.contact_id.isnot(None), MailMessage.sender_email.in_(all_addresses())
     )
     return case(
         (flag == "blocked", "hidden"),
@@ -882,16 +884,14 @@ def account_filter(account_ids: Sequence[str]) -> ColumnElement[bool]:
 
 def contact_filter(contact_id: str) -> ColumnElement[bool]:
     """
-    Condition matching mail from a People contact: its email or senders linked to it
+    Condition matching mail from a People contact: any of its emails or senders linked to it
 
     Args:
         contact_id (str): contact id
     Returns:
         ColumnElement[bool]: condition
     """
-    contact_email = select(func.lower(Contact.email)).where(
-        Contact.id == contact_id, Contact.email.isnot(None)
-    )
+    contact_email = addresses_of_contact(contact_id)
     linked = select(MailSender.email).where(MailSender.contact_id == contact_id)
     return or_(
         MailMessage.sender_email.in_(contact_email),
@@ -1046,12 +1046,7 @@ def contact_column() -> ColumnElement[str | None]:
     Returns:
         ColumnElement[str | None]: contact id or NULL
     """
-    same_email = (
-        select(Contact.id)
-        .where(func.lower(Contact.email) == MailMessage.sender_email)
-        .limit(1)
-        .scalar_subquery()
-    )
+    same_email = contact_id_for(MailMessage.sender_email).scalar_subquery()
     return func.coalesce(MailSender.contact_id, same_email)
 
 

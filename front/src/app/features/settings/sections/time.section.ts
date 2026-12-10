@@ -6,12 +6,14 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { formatLocalDate, parseLocalDate } from '@domain/time';
+import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 
 /** Time page: daily target and the long-term progress banner. */
 @Component({
   selector: 'ac-time-section',
   imports: [
+    AiRoutingComponent,
     FormsModule,
     ColorPickerModule,
     DatePickerModule,
@@ -20,8 +22,13 @@ import { SettingsSection } from './settings-section';
     ToggleSwitchModule,
   ],
   template: `
-    <section class="group" id="time">
+    <section
+      class="group"
+      id="time"
+      data-keywords="calendar hours schedule working time target progress phd goal activity"
+    >
       <h2>Time</h2>
+      <ac-ai-routing [tasks]="['activity']" />
       <div class="row">
         <div class="label">
           <strong>Daily target</strong

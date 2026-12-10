@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   type ElementRef,
   inject,
   input,
@@ -79,6 +80,11 @@ export class MarkdownToolbarComponent {
   protected readonly highlightColors = HIGHLIGHT_COLORS;
   protected readonly emojis = EMOJIS;
   protected readonly cheatsheet = CHEATSHEET;
+  /** `/` menu entries, listed in the cheatsheet while rich text editing is on. */
+  protected readonly commands = computed(() => {
+    const editor = this.editor();
+    return editor?.richText() === true ? editor.allSlashCommands() : [];
+  });
   protected readonly customColor = signal(DEFAULT_CUSTOM_COLOR);
   protected readonly tableHover = signal<TableCell>({ rows: 0, columns: 0 });
   protected readonly tableCells: readonly (readonly TableCell[])[] = Array.from(

@@ -1,4 +1,6 @@
 import { buildSharedPath, parseSharedPath } from '@domain/files';
+import type { ContextItem } from '@domain/contracts';
+import { type AttachmentLink, attachmentLink } from '../assistant/context-kinds';
 import { scanLines } from '../../shared/text/markdown-structure';
 
 /** App entities a note points to through its links. */
@@ -99,6 +101,44 @@ export function viewerUrl(path: string): string | null {
 export function fileMarkdown(path: string, label: string, embed = false): string | null {
   const url = viewerUrl(path);
   return url === null ? null : `${embed ? '!' : ''}[${safeLabel(label)}](${url})`;
+}
+
+/**
+ * In-app URL of a route.
+ *
+ * @param link - Route commands and query parameters.
+ * @returns URL.
+ */
+function routeUrl(link: AttachmentLink): string {
+  const [root = '', ...segments] = link.commands;
+  const path = [root, ...segments.map(encodeLinkSegment)].join('/');
+  const query = Object.entries(link.queryParams ?? {})
+    .map(([key, value]) => `${key}=${encodeLinkSegment(value)}`)
+    .join('&');
+  return query === '' ? path : `${path}?${query}`;
+}
+
+/**
+ * Markdown link to an item picked in the smart link dialog.
+ *
+ * @param item - Task, mail, post-it, file, person, project, meeting or time entry.
+ * @returns Markdown, or `null` for an invalid post-it or file path.
+ */
+export function smartLinkMarkdown(item: ContextItem): string | null {
+  switch (item.kind) {
+    case 'contact':
+      return mentionMarkdown(item.ref, item.title);
+    case 'project':
+      return projectMarkdown(item.ref);
+    case 'note':
+    case 'file':
+      return fileMarkdown(item.ref, item.title);
+    case 'mail':
+    case 'meeting':
+    case 'task':
+    case 'calendar':
+      return `[${safeLabel(item.title)}](${routeUrl(attachmentLink({ kind: item.kind, ref: item.ref, title: item.title }))})`;
+  }
 }
 
 /**

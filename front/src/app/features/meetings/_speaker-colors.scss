@@ -1,0 +1,25 @@
+// Speaker color slots (data-color = speaker index % 8), shared by the meeting views.
+[data-color='0'] {
+  --speaker-color: var(--p-blue-500);
+}
+[data-color='1'] {
+  --speaker-color: var(--p-orange-500);
+}
+[data-color='2'] {
+  --speaker-color: var(--p-green-500);
+}
+[data-color='3'] {
+  --speaker-color: var(--p-purple-500);
+}
+[data-color='4'] {
+  --speaker-color: var(--p-pink-500);
+}
+[data-color='5'] {
+  --speaker-color: var(--p-teal-500);
+}
+[data-color='6'] {
+  --speaker-color: var(--p-amber-600);
+}
+[data-color='7'] {
+  --speaker-color: var(--p-indigo-500);
+}

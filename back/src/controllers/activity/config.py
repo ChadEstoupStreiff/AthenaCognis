@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-FieldKind = Literal["multiselect", "toggle", "text", "lines", "folders"]
+FieldKind = Literal["multiselect", "toggle", "text", "lines", "folders", "calendars"]
 SettingReader = Callable[[str], object]
 JsonDict = dict[str, object]
 
@@ -25,7 +25,7 @@ class ConfigField:
     label: str
     hint: str
     kind: FieldKind
-    default: bool | str | tuple[str, ...]
+    default: bool | str | tuple[str, ...] | tuple[JsonDict, ...]
     options: tuple[ConfigOption, ...] = ()
     # Multiselect text shown when nothing is picked (e.g. "All projects").
     placeholder: str = ""
@@ -154,6 +154,23 @@ class SourceConfig:
         raw = self._raw(name)
         items = raw if isinstance(raw, list | tuple) else ()
         return tuple(item for item in items if isinstance(item, str))
+
+    def records(self, name: str) -> tuple[JsonDict, ...]:
+        """
+        Object items of a list field (no key check: the source validates them)
+
+        Args:
+            name (str): field name
+        Returns:
+            tuple[JsonDict, ...]: objects with string keys
+        """
+        raw = self._raw(name)
+        items = raw if isinstance(raw, list | tuple) else ()
+        return tuple(
+            {str(key): value for key, value in item.items()}
+            for item in items
+            if isinstance(item, dict)
+        )
 
     def choices(self, name: str) -> tuple[str, ...]:
         """

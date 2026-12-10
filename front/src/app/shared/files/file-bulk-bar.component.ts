@@ -7,10 +7,10 @@ import {
   model,
   signal,
 } from '@angular/core';
-import { Router } from '@angular/router';
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
+import { ChatDock } from '../../core/chat/chat-dock';
 import { FilesApi } from '../../core/files/files.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AiActionsDialogComponent } from './ai-actions-dialog.component';
@@ -28,7 +28,7 @@ export class FileBulkBarComponent {
   private readonly files = inject(FilesApi);
   private readonly notify = inject(NotifyService);
   private readonly confirm = inject(ConfirmationService);
-  private readonly router = inject(Router);
+  private readonly chatDock = inject(ChatDock);
 
   /** Selected paths (two-way). */
   readonly selection = model<readonly string[]>([]);
@@ -53,9 +53,9 @@ export class FileBulkBarComponent {
     await this.files.downloadZip(this.selection());
   }
 
-  /** Open the assistant with the selection attached. */
+  /** Open the docked assistant on a new conversation with the selection attached. */
   protected chat(): void {
-    void this.router.navigate(['/assistant'], { queryParams: { attach: this.selection() } });
+    this.chatDock.chatAbout({ files: this.selection(), attachments: [] });
   }
 
   /** Confirm and delete the selection. */

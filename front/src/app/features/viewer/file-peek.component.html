@@ -37,9 +37,7 @@
         severity="secondary"
         pTooltip="Chat about this file"
         ariaLabel="Chat about this file"
-        routerLink="/assistant"
-        [queryParams]="{ attach: file.path }"
-        (onClick)="peek.close()"
+        (onClick)="chatAbout(file.path)"
       />
       <p-button
         icon="pi pi-download"

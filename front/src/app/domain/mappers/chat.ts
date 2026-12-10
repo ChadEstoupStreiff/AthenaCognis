@@ -7,10 +7,12 @@ import type {
   ChatMessage,
   ChatPreset,
   ChatRole,
+  ChatRouting,
+  StoredChatPreset,
+  ThinkingEffort,
   ChatAttachment,
   ChatToolCall,
 } from '../contracts/chat';
-import type { CalendarRecord } from '../contracts/time';
 
 const SECONDS_PER_MINUTE = 60;
 const PLAN_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'done', 'skipped']);
@@ -115,7 +117,13 @@ export function parseToolCalls(
   });
 }
 
-const ATTACHMENT_KINDS: ReadonlySet<string> = new Set(['task', 'mail', 'contact', 'project']);
+const ATTACHMENT_KINDS: ReadonlySet<string> = new Set([
+  'task',
+  'mail',
+  'contact',
+  'project',
+  'meeting',
+]);
 
 /**
  * Parse the tasks, mail, people and projects attached to a message.
@@ -254,49 +262,97 @@ export function parsePlan(raw: string | null | undefined): ChatPlanStep[] {
   );
 }
 
+/** Thinking efforts a preset may set. */
+const PRESET_EFFORTS: ReadonlySet<string> = new Set([
+  'default',
+  'off',
+  'low',
+  'medium',
+  'high',
+  'max',
+]);
+
 /**
- * Calendar record in the shape the chat backend expects.
+ * Read a stored routing.
  *
- * @param record - SPA record.
- * @returns Chat calendar.
+ * @param value - Stored value.
+ * @returns Provider and model, `null` when absent or malformed.
  */
-export function toChatCalendar(record: CalendarRecord): ChatCalendar {
+function presetRouting(value: unknown): ChatRouting | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { provider, model } = value as Record<string, unknown>;
+  return typeof provider === 'string' &&
+    typeof model === 'string' &&
+    provider !== '' &&
+    model !== ''
+    ? { provider, model }
+    : null;
+}
+
+/**
+ * Read the AI settings a stored preset overrides.
+ *
+ * @param fields - Stored preset object.
+ * @returns Routing, effort and plan mode, `null` for each one absent or malformed.
+ */
+function presetOverrideFields(
+  fields: Readonly<Record<string, unknown>>,
+): Pick<ChatPreset, 'routing' | 'effort' | 'plan'> {
+  const { routing, effort, plan } = fields;
   return {
-    title: record.title,
-    project: record.project,
-    date: record.date,
-    time_spent: record.hours,
-    description: record.description,
-    location: record.location,
-    attendees: record.attendees,
+    routing: presetRouting(routing),
+    effort:
+      typeof effort === 'string' && PRESET_EFFORTS.has(effort) ? (effort as ThinkingEffort) : null,
+    plan: typeof plan === 'boolean' ? plan : null,
   };
 }
 
 /**
- * Parse the `chat_presets` setting (`[[title, message], …]`).
+ * Read one stored preset.
  *
- * @param value - Setting value.
+ * @param entry - Legacy `[title, message]` pair or preset object.
+ * @returns Preset, `null` when malformed.
+ */
+function toPreset(entry: unknown): ChatPreset | null {
+  const fields: Readonly<Record<string, unknown>> = Array.isArray(entry)
+    ? { title: entry[0], message: entry[1] }
+    : typeof entry === 'object' && entry !== null
+      ? (entry as Record<string, unknown>)
+      : {};
+  const { title, message } = fields;
+  if (typeof title !== 'string' || typeof message !== 'string') {
+    return null;
+  }
+  return { title, message, ...presetOverrideFields(fields) };
+}
+
+/**
+ * Parse the `chat_presets` setting.
+ *
+ * @param value - Setting value: list of `[title, message]` pairs or preset objects.
  * @returns Presets.
  */
 export function parsePresets(value: unknown): ChatPreset[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.flatMap((entry: unknown): ChatPreset[] => {
-    if (!Array.isArray(entry)) {
-      return [];
-    }
-    const [title, message] = entry as unknown[];
-    return typeof title === 'string' && typeof message === 'string' ? [{ title, message }] : [];
-  });
+  return value.map(toPreset).filter((preset): preset is ChatPreset => preset !== null);
 }
 
 /**
- * Serialize presets for the `chat_presets` setting.
+ * Serialize presets for the `chat_presets` setting (overrides left unset are omitted).
  *
  * @param presets - Presets.
  * @returns Stored value.
  */
-export function serializePresets(presets: readonly ChatPreset[]): string[][] {
-  return presets.map((preset) => [preset.title, preset.message]);
+export function serializePresets(presets: readonly ChatPreset[]): StoredChatPreset[] {
+  return presets.map((preset) => ({
+    title: preset.title,
+    message: preset.message,
+    ...(preset.routing === null ? {} : { routing: preset.routing }),
+    ...(preset.effort === null ? {} : { effort: preset.effort }),
+    ...(preset.plan === null ? {} : { plan: preset.plan }),
+  }));
 }

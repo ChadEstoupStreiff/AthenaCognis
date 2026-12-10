@@ -88,10 +88,12 @@ describe('mail model', () => {
     const names = contactNames([
       { name: 'Ann', email: 'Ann@x.org; ann@home.org' },
       { name: 'Bob', email: null },
+      { name: 'Cy', email: 'cy@x.org', emails: ['cy@x.org', 'Cy@lab.org'] },
     ]);
     expect(names.get('ann@x.org')).toBe('Ann');
     expect(names.get('ann@home.org')).toBe('Ann');
-    expect(names.size).toBe(2);
+    expect(names.get('cy@lab.org')).toBe('Cy');
+    expect(names.size).toBe(4);
   });
 
   it('moves typed addresses into the recipients, keeping the rest', () => {

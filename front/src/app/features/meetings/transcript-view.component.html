@@ -1,0 +1,118 @@
+<ng-template #playButton let-span>
+  <button
+    type="button"
+    class="play"
+    [disabled]="!playable()"
+    [attr.aria-label]="
+      (isPlaying(span) ? 'Pause ' : 'Play ') + clock(span.start) + '–' + clock(span.end)
+    "
+    [title]="isPlaying(span) ? 'Pause' : 'Play this part'"
+    (click)="playClip.emit({ start: span.start, end: span.end })"
+  >
+    <i [class]="isPlaying(span) ? 'pi pi-pause' : 'pi pi-play'" aria-hidden="true"></i>
+  </button>
+</ng-template>
+
+<ng-template #timeButton let-seconds>
+  <button
+    type="button"
+    class="time"
+    [disabled]="!playable()"
+    [attr.aria-label]="'Play from ' + clock(seconds)"
+    (click)="seekTo.emit(seconds)"
+  >
+    {{ clock(seconds) }}
+  </button>
+</ng-template>
+
+@switch (mode()) {
+  @case ('lines') {
+    @for (line of segments(); track $index) {
+      <p class="line" [class.current]="isCurrent(line)" [attr.data-color]="colorOf(line.speaker)">
+        <ng-container *ngTemplateOutlet="playButton; context: { $implicit: line }" />
+        <ng-container *ngTemplateOutlet="timeButton; context: { $implicit: line.start }" />
+        <span class="who">{{ name(line.speaker) }}</span>
+        <span class="text">{{ line.text }}</span>
+      </p>
+    }
+    @if (tentative()) {
+      <p class="line tentative">
+        <span></span><span></span><span></span><span class="text">{{ tentative() }}</span>
+      </p>
+    }
+  }
+  @case ('turns') {
+    @for (run of runs(); track run.first) {
+      <article
+        class="turn"
+        [class.current]="isCurrent(run)"
+        [attr.data-color]="colorOf(run.speaker)"
+      >
+        <header>
+          <ng-container *ngTemplateOutlet="playButton; context: { $implicit: run }" />
+          <strong class="who">{{ name(run.speaker) }}</strong>
+          <ng-container *ngTemplateOutlet="timeButton; context: { $implicit: run.start }" />
+          <span class="ac-muted span">– {{ clock(run.end) }}</span>
+        </header>
+        <p>{{ run.text }}</p>
+      </article>
+    }
+    @if (tentative()) {
+      <p class="tentative">{{ tentative() }}</p>
+    }
+  }
+  @case ('chat') {
+    <div class="chat">
+      @for (run of runs(); track run.first) {
+        <div
+          class="bubble"
+          [class.right]="isRight(run)"
+          [class.current]="isCurrent(run)"
+          [attr.data-color]="colorOf(run.speaker)"
+        >
+          <div class="bubble-head">
+            <strong class="who">{{ name(run.speaker) }}</strong>
+            <ng-container *ngTemplateOutlet="timeButton; context: { $implicit: run.start }" />
+            <ng-container *ngTemplateOutlet="playButton; context: { $implicit: run }" />
+          </div>
+          <p>{{ run.text }}</p>
+        </div>
+      }
+      @if (tentative()) {
+        <div class="bubble tentative">
+          <p>{{ tentative() }}</p>
+        </div>
+      }
+    </div>
+  }
+  @case ('timeline') {
+    <ac-timeline-view
+      [meetingId]="meetingId()"
+      [segments]="segments()"
+      [names]="names()"
+      [duration]="duration()"
+      [playable]="playable()"
+      [position]="position()"
+      [clip]="clip()"
+      (playClip)="playClip.emit($event)"
+      (seekTo)="seekTo.emit($event)"
+    />
+  }
+  @case ('text') {
+    <div class="plain-tools">
+      <button type="button" class="copy" (click)="copy()">
+        <i class="pi pi-copy" aria-hidden="true"></i> Copy
+      </button>
+    </div>
+    <div class="plain">
+      @for (run of runs(); track run.first) {
+        <p>
+          <strong>{{ name(run.speaker) }}:</strong> {{ run.text }}
+        </p>
+      }
+      @if (tentative()) {
+        <p class="tentative">{{ tentative() }}</p>
+      }
+    </div>
+  }
+}

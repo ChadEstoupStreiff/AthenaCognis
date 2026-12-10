@@ -141,8 +141,8 @@ function inputOf(draft: RuleDraft): MailRuleInput {
     </div>
     <p class="ac-muted help">
       Regex: case-insensitive Python syntax, e.g. <code>&#64;newsletter\\.com</code>. AI conditions
-      and AI folder picks use Settings → AI routing → Folder routing. Headers and attachment sizes
-      are known for mail received after this update.
+      and AI folder picks use Settings → Mail → AI routing → Folder routing. Headers and attachment
+      sizes are known for mail received after this update.
     </p>
     <ol class="rules">
       @for (draft of drafts(); track draft.id ?? 'new-' + $index; let index = $index) {

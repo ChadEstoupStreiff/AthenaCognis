@@ -3,16 +3,22 @@ import { FormsModule } from '@angular/forms';
 import { DISCOVER_PERIODS, DISCOVER_SCOPES } from '@domain/sota';
 import { SelectModule } from 'primeng/select';
 import { TextareaModule } from 'primeng/textarea';
+import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 
 /** Research defaults: the subject used to discover new papers and the default discovery selections. */
 @Component({
   selector: 'ac-research-section',
-  imports: [FormsModule, SelectModule, TextareaModule],
+  imports: [AiRoutingComponent, FormsModule, SelectModule, TextareaModule],
   template: `
-    <section class="group" id="research">
+    <section
+      class="group"
+      id="research"
+      data-keywords="papers articles openalex discover subject query science literature"
+    >
       <h2>Research</h2>
-      <div class="row stacked">
+      <ac-ai-routing [tasks]="['research']" />
+      <div class="row stacked" data-keywords="topic query keywords boolean openalex">
         <div class="label">
           <strong>My subject</strong
           ><small class="ac-muted"

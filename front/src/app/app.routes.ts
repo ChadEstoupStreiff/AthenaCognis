@@ -50,6 +50,17 @@ export const routes: Routes = [
       },
       { path: 'upload', canActivate: [openUploadRedirect], children: [] },
       {
+        path: 'meetings',
+        title: 'Meetings · AthenaCognis',
+        loadComponent: () =>
+          import('./features/meetings/meetings.page').then((m) => m.MeetingsPage),
+      },
+      {
+        path: 'meetings/:id',
+        title: 'Meeting · AthenaCognis',
+        loadComponent: () => import('./features/meetings/meeting.page').then((m) => m.MeetingPage),
+      },
+      {
         path: 'time',
         title: 'Time · AthenaCognis',
         loadComponent: () => import('./features/time/time.page').then((m) => m.TimePage),

@@ -8,7 +8,11 @@ from controllers.activity.agenda_ics import (
     calendar_events,
     parse_link,
 )
-from controllers.activity.agenda_source import AgendaDataSource, duration_text
+from controllers.activity.agenda_source import (
+    AgendaDataSource,
+    Calendar,
+    duration_text,
+)
 from controllers.activity.base import DataSource, SourceUnavailableError, TimeRange
 
 DAY = datetime(2026, 11, 18)
@@ -98,7 +102,7 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     """
     values: Settings = {
         "activity_agenda_added": True,
-        "activity_agenda_google": GOOGLE,
+        "activity_agenda_calendars": [{"name": "", "link": GOOGLE}],
         # Every content field: these tests check them all.
         "activity_agenda_include": [
             item.key for item in AgendaDataSource().content_fields()
@@ -159,7 +163,7 @@ def test_agenda_feed(settings: Settings, web: FakeWeb) -> None:
     source = AgendaDataSource()
     assert source.detail() == "1 calendar"
     secrets = {item["key"]: item["secret"] for item in source.info().config}
-    assert secrets["activity_agenda_google"] is True
+    assert secrets["activity_agenda_calendars"] is True
     assert secrets["activity_agenda_include_regex"] is False
     feed = source.activities(WINDOW)
     assert [(item.kind, item.title) for item in feed] == [
@@ -181,27 +185,67 @@ def test_agenda_feed(settings: Settings, web: FakeWeb) -> None:
     assert standup.id == "agenda:google:standup:20261118T0830"
 
 
-def test_agenda_settings_and_cache(settings: Settings, web: FakeWeb) -> None:
+def test_each_calendar_has_its_own_settings(settings: Settings, web: FakeWeb) -> None:
     source = AgendaDataSource()
     settings.update(
         {
-            "activity_agenda_icloud": f"{ICLOUD}\n\n",
-            "activity_agenda_skip_all_day": True,
-            "activity_agenda_share_people": False,
+            "activity_agenda_calendars": [
+                {"name": "", "link": GOOGLE},
+                {
+                    "name": "Family",
+                    "link": f" {ICLOUD} ",
+                    "skip_all_day": True,
+                    "share_people": False,
+                },
+                {"name": "No link", "link": "  "},
+                "not an entry",
+            ],
             "activity_agenda_exclude_regex": "^review$",
         }
     )
     assert source.detail() == "2 calendars"
     feed = source.activities(WINDOW)
     assert [(item.title, item.details["provider"]) for item in feed] == [
+        ("Holiday", "google"),
         ("Standup", "google"),
         ("Standup", "icloud"),
     ]
-    assert feed[0].actors == ()
-    assert feed[0].summary == ""
-    assert "location" not in feed[0].details
+    family = feed[2]
+    assert family.details["calendar"] == "Family"
+    assert family.actors == ()
+    assert family.summary == ""
+    assert "location" not in family.details
+    assert feed[1].actors == ("Ann", "bob@x.org")
+    assert feed[1].details["calendar"] == "Work"
     source.activities(WINDOW)
     assert web.calls == [GOOGLE, ICLOUD]
+
+
+def test_legacy_links_become_calendars(settings: Settings, web: FakeWeb) -> None:
+    del settings["activity_agenda_calendars"]
+    settings.update(
+        {
+            "activity_agenda_google": GOOGLE,
+            "activity_agenda_icloud": f"{ICLOUD}\n\n",
+            "activity_agenda_skip_all_day": True,
+            "activity_agenda_share_people": False,
+        }
+    )
+    source = AgendaDataSource()
+    assert source.calendars(source.config()) == [
+        Calendar("", GOOGLE, skip_all_day=True, share_people=False),
+        Calendar("", ICLOUD, skip_all_day=True, share_people=False),
+    ]
+    settings["activity_agenda_calendars"] = []
+    assert source.detail() == "No calendar linked"
+
+
+def test_calendar_provider_and_label() -> None:
+    assert Calendar("", GOOGLE).provider == "google"
+    assert Calendar("", ICLOUD).provider == "icloud"
+    assert Calendar("", "https://cloud.x.org/cal.ics").provider == "custom"
+    assert Calendar("", "nonsense").label == "invalid link"
+    assert Calendar("Work", GOOGLE).label == "Work"
 
 
 def test_unreachable_calendar_names_host_only(settings: Settings, web: FakeWeb) -> None:
@@ -209,12 +253,12 @@ def test_unreachable_calendar_names_host_only(settings: Settings, web: FakeWeb) 
     with pytest.raises(SourceUnavailableError) as error:
         AgendaDataSource().activities(WINDOW)
     message = str(error.value)
-    assert "Google Calendar links (calendar.google.com)" in message
+    assert "calendar.google.com (calendar.google.com)" in message
     assert "private-secret" not in message
 
 
 def test_no_link_is_an_empty_feed(settings: Settings, web: FakeWeb) -> None:
-    del settings["activity_agenda_google"]
+    del settings["activity_agenda_calendars"]
     source = AgendaDataSource()
     assert source.detail() == "No calendar linked"
     assert source.activities(WINDOW) == []

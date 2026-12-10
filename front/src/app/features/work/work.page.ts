@@ -297,6 +297,16 @@ export class WorkPage {
   }
 
   /**
+   * Titles of the items attached to a task, for a tooltip.
+   *
+   * @param task - Board task.
+   * @returns One title per line.
+   */
+  protected attachedTitles(task: TaskDetail): string {
+    return (task.attachments ?? []).map((item) => item.title).join('\n');
+  }
+
+  /**
    * Display name of a file.
    *
    * @param path - File path.

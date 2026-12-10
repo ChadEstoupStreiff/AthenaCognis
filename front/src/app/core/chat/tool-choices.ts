@@ -86,11 +86,12 @@ function approvalMap(value: SettingValue | undefined): Readonly<Record<string, u
     : {};
 }
 
-/** Conversation-only tools that run without asking until the user sets them otherwise. */
+/** Harmless tools (conversation-only, temporary files) that run without asking until the user sets them otherwise. */
 const AUTO_BY_DEFAULT: ReadonlySet<string> = new Set([
   'get_chat_context',
   'read_item',
   'edit_chat_context',
+  'create_temp_file',
 ]);
 
 /**
@@ -98,7 +99,7 @@ const AUTO_BY_DEFAULT: ReadonlySet<string> = new Set([
  *
  * @param value - Stored setting (`{tool: "auto" | "ask"}`).
  * @param name - Tool name.
- * @returns Stored mode; unset tools ask first, except conversation-only ones.
+ * @returns Stored mode; unset tools ask first, except the harmless ones.
  */
 export function approvalOf(value: SettingValue | undefined, name: string): ToolApproval {
   const stored = approvalMap(value)[name];

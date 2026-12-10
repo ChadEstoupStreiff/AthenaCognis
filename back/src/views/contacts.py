@@ -4,6 +4,7 @@ import traceback
 from io import BytesIO
 from typing import List, Optional
 
+from controllers.contact_emails import email_search, emails_by_contact, emails_of, set_emails
 from db import Contact, ContactFile, ContactProject, ContactTag, get_db
 from fastapi import APIRouter, HTTPException, UploadFile
 from PIL import Image
@@ -19,6 +20,7 @@ AVATAR_DIR = "/shared/.avatars"
 class ContactUpsertRequest(BaseModel):
     name: str
     email: Optional[str] = None
+    emails: Optional[List[str]] = None
     phone: Optional[str] = None
     company: Optional[str] = None
     role: Optional[str] = None
@@ -29,11 +31,24 @@ class ContactUpsertRequest(BaseModel):
     files: Optional[List[str]] = []
 
 
+def _requested_emails(contact: ContactUpsertRequest) -> List[Optional[str]]:
+    """
+    Pick the addresses of an upsert request: the emails list, else the single email
+
+    Args:
+        contact (ContactUpsertRequest): request
+    Returns:
+        List[Optional[str]]: addresses, primary first
+    """
+    return list(contact.emails) if contact.emails is not None else [contact.email]
+
+
 def _contact_to_dict(contact: Contact, db) -> dict:
     d = {
         "id": contact.id,
         "name": contact.name,
         "email": contact.email,
+        "emails": emails_of(db, contact),
         "phone": contact.phone,
         "company": contact.company,
         "role": contact.role,
@@ -86,7 +101,7 @@ async def list_contacts(search: str = None):
             q = q.filter(
                 or_(
                     Contact.name.like(pattern),
-                    Contact.email.like(pattern),
+                    email_search(pattern),
                     Contact.company.like(pattern),
                     Contact.role.like(pattern),
                     Contact.description.like(pattern),
@@ -94,11 +109,13 @@ async def list_contacts(search: str = None):
                 )
             )
         contacts = q.order_by(Contact.name).all()
+        emails = emails_by_contact(db, contacts)
         return [
             {
                 "id": c.id,
                 "name": c.name,
                 "email": c.email,
+                "emails": emails[c.id],
                 "phone": c.phone,
                 "company": c.company,
                 "role": c.role,
@@ -173,7 +190,6 @@ async def create_contact(contact: ContactUpsertRequest):
     try:
         new_contact = Contact(
             name=contact.name,
-            email=contact.email,
             phone=contact.phone,
             company=contact.company,
             role=contact.role,
@@ -182,6 +198,7 @@ async def create_contact(contact: ContactUpsertRequest):
         )
         db.add(new_contact)
         db.flush()
+        set_emails(db, new_contact, _requested_emails(contact))
         _insert_junctions(new_contact.id, contact.projects, contact.tags, contact.files, db)
         db.commit()
         return {"message": "Contact created successfully.", "id": new_contact.id}
@@ -202,7 +219,7 @@ async def update_contact(contact_id: str, contact: ContactUpsertRequest):
         if not existing:
             raise HTTPException(status_code=404, detail=f"Contact {contact_id} not found.")
         existing.name = contact.name
-        existing.email = contact.email
+        set_emails(db, existing, _requested_emails(contact))
         existing.phone = contact.phone
         existing.company = contact.company
         existing.role = contact.role

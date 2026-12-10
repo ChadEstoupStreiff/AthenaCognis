@@ -141,7 +141,11 @@ export function canSubmitForm(
     ToggleSwitchModule,
   ],
   template: `
-    <section class="group" id="auth">
+    <section
+      class="group"
+      id="auth"
+      data-keywords="login sign in password passkey webauthn security lock cookie session devices https logout"
+    >
       <div class="heading">
         <h2>Authentication</h2>
         @if (status(); as current) {

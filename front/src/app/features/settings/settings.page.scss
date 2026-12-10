@@ -53,6 +53,21 @@
   }
 }
 
+.search-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  p-iconfield,
+  input {
+    width: 100%;
+  }
+
+  small {
+    font-size: calc(12px * var(--ac-font-scale));
+  }
+}
+
 .saved {
   font-size: calc(12px * var(--ac-font-scale));
 }
@@ -114,4 +129,9 @@
       min-height: 44px;
     }
   }
+}
+
+// Settings filtered out by the search bar (elements of the section components).
+:host ::ng-deep .ac-search-hidden {
+  display: none !important;
 }

@@ -1,4 +1,4 @@
-"""Mail & people tools: mail_thread, draft_mail, add_contact, update_contact."""
+"""Mail & people tools: mail_thread, draft_mail (with attachments), add_contact, update_contact."""
 
 from datetime import datetime
 from pathlib import Path
@@ -6,8 +6,9 @@ from pathlib import Path
 import pytest
 from conftest import SessionFactory
 
-from controllers.assistant import people_tools, read_tools
+from controllers.assistant import people_tools, read_tools, scratch_tools
 from controllers.assistant.registry import ToolArgs, ToolError
+from controllers.mail import uploads
 from db.models import Contact, MailAccount, MailDraft, MailMessage
 
 
@@ -91,6 +92,37 @@ def test_update_mail_draft_changes_only_given_fields(mailbox: None, session_fact
     with pytest.raises(ToolError, match="not found"):
         people_tools.update_mail_draft(ToolArgs({"draft_id": "gone", "body": "x"}))
 
+def test_draft_attachments_add_and_remove(
+    mailbox: None, assistant_env: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """
+    Attach library and temporary files to a draft, add and remove them later, refuse unknown ones
+
+    Args:
+        mailbox (None): test mail
+        assistant_env (Path): library root
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+        tmp_path (Path): temporary folder
+    Returns:
+        None
+    """
+    monkeypatch.setattr(uploads, "UPLOAD_DIR", tmp_path / "uploads")
+    report = assistant_env / "2026-01-01" / "docs" / "report.pdf"
+    report.parent.mkdir(parents=True)
+    report.write_bytes(b"%PDF")
+    notes = str(scratch_tools.create_temp_file(ToolArgs({"name": "Notes", "content": "# Notes"}))["path"])
+    saved = people_tools.draft_mail(ToolArgs({"to": ["bob@x.org"], "body": "Hi", "attachments": [str(report), notes]}))
+    assert saved["attachments"] == ["report.pdf", "Notes.md"]
+    updated = people_tools.update_mail_draft(
+        ToolArgs({"draft_id": saved["draft_id"], "remove_attachments": ["report.pdf"], "add_attachments": [notes]})
+    )
+    assert updated["attachments"] == ["Notes.md", "Notes.md"]
+    with pytest.raises(ToolError, match="No attachment named"):
+        people_tools.update_mail_draft(ToolArgs({"draft_id": saved["draft_id"], "remove_attachments": ["x.pdf"]}))
+    with pytest.raises(ToolError, match="No library file"):
+        people_tools.draft_mail(ToolArgs({"to": ["bob@x.org"], "body": "Hi", "attachments": ["missing.pdf"]}))
+
+
 def test_new_draft_needs_a_recipient(mailbox: None) -> None:
     """
     Refuse a new mail without recipient, and an unknown sending account
@@ -108,7 +140,7 @@ def test_new_draft_needs_a_recipient(mailbox: None) -> None:
 
 def test_contacts_add_and_update(assistant_env: Path, session_factory: SessionFactory) -> None:
     """
-    Add a contact, refuse a duplicate email, update fields and append notes
+    Add a contact, refuse a duplicate email (extras too), update fields, add an email and notes
 
     Args:
         assistant_env (Path): test environment
@@ -120,7 +152,10 @@ def test_contacts_add_and_update(assistant_env: Path, session_factory: SessionFa
     with pytest.raises(ToolError, match="already exists"):
         people_tools.add_contact(ToolArgs({"name": "Ada", "email": "ADA@x.org"}))
     people_tools.update_contact(ToolArgs({"id": added["id"], "company": "Babbage Ltd", "add_note": "Met in London"}))
-    people_tools.update_contact(ToolArgs({"id": added["id"], "add_note": "Likes engines"}))
+    updated = people_tools.update_contact(ToolArgs({"id": added["id"], "add_note": "Likes engines", "add_email": "ada@home.org"}))
+    assert updated["other_emails"] == ["ada@home.org"]
+    with pytest.raises(ToolError, match="already exists"):
+        people_tools.add_contact(ToolArgs({"name": "Ada", "email": "Ada@Home.org"}))
     with session_factory() as db:
         contact = db.get(Contact, added["id"])
         assert (contact.company, contact.role) == ("Babbage Ltd", "Analyst")

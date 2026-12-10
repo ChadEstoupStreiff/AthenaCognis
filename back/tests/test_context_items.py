@@ -22,6 +22,7 @@ from controllers.assistant.context_items import (
 from controllers.ChatManager import ChatManager
 from tools.prompts import get_prompt
 from db.models import (
+    CalendarRecord,
     ChatMessage,
     ChatSession,
     Contact,
@@ -58,6 +59,11 @@ def data(session_factory: SessionFactory, monkeypatch: pytest.MonkeyPatch, tmp_p
                 Contact(id="c1", name="Ada Lovelace", email="ada@example.org", notes="Prefers mail"),
                 Task(id="t1", title="Write budget", end_date=datetime(2026, 3, 1)),
                 Task(id="t2", title="Old thing", completed=datetime(2026, 1, 1)),
+                CalendarRecord(
+                    id="r1", project="Alpha", date=datetime(2026, 2, 3), time_spent=1.5, title="Budget call",
+                    location="Room 4",
+                ),
+                CalendarRecord(id="r2", project="Alpha", date=datetime(2026, 2, 5), time_spent=2, title="Coding"),
             ]
         )
         db.flush()
@@ -195,3 +201,22 @@ def test_attachments_are_listed_by_reference_when_the_read_tool_is_on(
     assert ATTACHED_HEADER in text
     assert "- task:t1 (Write budget)" in text and f"- file:{note} ({note.name})" in text
     assert "--- Task ---" not in text and "--- File:" not in text
+
+
+def test_search_time_entries_newest_first(data: Path) -> None:
+    """
+    List time entries newest first; filter on title, description or project
+    """
+    assert [item.ref for item in search_items("calendar", None)] == ["r2", "r1"]
+    found = search_items("calendar", "budget")
+    assert [(item.title, item.subtitle, item.date) for item in found] == [("Budget call", "Alpha · 1.5 h", "2026-02-03")]
+
+
+def test_time_entries_render_and_parse_as_attachments(data: Path) -> None:
+    """
+    Render an attached time entry and keep it when reading stored attachments
+    """
+    block = render_attachment(Attachment("calendar", "r1", "Budget call"))
+    assert "--- Time entry ---" in block and "Hours: 1.5" in block and "Room 4" in block
+    raw = json.dumps([{"kind": "calendar", "ref": "r1", "title": "Budget call"}])
+    assert parse_attachments(raw) == [Attachment("calendar", "r1", "Budget call")]

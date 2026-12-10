@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import views.mail
+from controllers.contact_emails import set_emails
 from controllers.mail import (
     activity_flags,
     ai_routing,
@@ -754,6 +755,29 @@ def test_parse_reset_time(value: object, expected: timedelta) -> None:
         None
     """
     assert activity_flags.parse_reset(value) == expected
+
+
+def test_extra_contact_emails_match_mail(client: TestClient) -> None:
+    """
+    Treat mail from any address of a contact as from that contact
+
+    Returns:
+        None
+    """
+    seed([parsed(1, "ann@x.org"), parsed(2, "ann@home.org"), parsed(3, "bob@x.org")])
+    with store.session_scope() as session:
+        contact = Contact(id="c-ann", name="Ann", email="ann@x.org")
+        session.add(contact)
+        session.flush()
+        set_emails(session, contact, ["ann@x.org", "Ann@Home.org"])
+    rows = client.get("/mail/messages", params={"view": "all"}).json()
+    assert {row["sender_email"]: row["contact_id"] for row in rows} == {
+        "ann@x.org": "c-ann",
+        "ann@home.org": "c-ann",
+        "bob@x.org": None,
+    }
+    mine = client.get("/mail/messages", params={"view": "all", "contact_id": "c-ann"}).json()
+    assert [row["subject"] for row in mine] == ["Mail 2", "Mail 1"]
 
 
 def test_rows_carry_the_sender_contact_for_its_photo(client: TestClient) -> None:

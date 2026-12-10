@@ -1,4 +1,8 @@
-<section class="group" id="providers">
+<section
+  class="group"
+  id="providers"
+  data-keywords="api keys tokens llm ai openai chatgpt gpt mistral gemini google claude anthropic groq deepseek ollama local models custom openai compatible base url usage cost billing rewrite answer style instruction tone"
+>
   <div class="heading">
     <h2>Providers &amp; keys</h2>
     <span class="heading-actions">
@@ -24,9 +28,28 @@
     </span>
   </div>
   <ac-token-usage-dialog [(visible)]="usageOpen" />
+  <ac-ai-routing [tasks]="['refractor']" />
+  <div class="row stacked">
+    <div class="label">
+      <strong>Answer style</strong
+      ><small class="ac-muted"
+        >Instruction added to every text and assistant request (not OCR, captions or transcription,
+        which must stay verbatim). Empty = no instruction.</small
+      >
+    </div>
+    <textarea
+      pTextarea
+      [rows]="2"
+      [autoResize]="true"
+      [ngModel]="text('ai_style_instruction')"
+      (ngModelChange)="save('ai_style_instruction', $event)"
+      aria-label="Answer style instruction"
+    ></textarea>
+  </div>
   <p class="ac-muted intro">
     Keys are stored in the backend database. “Check” calls the provider from this browser. AI
-    routing offers a provider only once its key is set, with the models the provider reports.
+    routing blocks (in each section) offer a provider only once its key is set, with the models the
+    provider reports.
   </p>
   @if (models.error(); as error) {
     <p-tag severity="danger" [value]="'Model reload failed: ' + error" />

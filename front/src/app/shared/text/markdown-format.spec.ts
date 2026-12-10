@@ -6,6 +6,7 @@ import {
   parseImage,
   renderImage,
   setHeading,
+  setLinePrefix,
   styledSpan,
   type TextEdit,
   toggleLineMarker,
@@ -135,5 +136,18 @@ describe('parseImage / renderImage', () => {
 
   it('rejects text that is not a single image', () => {
     expect(parseImage('see ![a](b) here')).toBeNull();
+  });
+});
+
+describe('setLinePrefix', () => {
+  it('replaces an existing block prefix and puts the cursor at the line end', () => {
+    const doc = 'a\n- [ ] task\nb';
+    const edit = setLinePrefix(doc, 4, 4, '## ');
+    expect(edit.insert).toBe('## task');
+    expect(edit.selectFrom).toBe(edit.from + edit.insert.length);
+  });
+
+  it('turns an empty line into a heading', () => {
+    expect(setLinePrefix('', 0, 0, '# ').insert).toBe('# ');
   });
 });

@@ -48,6 +48,11 @@
   border-radius: 999px;
   font-size: calc(12px * var(--ac-font-scale));
 
+  a i {
+    color: var(--ac-muted);
+    font-size: calc(11px * var(--ac-font-scale));
+  }
+
   button {
     display: inline-flex;
     padding: 2px;

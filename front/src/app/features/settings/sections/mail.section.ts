@@ -7,6 +7,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { VIEW_META } from '../../mail/mail-model';
 import { MailAccountsComponent } from './mail-accounts.section';
+import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 
 const AUTO_PREVIEW = 'mail_auto_preview';
@@ -79,6 +80,7 @@ const DOWNLOAD_IMAGES = {
 @Component({
   selector: 'ac-mail-section',
   imports: [
+    AiRoutingComponent,
     FormsModule,
     InputNumberModule,
     InputTextModule,
@@ -87,8 +89,13 @@ const DOWNLOAD_IMAGES = {
     MailAccountsComponent,
   ],
   template: `
-    <section class="group" id="mail">
+    <section
+      class="group"
+      id="mail"
+      data-keywords="email inbox imap smtp accounts fetch sync unread badge signatures images trash retention preview folders rules"
+    >
       <h2>Mail</h2>
+      <ac-ai-routing [tasks]="['mail', 'mail_preview', 'mail_routing']" />
       <ac-mail-accounts />
       <div class="row">
         <div class="label">
@@ -162,11 +169,11 @@ const DOWNLOAD_IMAGES = {
           [ariaLabel]="collapseSignature.label"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="ai summary title automatic">
         <div class="label">
           <strong>Auto-generate Mail Preview</strong
           ><small class="ac-muted"
-            >AI title and 40-word summary of new mail (model: AI routing → Mail
+            >AI title and 40-word summary of new mail (model: AI routing above → Mail
             Preview).</small
           >
         </div>

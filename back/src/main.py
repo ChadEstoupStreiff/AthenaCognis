@@ -21,6 +21,9 @@ from controllers.ActivityGenerationManager import (
     start_scheduler,
 )
 from controllers.TranscriptionManager import TranscriptionManager
+from controllers.MeetingManager import MeetingManager
+from controllers.MeetingNotesManager import MeetingNotesManager
+from controllers.meetings.live import LiveTranscriber
 from controllers.notifications.dispatcher import NotificationDispatcher
 from controllers.notifications.scheduler import NotificationScheduler
 from controllers.InsightStats import collect_insights
@@ -33,6 +36,7 @@ from db.migrate import (
     backfill_thread_roots,
     migrate_activity_flags,
     migrate_calendar_projects,
+    migrate_contact_emails,
 )
 from db.models import Base, CalendarRecord, Summary, Contact, Task, KanbanBoard
 from fastapi import FastAPI
@@ -88,6 +92,10 @@ app.include_router(views.ocr.router)
 import views.transcription
 
 app.include_router(views.transcription.router)
+
+import views.meetings
+
+app.include_router(views.meetings.router)
 
 import views.summarize
 
@@ -355,6 +363,7 @@ if __name__ == "__main__":
     backfill_thread_roots(DB().engine)
     migrate_activity_flags(DB().engine)
     migrate_calendar_projects(DB().engine)
+    migrate_contact_emails(DB().engine)
     create_default_values()
     setup_activity_project()
 
@@ -363,6 +372,8 @@ if __name__ == "__main__":
     register_heif_opener()
     for job_manager in (
         TranscriptionManager,
+        MeetingManager,
+        MeetingNotesManager,
         SummarizeManager,
         MailManager,
         DocumentTreeManager,
@@ -372,6 +383,7 @@ if __name__ == "__main__":
     ):
         job_manager.start()
     start_scheduler()
+    LiveTranscriber.start(views.settings.get_setting)
     mail_service.NEW_MAIL_HOOK = MailManager.queue_new_mail
     OutboxSender.start()
     MailAutoFetcher.start(views.settings.get_setting)

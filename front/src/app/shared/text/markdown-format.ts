@@ -79,6 +79,26 @@ function editLines(
 }
 
 /**
+ * Give the touched lines a block prefix (heading, list, task, quote), replacing any they had.
+ *
+ * @param doc - Document.
+ * @param from - Selection start.
+ * @param to - Selection end.
+ * @param prefix - New prefix (`''` makes plain text).
+ * @returns Edit with the cursor at the end of the last line.
+ */
+export function setLinePrefix(doc: string, from: number, to: number, prefix: string): TextEdit {
+  const edit = editLines(doc, from, to, (lines) =>
+    lines.map(
+      (line) =>
+        `${prefix}${line.replace(HEADING_PATTERN, '').replace(LIST_PATTERN, '').replace(QUOTE_PATTERN, '')}`,
+    ),
+  );
+  const cursor = edit.from + edit.insert.length;
+  return { ...edit, selectFrom: cursor, selectTo: cursor };
+}
+
+/**
  * Wrap the selection in markers, or unwrap it when it already is wrapped.
  *
  * @param doc - Document.

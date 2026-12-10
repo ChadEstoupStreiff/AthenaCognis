@@ -152,6 +152,68 @@ class TranscriptionTask(JobTask):
     __tablename__ = "TranscriptionTask"
 
 
+class Meeting(Base):
+    """Recorded or uploaded meeting: audio, live and final transcripts, speaker names."""
+
+    __tablename__ = "meeting"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    # "live" (recorded in the browser), "upload" (audio or video file) or "library"
+    # (library file carrying the linked tag, transcribed in place).
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Library file of a "library" meeting.
+    library_file: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    # new | recording | processing | ready | failed ("interrupted" derives from last_chunk_at).
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Audio file name inside the meeting folder.
+    audio_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    original_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Live audio: next chunk expected and PCM bytes written (WAV data size).
+    next_chunk: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    audio_bytes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_chunk_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    duration: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    language: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # JSON lists of {start, end, text, speaker}.
+    live_segments: Mapped[str | None] = mapped_column(
+        TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
+    segments: Mapped[str | None] = mapped_column(
+        TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
+    # JSON {speaker label: name}.
+    speakers: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # JSON {kind: markdown} of the AI notes (summary, notes, todos...).
+    notes: Mapped[str | None] = mapped_column(
+        TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
+    # JSON list of library paths written by "Save to library".
+    saved_files: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    error: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+
+class MeetingTask(JobTask):
+    """Final pass (full transcription + diarization) of a meeting; file = meeting id."""
+
+    __tablename__ = "meeting_task"
+
+    # JSON {"mode": "full" | "speakers", "notes": null | [kinds]}.
+    params: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+
+class MeetingNotesTask(JobTask):
+    """AI notes (summary, notes, to-dos...) of a meeting; file = meeting id."""
+
+    __tablename__ = "meeting_notes_task"
+
+    # JSON {"kinds": [kinds]}, null = the kinds picked in Settings.
+    params: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+
 class Tag(Base):
     __tablename__ = "Tag"
 
@@ -466,12 +528,25 @@ class Contact(Base):
         String(255), primary_key=True, default=lambda: str(uuid.uuid4()), index=True
     )
     name = Column(String(255), nullable=False)
-    email = Column(String(255), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     phone = Column(String(64), nullable=True)
     company = Column(String(255), nullable=True)
     role = Column(String(255), nullable=True)
     description = Column(TEXT, nullable=True)
     notes = Column(TEXT, default="")
+
+
+class ContactEmail(Base):
+    """Extra email address of a contact (Contact.email stays the primary one)"""
+
+    __tablename__ = "ContactEmail"
+
+    contact_id = mapped_column(
+        ForeignKey("Contact.id", ondelete="CASCADE", onupdate="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), primary_key=True, index=True)
 
 
 class ContactFile(Base):
@@ -528,6 +603,23 @@ class TaskContact(Base):
         primary_key=True,
         index=True,
     )
+
+
+class TaskAttachment(Base):
+    """Task, mail or meeting attached to a task (files, people and time entries have their own tables)."""
+
+    __tablename__ = "TaskAttachment"
+
+    task_id = mapped_column(
+        ForeignKey("Task.id", ondelete="CASCADE", onupdate="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    # "task", "mail" or "meeting".
+    kind = Column(String(16), primary_key=True)
+    ref = Column(String(255), primary_key=True)
+    # Title when attached (shown even if the item is gone).
+    title = Column(String(512), nullable=False)
 
 
 class CalendarContact(Base):

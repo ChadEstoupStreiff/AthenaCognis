@@ -38,7 +38,10 @@ export interface Tag {
 export interface ContactSummary {
   readonly id: string;
   readonly name: string;
+  /** Primary address (first of `emails`). */
   readonly email: string | null;
+  /** Every address, primary first (`GET /contacts` and `GET /contacts/{id}` only). */
+  readonly emails?: readonly string[];
   readonly phone: string | null;
   readonly company: string | null;
   readonly role: string | null;
@@ -48,6 +51,7 @@ export interface ContactSummary {
 
 /** Contact with its links (`GET /contacts/{id}`). */
 export interface ContactDetail extends ContactSummary {
+  readonly emails: readonly string[];
   readonly projects: readonly string[];
   readonly tags: readonly string[];
   readonly files: readonly string[];
@@ -56,7 +60,8 @@ export interface ContactDetail extends ContactSummary {
 /** Body of `POST/PUT /contacts` (PUT replaces links too). */
 export interface ContactUpsert {
   readonly name: string;
-  readonly email: string | null;
+  /** Every address, primary first (replaces them all). */
+  readonly emails: readonly string[];
   readonly phone: string | null;
   readonly company: string | null;
   readonly role: string | null;

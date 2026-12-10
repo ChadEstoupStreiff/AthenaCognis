@@ -1,0 +1,81 @@
+.pass {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: var(--ac-radius);
+  background: var(--ac-panel-background);
+
+  ::ng-deep .p-progressbar {
+    height: 8px;
+  }
+}
+
+.pass-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+
+  .step {
+    position: relative;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--p-highlight-background);
+    font-size: calc(12px * var(--ac-font-scale));
+    font-variant-numeric: tabular-nums;
+    cursor: help;
+
+    &:focus-visible {
+      outline: 2px solid var(--p-primary-color);
+    }
+
+    &:hover .steps,
+    &:focus .steps {
+      display: block;
+    }
+  }
+}
+
+.steps {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 10;
+  display: none;
+  min-width: 260px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 10px;
+  background: var(--ac-panel-background);
+  box-shadow: var(--ac-shadow);
+  font-weight: 400;
+  list-style: none;
+  white-space: nowrap;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+    color: var(--ac-muted);
+  }
+
+  i {
+    width: 14px;
+    font-size: 0.8em;
+  }
+
+  .done i {
+    color: var(--p-green-500);
+  }
+
+  .current {
+    color: var(--p-text-color);
+    font-weight: 600;
+  }
+}

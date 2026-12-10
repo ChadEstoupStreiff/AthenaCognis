@@ -1,0 +1,34 @@
+.token {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+
+  p-password {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.check-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: calc(13px * var(--ac-font-scale));
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+  }
+}
+
+.good i {
+  color: var(--p-green-500);
+}
+
+.bad,
+.bad i {
+  color: var(--p-red-500);
+}

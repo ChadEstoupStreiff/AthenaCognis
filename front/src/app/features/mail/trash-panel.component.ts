@@ -81,6 +81,12 @@ import { MailTrashStore } from './trash.store';
     </ul>
   `,
   styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
     .empty {
       margin: 8px 0;
     }
@@ -95,10 +101,12 @@ import { MailTrashStore } from './trash.store';
       gap: 8px;
       margin: 0;
       padding: 0;
+      min-height: 0;
       overflow-y: auto;
       list-style: none;
     }
     li {
+      flex-shrink: 0;
       display: flex;
       flex-direction: column;
       gap: 4px;

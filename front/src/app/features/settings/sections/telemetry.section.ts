@@ -36,7 +36,11 @@ const COLLECTED = [
   selector: 'ac-telemetry-section',
   imports: [ButtonModule, TagModule],
   template: `
-    <section class="group" id="telemetry">
+    <section
+      class="group"
+      id="telemetry"
+      data-keywords="analytics usage statistics privacy data collection"
+    >
       <h2>Telemetry</h2>
       <p class="ac-muted intro">
         Anonymous counters, at most once a day. No file names, content, keys or personal data. To

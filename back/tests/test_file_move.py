@@ -5,7 +5,7 @@ import pytest
 
 import views.files as files_view
 from db.models import PinnedFile
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 OLD_PATH = "/shared/2026-11-25/notes/Draft.md"
 NEW_PATH = "/shared/2026-11-25/notes/Final.md"

@@ -23,7 +23,7 @@ NOTE_KIND = "note"
 USER_FILE_SOURCE = "manual"
 AGENT_FILE_SOURCE = "agent"
 TOKEN_SEPARATOR = ":"
-ITEM_FORMAT = 'Items are "kind:ref": file:<path>, task:<id>, mail:<id>, contact:<id>, project:<name>.'
+ITEM_FORMAT = 'Items are "kind:ref": file:<path>, task:<id>, mail:<id>, contact:<id>, project:<name>, meeting:<id>, calendar:<id>.'
 
 HistoryMessage = Mapping[str, object]
 

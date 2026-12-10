@@ -250,6 +250,7 @@ export function toUpsert(task: TaskDetail, patch: Partial<TaskUpsert> = {}): Tas
     calendars: task.calendars,
     contacts: task.contacts,
     dependencies: task.dependencies,
+    attachments: task.attachments ?? [],
     start_date: task.start_date,
     end_date: task.end_date,
     priority: task.priority,

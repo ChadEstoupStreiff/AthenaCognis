@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import or_
 
 from controllers.assistant.config import load_config
+from controllers.contact_emails import email_search, emails_by_contact
 from controllers.assistant.registry import START_PARAM, Tool, ToolArgs, ToolError, ToolParam, always_taints, paged_text
 from controllers.FileManager import FileManager
 from controllers.SummarizeManager import SummarizeManager
@@ -266,14 +267,16 @@ def contact_rows(query: str | None, limit: int) -> list[JsonRow]:
             statement = statement.filter(
                 or_(
                     Contact.name.ilike(pattern),
-                    Contact.email.ilike(pattern),
+                    email_search(pattern),
                     Contact.company.ilike(pattern),
                     Contact.role.ilike(pattern),
                 )
             )
+        contacts = statement.order_by(Contact.name).limit(limit).all()
+        emails = emails_by_contact(db, contacts)
         return [
-            {"id": contact.id, "name": contact.name, "email": contact.email, "company": contact.company, "role": contact.role}
-            for contact in statement.order_by(Contact.name).limit(limit).all()
+            {"id": contact.id, "name": contact.name, "email": ", ".join(emails[contact.id]), "company": contact.company, "role": contact.role}
+            for contact in contacts
         ]
 
 

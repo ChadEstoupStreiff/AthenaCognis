@@ -34,7 +34,7 @@ import {
   splitExtension,
 } from '@domain/files';
 import { formatFileTime, formatLocalDate, parseLocalDate } from '@domain/time';
-import { ACTIVITY_PROJECT } from '@domain/contracts';
+import { ACTIVITY_PROJECT, type ContextItem } from '@domain/contracts';
 import { ActivityApi } from '../../core/activity/activity.api';
 import { FileDetailsApi } from '../../core/files/file-details.api';
 import { FilesApi } from '../../core/files/files.api';
@@ -55,9 +55,11 @@ import {
   toggleTask,
 } from '../../shared/text/markdown-structure';
 import { AiAssistComponent } from '../../shared/ui/ai-assist.component';
+import { ContextPickerComponent } from '../assistant/context-picker.component';
 import {
   type FileUploader,
   MarkdownEditorComponent,
+  type SlashCommand,
 } from '../../shared/ui/markdown-editor.component';
 import { MarkdownToolbarComponent } from '../../shared/ui/markdown-toolbar.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
@@ -69,7 +71,7 @@ import { NoteCompletions } from './note-completions';
 import { type ExportFormat, NoteExport } from './note-export';
 import { NoteHistoryDialogComponent } from './note-history-dialog.component';
 import { filterNotes, groupNotesByDay, splitPinned } from './note-list';
-import { fileMarkdown } from './note-references';
+import { fileMarkdown, smartLinkMarkdown } from './note-references';
 import { NoteRelations } from './note-relations';
 import { NoteScrollSync } from './note-scroll-sync';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
@@ -158,6 +160,7 @@ function messageOf(error: unknown): string | undefined {
     SelectButtonModule,
     TooltipModule,
     AiAssistComponent,
+    ContextPickerComponent,
     FilePickerDialogComponent,
     MarkdownEditorComponent,
     MarkdownToolbarComponent,
@@ -221,6 +224,7 @@ export class NotesPage {
   protected readonly sidebarCollapsed = signal(storedFlag(SIDEBAR_COLLAPSED_KEY, false));
   protected readonly showHistory = signal(false);
   protected readonly showEmbedPicker = signal(false);
+  protected readonly showSmartLink = signal(false);
   protected readonly aiContext = AI_CONTEXT;
   protected readonly aiSource = (): string => this.editor()?.selectedText() ?? this.content();
   protected readonly notePath = computed(() => {
@@ -241,6 +245,34 @@ export class NotesPage {
     { label: 'HTML', icon: 'pi pi-code', command: () => void this.exportNote('html') },
     { label: 'PDF (print)', icon: 'pi pi-file-pdf', command: () => void this.exportNote('pdf') },
     { label: 'Word (.doc)', icon: 'pi pi-file-word', command: () => void this.exportNote('word') },
+  ];
+
+  /** Note-specific entries of the rich text `/` menu. */
+  protected readonly slashCommands: readonly SlashCommand[] = [
+    {
+      label: 'Link',
+      icon: 'pi pi-link',
+      description: 'Link a task, mail, post-it, file, person, project, meeting or time entry',
+      run: (): void => {
+        this.showSmartLink.set(true);
+      },
+    },
+    {
+      label: 'Embed file',
+      icon: 'pi pi-paperclip',
+      description: 'Preview card of a library file',
+      run: (): void => {
+        this.showEmbedPicker.set(true);
+      },
+    },
+    {
+      label: 'Agenda of the day',
+      icon: 'pi pi-calendar',
+      description: "Events of the post-it's day",
+      run: (): void => {
+        void this.insertAgenda();
+      },
+    },
   ];
 
   /** Every note (assets in `notes/<note>/assets` are skipped). */
@@ -571,6 +603,18 @@ export class NotesPage {
     });
     if (cards.length > 0) {
       this.editor()?.block(cards.join('\n'));
+    }
+  }
+
+  /**
+   * Insert links to the items picked in the smart link dialog at the cursor.
+   *
+   * @param items - Picked items.
+   */
+  protected insertSmartLinks(items: readonly ContextItem[]): void {
+    const links = items.flatMap((item) => smartLinkMarkdown(item) ?? []);
+    if (links.length > 0) {
+      this.editor()?.insert(links.join(' '));
     }
   }
 

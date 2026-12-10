@@ -21,12 +21,14 @@ import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import type { ContextItem, ContextKind } from '@domain/contracts';
+import { fileNameOf } from '@domain/files';
 import { ChatApi } from '../../core/chat/chat.api';
+import { FileSearchPickerComponent } from '../../shared/files/file-search-picker.component';
 import { attachmentKey, CONTEXT_KINDS } from './context-kinds';
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-/** Search tasks, mail, post-its, people or projects and pick some to attach to a message. */
+/** Smart link picker: search tasks, mail, post-its, files, people, projects, meetings or time entries and pick some. */
 @Component({
   selector: 'ac-context-picker',
   imports: [
@@ -38,13 +40,15 @@ const SEARCH_DEBOUNCE_MS = 250;
     InputIconModule,
     InputTextModule,
     SelectButtonModule,
+    FileSearchPickerComponent,
   ],
   template: `
     <p-dialog
-      header="Attach to the message"
+      [header]="header()"
       [modal]="true"
       [(visible)]="visible"
-      [style]="{ width: 'min(680px, 98vw)' }"
+      [style]="{ width: 'min(1100px, 98vw)' }"
+      [maximizable]="true"
       (onShow)="reset()"
     >
       <div class="filters">
@@ -62,39 +66,50 @@ const SEARCH_DEBOUNCE_MS = 250;
             <i [class]="option.icon" aria-hidden="true"></i> {{ option.label }}
           </ng-template>
         </p-selectbutton>
-        <p-iconfield>
-          <p-inputicon class="pi pi-search" />
-          <input
-            pInputText
-            [placeholder]="'Search ' + kindLabel().toLowerCase() + '…'"
-            [ngModel]="query()"
-            (ngModelChange)="search($event)"
-            aria-label="Search"
-          />
-        </p-iconfield>
-      </div>
-      <div class="list">
-        @for (item of results.value() ?? []; track item.kind + item.ref) {
-          <label class="row">
-            <p-checkbox
-              [binary]="true"
-              [ngModel]="selected().has(key(item))"
-              (ngModelChange)="toggle(item)"
+        @if (kind() !== 'file') {
+          <p-iconfield>
+            <p-inputicon class="pi pi-search" />
+            <input
+              pInputText
+              [placeholder]="'Search ' + kindLabel().toLowerCase() + '…'"
+              [ngModel]="query()"
+              (ngModelChange)="search($event)"
+              aria-label="Search"
             />
-            <span class="main">
-              <strong>{{ item.title }}</strong>
-              @if (item.subtitle) {
-                <small class="ac-muted">{{ item.subtitle }}</small>
-              }
-            </span>
-            @if (item.date) {
-              <small class="ac-muted date">{{ item.date }}</small>
-            }
-          </label>
-        } @empty {
-          <p class="ac-muted empty">{{ results.isLoading() ? 'Searching…' : 'Nothing found.' }}</p>
+          </p-iconfield>
         }
       </div>
+      @if (kind() === 'file') {
+        <ac-file-search-picker
+          [active]="visible() && kind() === 'file'"
+          [(selection)]="filePaths"
+        />
+      } @else {
+        <div class="list">
+          @for (item of results.value() ?? []; track item.kind + item.ref) {
+            <label class="row">
+              <p-checkbox
+                [binary]="true"
+                [ngModel]="selected().has(key(item))"
+                (ngModelChange)="toggle(item)"
+              />
+              <span class="main">
+                <strong>{{ item.title }}</strong>
+                @if (item.subtitle) {
+                  <small class="ac-muted">{{ item.subtitle }}</small>
+                }
+              </span>
+              @if (item.date) {
+                <small class="ac-muted date">{{ item.date }}</small>
+              }
+            </label>
+          } @empty {
+            <p class="ac-muted empty">
+              {{ results.isLoading() ? 'Searching…' : 'Nothing found.' }}
+            </p>
+          }
+        </div>
+      }
       <ng-template #footer>
         <p-button
           label="Cancel"
@@ -166,23 +181,38 @@ export class ContextPickerComponent {
 
   /** Dialog visibility. */
   readonly visible = model(false);
+  /** Dialog title. */
+  readonly header = input('Smart link');
   /** Kind shown when the dialog opens. */
-  readonly initialKind = input<ContextKind>('task');
+  readonly initialKind = input<ContextKind>('file');
   /** Picked items (several kinds can be picked in one go). */
   readonly chosen = output<ContextItem[]>();
 
   protected readonly kinds = [...CONTEXT_KINDS];
-  protected readonly kind = signal<ContextKind>('task');
+  protected readonly kind = signal<ContextKind>('file');
   protected readonly query = signal('');
   private readonly debouncedQuery = signal('');
   protected readonly selected = signal<ReadonlyMap<string, ContextItem>>(new Map());
-  protected readonly picked = computed(() => [...this.selected().values()]);
+  /** Files picked on the Files tab (Library search). */
+  protected readonly filePaths = signal<readonly string[]>([]);
+  protected readonly picked = computed<ContextItem[]>(() => [
+    ...this.selected().values(),
+    ...this.filePaths().map((path) => ({
+      kind: 'file' as const,
+      ref: path,
+      title: fileNameOf(path),
+      subtitle: null,
+      date: null,
+    })),
+  ]);
   protected readonly kindLabel = computed(
     () => CONTEXT_KINDS.find((meta) => meta.kind === this.kind())?.label ?? '',
   );
   protected readonly results = resource({
     params: () =>
-      this.visible() ? { kind: this.kind(), query: this.debouncedQuery() } : undefined,
+      this.visible() && this.kind() !== 'file'
+        ? { kind: this.kind(), query: this.debouncedQuery() }
+        : undefined,
     loader: ({ params }) => this.chat.searchContext(params.kind, params.query),
   });
   protected readonly key = attachmentKey;
@@ -204,6 +234,7 @@ export class ContextPickerComponent {
   /** Start fresh on open, on the requested kind. */
   protected reset(): void {
     this.selected.set(new Map());
+    this.filePaths.set([]);
     this.kind.set(this.initialKind());
   }
 

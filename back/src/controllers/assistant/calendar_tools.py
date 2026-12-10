@@ -6,11 +6,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from controllers.activity.agenda_ics import (
-    CalendarError,
-    CalendarEvent,
-    calendar_events,
-)
+from controllers.activity.agenda_ics import CalendarError, CalendarEvent
 from controllers.activity.agenda_source import AgendaDataSource
 from controllers.activity.base import TimeRange
 from controllers.activity.generation_schedule import read_zone
@@ -195,19 +191,19 @@ def agenda_events(first: date, last: date) -> list[LocalEvent]:
     Raises:
         ToolError: when no calendar is linked or one cannot be read
     """
-    links = AGENDA.links(AGENDA.config())
-    if not links:
+    calendars = AGENDA.calendars(AGENDA.config())
+    if not calendars:
         raise ToolError("No calendar is linked. Link one in Activity → Agenda.")
     zone = read_zone(get_setting)
     start = datetime.combine(first, time.min, zone).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     end = datetime.combine(last + timedelta(days=1), time.min, zone).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     window = TimeRange(start, end)
     found: list[LocalEvent] = []
-    for provider, link in links:
+    for calendar in calendars:
         try:
-            found += [to_local(event, zone) for event in calendar_events(AGENDA.download(link), window)]
+            found += [to_local(event, zone) for event in AGENDA.events_of(calendar, window)]
         except CalendarError as error:
-            raise ToolError(f"Cannot read the {provider.label} calendar: {error}") from error
+            raise ToolError(f"Cannot read the {calendar.label} calendar: {error}") from error
     return sorted(found, key=lambda event: event.start)
 
 

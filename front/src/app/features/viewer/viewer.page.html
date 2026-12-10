@@ -58,8 +58,7 @@
         severity="secondary"
         pTooltip="Chat about this file"
         ariaLabel="Chat about this file"
-        routerLink="/assistant"
-        [queryParams]="{ attach: path() }"
+        (onClick)="chatAbout()"
       />
       @if (kind() === 'markdown') {
         <p-button

@@ -1,8 +1,32 @@
 <div class="settings" [class.nav-open]="sectionsNav.open()">
   <aside class="nav">
     <h1 class="ac-section-title">Settings</h1>
+    <div class="search-bar">
+      <p-iconfield>
+        <p-inputicon styleClass="pi pi-search" />
+        <input
+          pInputText
+          type="search"
+          placeholder="Search settings…"
+          aria-label="Search settings"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+          (keydown.escape)="query.set('')"
+        />
+      </p-iconfield>
+      @if (result(); as found) {
+        <small class="ac-muted" role="status">
+          @if (found.sections.size === 0) {
+            No setting matches “{{ query().trim() }}”.
+          } @else {
+            {{ found.matches }} {{ found.matches === 1 ? 'setting' : 'settings' }} in
+            {{ found.sections.size }} {{ found.sections.size === 1 ? 'section' : 'sections' }}
+          }
+        </small>
+      }
+    </div>
     <nav aria-label="Settings sections">
-      @for (section of sections; track section.id) {
+      @for (section of shownSections(); track section.id) {
         <button type="button" (click)="jump(section.id)">
           <i [class]="section.icon" aria-hidden="true"></i>{{ section.label }}
         </button>
@@ -16,7 +40,7 @@
     }
   </aside>
 
-  <div class="sections">
+  <div class="sections" #sectionsRoot>
     @if (updateCheck.available()) {
       <div class="update-banner" role="status">
         <p-message severity="info" icon="pi pi-cloud-download">
@@ -34,12 +58,12 @@
     <ac-auth-section />
     <ac-remote-access-section />
     <ac-navigation-section />
-    <ac-ai-section />
     <ac-providers-section />
     <ac-notifications-section />
     <ac-home-section />
     <ac-mail-section />
     <ac-library-section />
+    <ac-meetings-section />
     <ac-time-section />
     <ac-work-section />
     <ac-projects-section />

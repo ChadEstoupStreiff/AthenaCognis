@@ -40,7 +40,7 @@ from db.models import (
     Task,
     TaskHistory,
 )
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 UTC_ZONE = ZoneInfo("UTC")
 PARIS = ZoneInfo("Europe/Paris")

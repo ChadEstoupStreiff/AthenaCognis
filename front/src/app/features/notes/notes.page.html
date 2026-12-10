@@ -241,6 +241,7 @@
               [fileUploader]="isMarkdown() ? uploadFile : null"
               [completionSources]="isMarkdown() ? completions.sources : []"
               [richText]="isMarkdown() && layout() === 'rich'"
+              [slashCommands]="slashCommands"
               (valueChange)="onEdit($event)"
             />
           </div>
@@ -276,6 +277,11 @@
         [path]="path"
         [current]="content()"
         (restore)="restoreVersion($event)"
+      />
+      <ac-context-picker
+        [(visible)]="showSmartLink"
+        header="Link"
+        (chosen)="insertSmartLinks($event)"
       />
       <ac-file-picker-dialog
         [(visible)]="showEmbedPicker"

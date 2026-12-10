@@ -1,13 +1,16 @@
 """Add columns declared in the models but missing from existing tables."""
 
 import logging
+import re
 import uuid
 
 from sqlalchemy import Engine, String, inspect, text
+from sqlalchemy.orm import Session
 from sqlalchemy.schema import Column, CreateColumn
 
+from controllers.contact_emails import set_emails
 from controllers.mail.parser import thread_root_of
-from db.models import Base
+from db.models import Base, Contact
 
 MAIL_TABLE = "mail_message"
 FLAG_TABLE = "mail_activity_flag"
@@ -16,6 +19,8 @@ CALENDAR_TABLE = "CalendarRecord"
 CALENDAR_PROJECT_TABLE = "calendar_project"
 # Dialects whose VARCHAR length is enforced and can be changed with MODIFY COLUMN.
 WIDENABLE_DIALECTS = ("mysql", "mariadb")
+# Separators of several addresses typed in the single legacy contact email field.
+LEGACY_EMAIL_SEPARATOR = re.compile(r"[,;\s]+")
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +165,26 @@ def migrate_calendar_projects(engine: Engine) -> int:
     if linked:
         logger.info("Linked %d time entries to their project", linked)
     return linked
+
+
+def migrate_contact_emails(engine: Engine) -> int:
+    """
+    Split contact email fields holding several addresses into a primary and extra emails
+
+    Args:
+        engine (Engine): database engine (run after create_all)
+    Returns:
+        int: contacts split
+    """
+    with Session(engine) as session:
+        contacts = session.query(Contact).filter(Contact.email.isnot(None)).all()
+        split = [contact for contact in contacts if LEGACY_EMAIL_SEPARATOR.search((contact.email or "").strip())]
+        for contact in split:
+            set_emails(session, contact, LEGACY_EMAIL_SEPARATOR.split(contact.email or ""))
+        session.commit()
+    if split:
+        logger.info("Split the email field of %d contacts", len(split))
+    return len(split)
 
 
 def narrow_string_columns(engine: Engine) -> list[tuple[str, Column[object]]]:

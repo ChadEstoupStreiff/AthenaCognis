@@ -60,10 +60,8 @@
           <h1>{{ person.name }}</h1>
           <p class="ac-muted">{{ subtitle(person.role, person.company) }}</p>
           <div class="contact-links">
-            @if (person.email) {
-              <a [href]="'mailto:' + person.email"
-                ><i class="pi pi-envelope"></i>{{ person.email }}</a
-              >
+            @for (email of person.emails; track email) {
+              <a [href]="'mailto:' + email"><i class="pi pi-envelope"></i>{{ email }}</a>
             }
             @if (person.phone) {
               <a [href]="'tel:' + person.phone"><i class="pi pi-phone"></i>{{ person.phone }}</a>

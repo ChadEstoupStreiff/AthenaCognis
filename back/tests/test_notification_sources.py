@@ -21,7 +21,7 @@ from controllers.notifications.senders import deliver
 from controllers.notifications.system_checks import DiskWatch, UpdateWatch
 from controllers.update_check import UpdateStatus
 from db.models import Task
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 UTC_ZONE = ZoneInfo("UTC")
 GB = 1024**3

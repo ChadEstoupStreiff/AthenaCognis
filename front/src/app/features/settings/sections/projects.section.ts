@@ -6,7 +6,7 @@ import { ViewSettingComponent } from './view-setting';
   selector: 'ac-projects-section',
   imports: [ViewSettingComponent],
   template: `
-    <section class="group" id="projects">
+    <section class="group" id="projects" data-keywords="projects files view">
       <h2>Projects</h2>
       <ac-view-setting key="projects_default_representation_mode" label="Project files view" />
     </section>

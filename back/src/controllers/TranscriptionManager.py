@@ -6,6 +6,8 @@ from typing import TypedDict
 from sqlalchemy.orm import Session
 
 from controllers.JobManager import JobManager, run_python_script
+from controllers.meetings.final_pass import config_from, run_final_pass
+from controllers.meetings.transcript import to_plain_text
 from db import Transcription, TranscriptionTask, get_db
 from tools.ai import request_transcription
 from views.settings import get_setting
@@ -39,9 +41,10 @@ class LocalEngine:
 
 
 QWEN_ASR_MODELS = ("Qwen/Qwen3-ASR-0.6B", "Qwen/Qwen3-ASR-1.7B")
-# Provider value (setting "transcription_type") → local engine.
+# Provider of the meetings pipeline: faster-whisper + pyannote speakers.
+MEETING_ENGINE = "local"
+# Other provider values (setting "transcription_type") → local engine script.
 LOCAL_ENGINES: dict[str, LocalEngine] = {
-    "local": LocalEngine(APP_DIR / "whisper.py", "small"),
     "qwen_asr": LocalEngine(
         APP_DIR / "qwen_asr_transcribe.py", QWEN_ASR_MODELS[0], QWEN_ASR_MODELS
     ),
@@ -90,12 +93,30 @@ class TranscriptionManager(JobManager):
         Returns:
             str: transcription
         """
-        engine = LOCAL_ENGINES.get(str(get_setting("transcription_type", "local")))
+        provider = str(get_setting("transcription_type", MEETING_ENGINE))
+        if provider == MEETING_ENGINE:
+            return cls.transcribe_like_meetings(file)
+        engine = LOCAL_ENGINES.get(provider)
         if engine is not None:
             model = engine.pick_model(get_setting("transcription_model"))
             return run_python_script(engine.script, model, file)
         _, _, transcription = request_transcription("transcription", file)
         return str(transcription)
+
+    @classmethod
+    def transcribe_like_meetings(cls, file: str) -> str:
+        """
+        Transcribe with the meetings pipeline and the library's own transcription settings
+
+        Args:
+            file (str): media path
+        Returns:
+            str: timestamped lines, with speakers when detection is on
+        """
+        config = config_from(
+            get_setting, "transcription", bool(get_setting("transcription_diarization", True))
+        )
+        return to_plain_text(run_final_pass(Path(file), config).segments)
 
     @classmethod
     def delete_results(cls, db: Session, file: str) -> None:

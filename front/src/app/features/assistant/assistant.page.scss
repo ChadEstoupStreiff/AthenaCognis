@@ -280,6 +280,12 @@
   &:hover {
     border-color: var(--p-primary-color);
   }
+
+  i {
+    margin-left: 6px;
+    font-size: 0.8em;
+    opacity: 0.6;
+  }
 }
 
 .preset-menu {
@@ -292,6 +298,9 @@
 }
 
 .preset-item {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   padding: 8px 10px;
   border: none;
   border-radius: 8px;
@@ -304,6 +313,16 @@
 
   &:hover {
     background: var(--p-content-hover-background);
+  }
+
+  .preset-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  i {
+    font-size: 0.8em;
+    opacity: 0.6;
   }
 }
 

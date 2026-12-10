@@ -4,6 +4,7 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { PasswordModule } from 'primeng/password';
 import { TagModule } from 'primeng/tag';
+import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { ApiClient, backendUrl } from '../../../core/api/api-client';
 import { JobsStore } from '../../../core/jobs/jobs.store';
@@ -13,6 +14,7 @@ import { API_KEYS, modelCount } from '../ai-routing';
 import { ModelCatalogStore } from '../model-catalog.store';
 import { checkApiKey, type KeyCheck } from '../key-check';
 import { TokenUsageDialogComponent } from '../token-usage-dialog.component';
+import { AiRoutingComponent } from './ai-routing.component';
 import { CustomProvidersComponent } from './custom-providers.component';
 import { SettingsSection } from './settings-section';
 
@@ -23,7 +25,7 @@ interface OllamaModel {
   readonly modified_at?: string;
 }
 
-/** Cloud API keys, the Ollama server and custom providers. */
+/** Cloud API keys, the Ollama server, custom providers and app-wide AI options. */
 @Component({
   selector: 'ac-providers-section',
   imports: [
@@ -32,7 +34,9 @@ interface OllamaModel {
     InputTextModule,
     PasswordModule,
     TagModule,
+    TextareaModule,
     TooltipModule,
+    AiRoutingComponent,
     BytesPipe,
     CustomProvidersComponent,
     TokenUsageDialogComponent,

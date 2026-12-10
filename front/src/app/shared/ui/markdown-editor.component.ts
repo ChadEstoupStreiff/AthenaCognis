@@ -24,6 +24,7 @@ import {
   insertBlock,
   type LineMarker,
   setHeading,
+  setLinePrefix,
   toggleLineMarker,
   wrapSelection,
 } from '../text/markdown-format';
@@ -42,9 +43,17 @@ import {
   runCommand,
 } from './markdown-editor-commands';
 import { searchPanel } from './markdown-editor-search';
+import { blockHandles } from './markdown-block-handles';
 import { livePreview } from './markdown-live-preview';
+import {
+  BASE_SLASH_COMMANDS,
+  type SlashCommand,
+  slashCompletionSource,
+  slashMenu,
+} from './markdown-slash-commands';
 
 export type { EditorCommand, FileUploader } from './markdown-editor-commands';
+export type { SlashCommand } from './markdown-slash-commands';
 
 const LINK_PLACEHOLDER = 'link text';
 const LINK_SUFFIX = '](https://)';
@@ -120,8 +129,10 @@ export class MarkdownEditorComponent {
   readonly fileUploader = input<FileUploader | null>(null);
   /** Autocompletion sources (mentions, tags, emojis…). */
   readonly completionSources = input<readonly CompletionSource[]>([]);
-  /** Notion-like editing: Markdown rendered in place, raw only on the lines being edited. */
+  /** Notion-like editing: Markdown rendered in place, block handles and a `/` menu. */
   readonly richText = input(false);
+  /** Extra `/` menu entries (rich text only). */
+  readonly slashCommands = input<readonly SlashCommand[]>([]);
 
   /** Create the editor and keep text, theme and completions in sync. */
   constructor() {
@@ -140,7 +151,7 @@ export class MarkdownEditorComponent {
       this.view?.dispatch({ effects: this.themeCompartment.reconfigure(this.themeExtension()) });
     });
     effect(() => {
-      const extension = this.completionExtension(this.completionSources());
+      const extension = this.completionExtension();
       this.view?.dispatch({ effects: this.completionCompartment.reconfigure(extension) });
     });
     effect(() => {
@@ -221,10 +232,26 @@ export class MarkdownEditorComponent {
    * Insert a block (table, rule, code fence) on its own lines.
    *
    * @param block - Block text.
+   * @param cursorBack - Characters to move the cursor back from the end of the block.
    */
-  block(block: string): void {
+  block(block: string, cursorBack = 0): void {
     this.withView((view) => {
-      applyEdit(view, (doc, from, to) => insertBlock(doc, from, to, block));
+      applyEdit(view, (doc, from, to) => {
+        const edit = insertBlock(doc, from, to, block);
+        const cursor = edit.selectFrom - cursorBack;
+        return { ...edit, selectFrom: cursor, selectTo: cursor };
+      });
+    });
+  }
+
+  /**
+   * Give the current lines a block prefix (`# `, `- `, `- [ ] `, `> `; `''` for plain text).
+   *
+   * @param prefix - Prefix.
+   */
+  linePrefix(prefix: string): void {
+    this.withView((view) => {
+      applyEdit(view, (doc, from, to) => setLinePrefix(doc, from, to, prefix));
     });
   }
 
@@ -452,13 +479,49 @@ export class MarkdownEditorComponent {
   }
 
   /**
-   * Language data registering the completion sources.
+   * Language data registering the completion sources (plus the `/` menu in rich text).
    *
-   * @param sources - Sources.
    * @returns Extension.
    */
-  private completionExtension(sources: readonly CompletionSource[]): Extension {
+  private completionExtension(): Extension {
+    const sources: CompletionSource[] = [...this.completionSources()];
+    if (this.richText()) {
+      sources.push(slashCompletionSource(this.allSlashCommands(), () => this));
+    }
     return EditorState.languageData.of(() => sources.map((autocomplete) => ({ autocomplete })));
+  }
+
+  /**
+   * Entries of the `/` menu: built-ins, file upload when enabled, then the host's.
+   *
+   * @returns Commands.
+   */
+  allSlashCommands(): SlashCommand[] {
+    const upload: SlashCommand[] =
+      this.fileUploader() === null
+        ? []
+        : [
+            {
+              label: 'Upload file',
+              icon: 'pi pi-upload',
+              description: 'Upload files from this device',
+              run: () => {
+                this.pickFiles();
+              },
+            },
+          ];
+    return [...BASE_SLASH_COMMANDS, ...upload, ...this.slashCommands()];
+  }
+
+  /** Ask for files and upload them at the cursor. */
+  private pickFiles(): void {
+    const picker = document.createElement('input');
+    picker.type = 'file';
+    picker.multiple = true;
+    picker.addEventListener('change', () => {
+      void this.insertFiles(Array.from(picker.files ?? []));
+    });
+    picker.click();
   }
 
   /**
@@ -475,7 +538,7 @@ export class MarkdownEditorComponent {
       ...searchPanel(),
       ...this.formattingExtensions(),
       this.themeCompartment.of(this.themeExtension()),
-      this.completionCompartment.of(this.completionExtension(this.completionSources())),
+      this.completionCompartment.of(this.completionExtension()),
       this.livePreviewCompartment.of(this.livePreviewExtension()),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
@@ -491,7 +554,7 @@ export class MarkdownEditorComponent {
    * @returns Live preview, or nothing.
    */
   private livePreviewExtension(): Extension {
-    return this.richText() ? livePreview() : [];
+    return this.richText() ? [livePreview(), blockHandles(), slashMenu()] : [];
   }
 
   /**

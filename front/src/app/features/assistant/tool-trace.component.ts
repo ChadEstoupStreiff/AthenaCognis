@@ -20,6 +20,8 @@ const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'tag_file',
   'save_web_page_to_library',
   'download_file',
+  'create_temp_file',
+  'save_temp_file_to_library',
 ]);
 
 /** Actions box: the tool calls of one answer (like the Thinking box), each expandable to its raw result. */

@@ -42,7 +42,7 @@ def rag_index() -> Dict[str, object]:
 @router.get("/context/search")
 def search_context(kind: ContextKind, query: Optional[str] = None) -> List[Dict[str, object]]:
     """
-    Search tasks, mail, post-its, people or projects to attach to a message
+    Search tasks, mail, post-its, people, projects, meetings or time entries to attach or link
 
     Args:
         kind (ContextKind): item kind
@@ -244,9 +244,9 @@ def regenerate_answer(session_id: str, options: GenerationOptions) -> Dict[str, 
 
 
 class AttachmentModel(BaseModel):
-    """Task, mail, person or project attached to a message."""
+    """Task, mail, person, project, meeting or time entry attached to a message."""
 
-    kind: Literal["task", "mail", "contact", "project"]
+    kind: Literal["task", "mail", "contact", "project", "meeting", "calendar"]
     ref: str
     title: str
 

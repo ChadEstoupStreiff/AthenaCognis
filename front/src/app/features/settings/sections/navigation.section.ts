@@ -18,7 +18,11 @@ import { SettingsSection } from './settings-section';
   selector: 'ac-navigation-section',
   imports: [DragDropModule, FormsModule, ButtonModule, ToggleSwitchModule],
   template: `
-    <section class="group" id="navigation">
+    <section
+      class="group"
+      id="navigation"
+      data-keywords="sidebar menu navigation rail pages order hide show reorder"
+    >
       <div class="heading">
         <h2>Sidebar</h2>
         <p-button

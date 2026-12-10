@@ -8,7 +8,7 @@
   [dismissableMask]="true"
 >
   @if (shown !== null && !editing()) {
-    <ac-task-details [task]="shown" [allTasks]="allTasks()" />
+    <ac-task-details [task]="shown" [allTasks]="allTasks()" (opened)="visible.set(false)" />
   } @else {
     <form class="grid" (ngSubmit)="save()">
       <label class="field wide">
@@ -145,8 +145,26 @@
         />
       </label>
       <div class="field wide">
-        <span>Files</span>
+        <span>Attachments</span>
         <div class="files">
+          @for (item of state.attachments; track item.kind + ':' + item.ref) {
+            @let link = attachmentLink(item);
+            <span class="file">
+              <a
+                [routerLink]="link.commands"
+                [queryParams]="link.queryParams"
+                (click)="visible.set(false)"
+                ><i [class]="attachmentIcon(item.kind)" aria-hidden="true"></i> {{ item.title }}</a
+              >
+              <button
+                type="button"
+                [attr.aria-label]="'Detach ' + item.title"
+                (click)="detach(item)"
+              >
+                <i class="pi pi-times"></i>
+              </button>
+            </span>
+          }
           @for (path of state.files; track path) {
             <span class="file">
               <a [routerLink]="viewerOf(path)" (click)="visible.set(false)">{{ nameOf(path) }}</a>
@@ -160,11 +178,11 @@
             </span>
           }
           <p-button
-            label="Attach files…"
+            label="Attach…"
             icon="pi pi-paperclip"
             size="small"
             [text]="true"
-            (onClick)="picking.set(true)"
+            (onClick)="pickingContext.set(true)"
           />
         </div>
       </div>
@@ -211,9 +229,8 @@
   </ng-template>
 </p-dialog>
 
-<ac-file-picker-dialog
-  [(visible)]="picking"
-  title="Attach files to the task"
-  confirmLabel="Attach"
-  (picked)="attach($event)"
+<ac-context-picker
+  [(visible)]="pickingContext"
+  header="Attach to the task"
+  (chosen)="attachItemsPicked($event)"
 />

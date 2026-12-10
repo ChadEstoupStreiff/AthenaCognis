@@ -260,15 +260,19 @@ export function recipientLabel(email: string, contactName: string): string {
 /**
  * People contact names by lowercase address.
  *
- * @param contacts - Contacts (their email field may hold several addresses).
+ * @param contacts - Contacts (their `emails`, else their email field split into addresses).
  * @returns Map address → name.
  */
 export function contactNames(
-  contacts: readonly { readonly name: string; readonly email: string | null }[],
+  contacts: readonly {
+    readonly name: string;
+    readonly email: string | null;
+    readonly emails?: readonly string[];
+  }[],
 ): Map<string, string> {
   return new Map(
     contacts.flatMap((contact) =>
-      splitAddresses(contact.email ?? '').map((email): [string, string] => [
+      (contact.emails ?? splitAddresses(contact.email ?? '')).map((email): [string, string] => [
         email.toLowerCase(),
         contact.name,
       ]),

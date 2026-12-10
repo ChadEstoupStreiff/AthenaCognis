@@ -1,0 +1,288 @@
+<a routerLink="/meetings" class="back"
+  ><i class="pi pi-arrow-left" aria-hidden="true"></i> Meetings</a
+>
+
+@if (missing()) {
+  <p class="ac-muted">This meeting does not exist anymore.</p>
+}
+
+@if (meeting(); as current) {
+  <header class="head">
+    <input
+      pInputText
+      class="title"
+      [ngModel]="current.title"
+      (blur)="rename($any($event.target).value)"
+      (keydown.enter)="$any($event.target).blur()"
+      aria-label="Meeting title"
+    />
+    <div class="actions">
+      @if (segments().length > 0) {
+        <p-button
+          size="small"
+          label="Chat about it"
+          icon="pi pi-comments"
+          severity="secondary"
+          [outlined]="true"
+          pTooltip="Ask the assistant with this meeting attached"
+          (onClick)="chatAbout(current)"
+        />
+      }
+      @if (libraryPath(); as path) {
+        <p-button
+          size="small"
+          label="Open file"
+          icon="pi pi-external-link"
+          severity="secondary"
+          [outlined]="true"
+          (onClick)="openFile(path)"
+        />
+      }
+      @if (status() === 'interrupted' && !recorder.active()) {
+        <p-button
+          size="small"
+          label="Resume recording"
+          icon="pi pi-microphone"
+          [loading]="working()"
+          (onClick)="resume('mic')"
+        />
+        @if (canShareTab) {
+          <p-button
+            size="small"
+            size="small"
+            label="Resume mic + tab"
+            icon="pi pi-desktop"
+            severity="secondary"
+            [disabled]="working()"
+            (onClick)="resume('mic-tab')"
+          />
+        }
+        <p-button
+          size="small"
+          label="Stop and process"
+          icon="pi pi-stop-circle"
+          severity="secondary"
+          [disabled]="working()"
+          (onClick)="finish()"
+        />
+      }
+      @if (status() === 'new') {
+        <p-button
+          size="small"
+          label="Transcribe"
+          icon="pi pi-play"
+          [loading]="working()"
+          (onClick)="reprocess()"
+        />
+      }
+      @if ((status() === 'ready' || status() === 'failed') && !inLibrary()) {
+        <p-button
+          size="small"
+          label="Save to library"
+          icon="pi pi-save"
+          [disabled]="segments().length === 0"
+          (onClick)="saveOpen.set(true)"
+        />
+      }
+      @if (status() === 'ready' || status() === 'failed') {
+        <p-splitbutton
+          size="small"
+          label="Process again"
+          icon="pi pi-refresh"
+          severity="secondary"
+          [model]="processMenu"
+          [disabled]="working()"
+          appendTo="body"
+          expandAriaLabel="Pick steps to run again"
+          (onClick)="reprocess()"
+        />
+      }
+      @if (!recordingHere()) {
+        <p-button
+          size="small"
+          label="Delete"
+          icon="pi pi-trash"
+          severity="danger"
+          [text]="true"
+          (onClick)="remove()"
+        />
+      }
+    </div>
+    <p-tag [value]="look[status()].label" [severity]="look[status()].severity" />
+  </header>
+  <p class="ac-muted meta">
+    {{ current.created | date: 'yyyy-MM-dd HH:mm' }} · {{ clock(current.duration) }}
+    @if (current.library_file) {
+      · <i class="pi pi-tag" aria-hidden="true"></i> {{ current.library_file }}
+    } @else if (current.original_name) {
+      · {{ current.original_name }}
+    }
+    @if (current.language) {
+      · {{ current.language }}
+    }
+  </p>
+
+  @if (recordingHere()) {
+    <ac-recorder-bar />
+  }
+  @if (status() === 'interrupted' && !recordingHere()) {
+    <p-message severity="warn" icon="pi pi-exclamation-triangle" styleClass="notice">
+      Recording was interrupted (tab closed, crash or network cut). Audio saved so far is kept:
+      resume recording, or stop and process.
+    </p-message>
+  }
+  @if (status() === 'processing') {
+    <ac-pass-progress
+      [progress]="current.progress"
+      hint="Full transcription, then speaker detection. Replaces the live transcript when done."
+    />
+  }
+  @if (status() === 'failed' && current.error) {
+    <p-message severity="error" icon="pi pi-times-circle" styleClass="notice">
+      Processing failed: {{ current.error }}
+    </p-message>
+  }
+  @if (current.saved_files.length > 0) {
+    <p class="ac-muted saved">
+      <i class="pi pi-check-circle" aria-hidden="true"></i> Saved to the library:
+      {{ current.saved_files.join(', ') }}
+    </p>
+  }
+
+  @if (playable()) {
+    <audio
+      #player
+      class="player"
+      controls
+      preload="metadata"
+      [src]="api.audioUrl(current.id)"
+      (timeupdate)="onTime($event)"
+      (play)="paused.set(false)"
+      (pause)="paused.set(true)"
+    ></audio>
+  }
+
+  @if (current.notes_running) {
+    <ac-pass-progress
+      [progress]="current.notes_progress"
+      waiting="Notes: waiting in the queue"
+      hint="The AI writes each text in turn; its tab appears as soon as it is ready."
+    />
+  } @else if (current.notes_error) {
+    <p-message severity="error" icon="pi pi-times-circle" styleClass="notice">
+      Writing the notes failed: {{ current.notes_error }}
+    </p-message>
+  }
+
+  <p-tabs [value]="activeTab()" (valueChange)="tab.set($any($event))" class="tabs">
+    <p-tablist>
+      <p-tab value="transcript"><i class="pi pi-comment" aria-hidden="true"></i> Transcript</p-tab>
+      @for (kind of noteTabs(); track kind.key) {
+        <p-tab [value]="kind.key"
+          ><i [class]="kind.icon" aria-hidden="true"></i> {{ kind.label }}</p-tab
+        >
+      }
+    </p-tablist>
+    <p-tabpanels>
+      <p-tabpanel value="transcript">
+        <div class="body">
+          @if (labels().length > 0) {
+            <aside class="speakers" aria-label="Speakers">
+              <h2>Speakers</h2>
+              @for (label of labels(); track label) {
+                <label class="speaker" [attr.data-color]="colorOf(label)">
+                  <span class="swatch" aria-hidden="true"></span>
+                  <input
+                    pInputText
+                    [placeholder]="name(label)"
+                    [ngModel]="draftNames()[label] ?? ''"
+                    (ngModelChange)="editName(label, $event)"
+                    (blur)="saveName(label)"
+                    (keydown.enter)="$any($event.target).blur()"
+                    [attr.aria-label]="'Name of ' + name(label)"
+                  />
+                </label>
+              }
+              @if (current.live) {
+                <small class="ac-muted"
+                  >Live speakers are approximate. The final pass detects them again (names
+                  reset).</small
+                >
+              }
+            </aside>
+          }
+
+          <section class="transcript" #transcript aria-label="Transcript" aria-live="polite">
+            <div class="transcript-head">
+              @if (current.live && segments().length > 0) {
+                <p class="ac-muted live-note">Live transcript</p>
+              }
+              <p-selectbutton
+                class="modes"
+                [options]="modes"
+                optionValue="value"
+                [allowEmpty]="false"
+                [ngModel]="mode()"
+                (ngModelChange)="setMode($event)"
+                size="small"
+                ariaLabel="Transcript view"
+              >
+                <ng-template #item let-option>
+                  <i [class]="option.icon" aria-hidden="true"></i>
+                  <span class="mode-label">{{ option.label }}</span>
+                </ng-template>
+              </p-selectbutton>
+            </div>
+            <ac-transcript-view
+              [meetingId]="current.id"
+              [duration]="current.duration"
+              [segments]="segments()"
+              [names]="current.speakers"
+              [tentative]="current.tentative"
+              [mode]="mode()"
+              [playable]="playable()"
+              [position]="position()"
+              [clip]="playingClip()"
+              (playClip)="playClip($event)"
+              (seekTo)="seek($event)"
+            />
+            @if (segments().length === 0 && !current.tentative) {
+              <p class="ac-muted empty">
+                @switch (status()) {
+                  @case ('recording') {
+                    Listening… the first lines appear after a few seconds.
+                  }
+                  @case ('processing') {
+                    Transcribing…
+                  }
+                  @default {
+                    No transcript.
+                  }
+                }
+              </p>
+            }
+          </section>
+        </div>
+      </p-tabpanel>
+      @for (kind of noteTabs(); track kind.key) {
+        <p-tabpanel [value]="kind.key">
+          <ac-note-view [kind]="kind" [text]="current.notes[kind.key] ?? ''" />
+        </p-tabpanel>
+      }
+    </p-tabpanels>
+  </p-tabs>
+
+  @defer (when saveOpen()) {
+    <ac-save-meeting-dialog
+      [meeting]="current"
+      [visible]="saveOpen()"
+      (closed)="saveOpen.set(false)"
+      (saved)="saved($event)"
+    />
+  }
+  <ac-process-dialog
+    [visible]="processOpen()"
+    (closed)="processOpen.set(false)"
+    (run)="runSteps($event)"
+  />
+}

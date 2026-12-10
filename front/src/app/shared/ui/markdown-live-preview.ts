@@ -467,7 +467,12 @@ const LIVE_PREVIEW_THEME = EditorView.theme({
     fontSize: '15px',
     lineHeight: '1.7',
   },
-  '.cm-content': { maxWidth: '820px', margin: '0 auto', padding: '24px 32px', flexGrow: '1' },
+  '.cm-content': {
+    maxWidth: '820px',
+    margin: '0 auto',
+    padding: '24px 32px 24px 60px',
+    flexGrow: '1',
+  },
   '.cm-gutters': { display: 'none' },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-lp-heading, .cm-lp-heading *': { fontWeight: '700', textDecoration: 'none' },

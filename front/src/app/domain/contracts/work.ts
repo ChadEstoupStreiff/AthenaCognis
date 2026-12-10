@@ -20,6 +20,18 @@ export interface TaskSummary {
   readonly dependencies: readonly string[];
 }
 
+/** Kind of item attached to a task besides files, people and projects. */
+export type TaskAttachmentKind = 'task' | 'mail' | 'meeting' | 'calendar';
+
+/** Task, mail, meeting or time entry attached to a task. */
+export interface TaskAttachment {
+  readonly kind: TaskAttachmentKind;
+  /** Task id, mail id, meeting id or time entry id. */
+  readonly ref: string;
+  /** Title when attached (time entries: `YYYY-MM-DD · title`). */
+  readonly title: string;
+}
+
 /** Task with relations (`GET /tasks/{id}` and kanban boards). */
 export interface TaskDetail extends TaskSummary {
   readonly projects: readonly string[];
@@ -27,6 +39,8 @@ export interface TaskDetail extends TaskSummary {
   readonly files: readonly string[];
   readonly calendars: readonly string[];
   readonly contacts: readonly string[];
+  /** Attached tasks, mail, meetings and time entries (absent from older backends). */
+  readonly attachments?: readonly TaskAttachment[];
 }
 
 /** Body of `POST /tasks` and `PUT /tasks/{id}` (PUT replaces relations). */
@@ -39,6 +53,8 @@ export interface TaskUpsert {
   readonly calendars: readonly string[];
   readonly contacts: readonly string[];
   readonly dependencies: readonly string[];
+  /** Replaces the attached items and time entries (`calendars` then ignored); omitted keeps them. */
+  readonly attachments?: readonly TaskAttachment[];
   readonly start_date: string | null;
   readonly end_date: string | null;
   readonly priority: number;

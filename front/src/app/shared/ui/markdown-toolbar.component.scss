@@ -201,9 +201,21 @@
   border-collapse: collapse;
   font-size: calc(12px * var(--ac-font-scale));
 
-  td {
+  td,
+  th {
     padding: 3px 8px;
     border-bottom: 1px solid var(--ac-panel-border);
+  }
+
+  th {
+    padding-top: 10px;
+    text-align: left;
+  }
+
+  .pi {
+    width: 1.2em;
+    font-size: 0.9em;
+    opacity: 0.7;
   }
 
   code {

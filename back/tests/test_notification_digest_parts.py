@@ -19,7 +19,7 @@ from db.models import (
     Task,
     TaskStateEnum,
 )
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 UTC_ZONE = ZoneInfo("UTC")
 DAY = date(2026, 12, 3)

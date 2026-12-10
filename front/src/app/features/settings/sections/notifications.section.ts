@@ -26,6 +26,7 @@ import { DigestPartPickerComponent } from './digest-part-picker.component';
 import { NotificationEndpointsComponent } from './notification-endpoints.component';
 import { NotificationLogDialogComponent } from './notification-log.component';
 import { NotificationRoutesComponent } from './notification-routes.component';
+import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 
 /** Number setting of the timing rows. */
@@ -80,6 +81,7 @@ const NUMBER_ROWS: readonly NumberRow[] = [
 @Component({
   selector: 'ac-notifications-section',
   imports: [
+    AiRoutingComponent,
     ButtonModule,
     ChipModule,
     FormsModule,
@@ -95,7 +97,11 @@ const NUMBER_ROWS: readonly NumberRow[] = [
   ],
   providers: [NotificationCatalogStore],
   template: `
-    <section class="group" id="notifications">
+    <section
+      class="group"
+      id="notifications"
+      data-keywords="alerts push endpoints routes ntfy webhook telegram discord gotify email reminders digest morning briefing timing history"
+    >
       <div class="heading">
         <h2>Notifications</h2>
         <span class="heading-actions">
@@ -109,13 +115,14 @@ const NUMBER_ROWS: readonly NumberRow[] = [
           />
         </span>
       </div>
+      <ac-ai-routing [tasks]="['notification_digest']" />
       <ac-notification-log-dialog [(visible)]="historyOpen" />
       <p class="ac-muted intro">
         Routes pick events (new mail, deadlines, meetings, failed jobs…) and send them to endpoints:
         the bell of the app, ntfy, Gotify, Discord, Slack, Telegram, email or a webhook. An event no
         route listens to is never sent.
       </p>
-      <div class="row">
+      <div class="row" data-keywords="enable disable mute silence">
         <div class="label">
           <strong>Send notifications</strong
           ><small class="ac-muted">Off: no event is sent anywhere.</small>
@@ -162,7 +169,7 @@ const NUMBER_ROWS: readonly NumberRow[] = [
         <h3>Morning digest</h3>
         <small class="ac-muted">One message a day with the parts picked below.</small>
       </div>
-      <div class="row">
+      <div class="row" data-keywords="morning hour schedule daily">
         <div class="label">
           <strong>Digest time</strong
           ><small class="ac-muted">Local time (HH:MM) the digest is sent each day.</small>
@@ -213,11 +220,11 @@ const NUMBER_ROWS: readonly NumberRow[] = [
         [selection]="digestSections()"
         (selectionChange)="save(digestSectionsKey, [...$event], true)"
       />
-      <div class="row">
+      <div class="row" data-keywords="llm rewrite briefing">
         <div class="label">
           <strong>Smart digest (AI)</strong
           ><small class="ac-muted"
-            >The AI rewrites the digest into a short prioritized briefing. Model: AI routing →
+            >The AI rewrites the digest into a short prioritized briefing. Model: AI routing above →
             Morning digest (Assistant until set). The plain digest is sent if the AI fails.</small
           >
         </div>

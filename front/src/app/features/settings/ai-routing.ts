@@ -183,6 +183,14 @@ export const AI_TASKS: readonly AiTask[] = [
     kind: 'text',
   },
   {
+    key: 'meeting_notes',
+    label: 'Meeting notes',
+    hint: 'Summary, notes, per-speaker notes and to-dos of meetings; uses Summaries until set',
+    icon: 'pi pi-users',
+    kind: 'text',
+    fallbackKey: 'summarization',
+  },
+  {
     key: 'activity',
     label: 'Activity generation',
     hint: 'Daily summaries and time entries of the Activity page; uses Summaries until set',
@@ -246,7 +254,7 @@ const VISION_PROVIDERS: readonly ProviderOption[] = TEXT_PROVIDERS.filter(
 
 /** Transcription providers. */
 export const TRANSCRIPTION_PROVIDERS: readonly ProviderOption[] = [
-  { value: 'local', label: 'Local (faster-whisper)' },
+  { value: 'local', label: 'Local (faster-whisper + speakers, as Meetings)' },
   { value: 'qwen_asr', label: 'Local (Qwen3-ASR)' },
   { value: 'openai', label: 'OpenAI Whisper' },
   { value: 'groq', label: 'Groq Whisper' },
@@ -254,7 +262,7 @@ export const TRANSCRIPTION_PROVIDERS: readonly ProviderOption[] = [
 
 /** Models of the local transcription engines (no live list to ask). */
 const LOCAL_TRANSCRIPTION_MODELS: Readonly<Record<string, readonly string[]>> = {
-  local: ['tiny', 'base', 'small', 'medium', 'large-v3'],
+  local: ['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'],
   qwen_asr: ['Qwen/Qwen3-ASR-0.6B', 'Qwen/Qwen3-ASR-1.7B'],
 };
 

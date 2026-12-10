@@ -14,6 +14,7 @@ export const MAIN_NAV: readonly NavItem[] = [
   { label: 'Mail', icon: 'pi pi-envelope', route: '/mail', shortcut: 'm' },
   { label: 'Library', icon: 'pi pi-folder-open', route: '/library', shortcut: 'l' },
   { label: 'Post-it', icon: 'pi pi-pen-to-square', route: '/notes', shortcut: 'n' },
+  { label: 'Meetings', icon: 'pi pi-microphone', route: '/meetings', shortcut: 'e' },
   { label: 'Time', icon: 'pi pi-calendar', route: '/time', shortcut: 't' },
   { label: 'Boards', icon: 'pi pi-th-large', route: '/work', shortcut: 'b' },
   { label: 'Projects', icon: 'pi pi-briefcase', route: '/projects', shortcut: 'p' },

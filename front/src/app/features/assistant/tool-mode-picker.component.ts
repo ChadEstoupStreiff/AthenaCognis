@@ -49,6 +49,12 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
     icon: 'pi pi-pen-to-square',
   },
   {
+    key: 'meetings',
+    title: 'Meetings',
+    hint: 'Recorded meetings: find them, read their AI notes and transcript.',
+    icon: 'pi pi-microphone',
+  },
+  {
     key: 'activity',
     title: 'Activity & research',
     hint: 'What you did over a period, and scholarly paper search.',

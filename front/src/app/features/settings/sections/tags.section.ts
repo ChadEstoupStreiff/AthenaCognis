@@ -15,7 +15,7 @@ import { ProjectsApi } from '../../../core/projects/projects.api';
   selector: 'ac-tags-section',
   imports: [FormsModule, RouterLink, ButtonModule, ColorPickerModule, InputTextModule],
   template: `
-    <section class="group" id="tags">
+    <section class="group" id="tags" data-keywords="labels categories colors">
       <h2>Tags</h2>
       <p class="ac-muted intro">
         Projects are managed on the <a routerLink="/projects">Projects</a> page.

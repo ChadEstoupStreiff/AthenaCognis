@@ -6,6 +6,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { PresetsDialogComponent } from '../../assistant/presets-dialog.component';
 import { KnowledgeSectionComponent } from './knowledge.section';
+import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 import { ViewSettingComponent } from './view-setting';
 
@@ -13,6 +14,7 @@ import { ViewSettingComponent } from './view-setting';
 @Component({
   selector: 'ac-assistant-section',
   imports: [
+    AiRoutingComponent,
     FormsModule,
     ButtonModule,
     InputNumberModule,
@@ -23,9 +25,14 @@ import { ViewSettingComponent } from './view-setting';
     ViewSettingComponent,
   ],
   template: `
-    <section class="group" id="assistant">
+    <section
+      class="group"
+      id="assistant"
+      data-keywords="chat conversation llm ai about me instructions prompt presets tools rag retrieval knowledge index timeout"
+    >
       <h2>Assistant</h2>
-      <div class="row stacked">
+      <ac-ai-routing [tasks]="['chat']" />
+      <div class="row stacked" data-keywords="profile bio personal context who am i">
         <div class="label">
           <strong>About me</strong
           ><small class="ac-muted"
@@ -42,12 +49,12 @@ import { ViewSettingComponent } from './view-setting';
           aria-label="About me"
         ></textarea>
       </div>
-      <div class="row stacked">
+      <div class="row stacked" data-keywords="system prompt rules behaviour behavior">
         <div class="label">
           <strong>Custom instructions</strong
           ><small class="ac-muted"
-            >How the assistant should behave in every conversation: tone, format, language, what
-            to avoid. Added to its system prompt.</small
+            >How the assistant should behave in every conversation: tone, format, language, what to
+            avoid. Added to its system prompt.</small
           >
         </div>
         <textarea
@@ -60,7 +67,7 @@ import { ViewSettingComponent } from './view-setting';
           aria-label="Custom instructions"
         ></textarea>
       </div>
-      <div class="row">
+      <div class="row" data-keywords="conversation name rename automatic">
         <div class="label">
           <strong>AI titles</strong
           ><small class="ac-muted"
@@ -74,7 +81,7 @@ import { ViewSettingComponent } from './view-setting';
           ariaLabel="AI titles"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="concurrent simultaneous multiple">
         <div class="label">
           <strong>Parallel answers</strong
           ><small class="ac-muted">Conversations generating at once.</small>
@@ -88,7 +95,7 @@ import { ViewSettingComponent } from './view-setting';
           ariaLabel="Parallel answers"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="time limit wait duration slow">
         <div class="label">
           <strong>Answer timeout</strong
           ><small class="ac-muted">Seconds before a generation is stopped.</small>
@@ -103,7 +110,7 @@ import { ViewSettingComponent } from './view-setting';
         />
       </div>
       <ac-view-setting key="chat_files_default_representation_mode" label="File picker view" />
-      <div class="row">
+      <div class="row" data-keywords="templates snippets prompts quick">
         <div class="label"><strong>Message presets</strong></div>
         <p-button
           label="Manage presets"

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type { TaskDetail, TaskSummary } from '@domain/contracts';
 import { fileNameOf, fileKindOf, FILE_KIND_ICONS } from '@domain/files';
@@ -8,6 +8,7 @@ import { PeekService } from '../../core/files/peek.service';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { RelationChipsComponent } from '../../shared/ui/relation-chips.component';
+import { taskAttachmentIcon, taskAttachmentLink } from './task-attachments';
 import { blockersOf, dueDay, priorityOf } from './work-model';
 
 const ISO_DATE_LENGTH = 10;
@@ -28,6 +29,8 @@ export class TaskDetailsComponent {
   readonly task = input.required<TaskDetail>();
   /** Every task (dependencies and dependents). */
   readonly allTasks = input<readonly TaskSummary[]>([]);
+  /** An attached item's page was opened (the dialog closes). */
+  readonly opened = output();
 
   protected readonly priority = computed(() => priorityOf(this.task().priority));
   private readonly byId = computed(() => new Map(this.allTasks().map((item) => [item.id, item])));
@@ -47,6 +50,13 @@ export class TaskDetailsComponent {
       path,
       name: fileNameOf(path),
       icon: FILE_KIND_ICONS[fileKindOf(path)],
+    })),
+  );
+  protected readonly attachments = computed(() =>
+    (this.task().attachments ?? []).map((item) => ({
+      ...item,
+      icon: taskAttachmentIcon(item.kind),
+      link: taskAttachmentLink(item),
     })),
   );
   protected readonly overdue = computed(() => {

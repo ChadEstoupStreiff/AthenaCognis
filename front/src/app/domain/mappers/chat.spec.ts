@@ -64,10 +64,30 @@ describe('chat mappers', () => {
     expect(parseAttachments(undefined)).toEqual([]);
   });
 
-  it('round-trips presets', () => {
-    const presets = parsePresets([['A', 'a'], ['bad'], 3]);
-    expect(presets).toEqual([{ title: 'A', message: 'a' }]);
-    expect(serializePresets(presets)).toEqual([['A', 'a']]);
+  it('reads legacy presets and round-trips overrides', () => {
+    const none = { routing: null, effort: null, plan: null };
+    expect(parsePresets([['A', 'a'], ['bad'], 3])).toEqual([{ title: 'A', message: 'a', ...none }]);
+    const stored = [
+      {
+        title: 'B',
+        message: 'b',
+        routing: { provider: 'openai', model: 'gpt' },
+        effort: 'high',
+        plan: false,
+      },
+      { title: 'C', message: 'c' },
+    ];
+    const presets = parsePresets(stored);
+    expect(presets[0]).toEqual({ ...stored[0] });
+    expect(presets[1]).toEqual({ title: 'C', message: 'c', ...none });
+    expect(serializePresets(presets)).toEqual(stored);
+  });
+
+  it('drops malformed preset overrides', () => {
+    const [preset] = parsePresets([
+      { title: 'D', message: 'd', routing: { provider: 'x' }, effort: 'huge', plan: 'yes' },
+    ]);
+    expect(preset).toEqual({ title: 'D', message: 'd', routing: null, effort: null, plan: null });
   });
 
   it('reads answer stats only when complete, and only for answers', () => {

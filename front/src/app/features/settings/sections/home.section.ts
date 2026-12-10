@@ -42,7 +42,11 @@ const DAILY_LANGUAGE_OPTIONS = [
   selector: 'ac-home-section',
   imports: [FormsModule, PasswordModule, SelectButtonModule, ToggleSwitchModule],
   template: `
-    <section class="group" id="home">
+    <section
+      class="group"
+      id="home"
+      data-keywords="dashboard start page daily text quote joke greeting motivation"
+    >
       <h2>Home</h2>
       <div class="row">
         <div class="label">

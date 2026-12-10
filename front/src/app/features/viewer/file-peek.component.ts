@@ -7,13 +7,14 @@ import {
   resource,
   signal,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { DrawerModule } from 'primeng/drawer';
 import { TabsModule } from 'primeng/tabs';
 import { TooltipModule } from 'primeng/tooltip';
 import { fileKindOf, supportsOcr } from '@domain/files';
 import { parseOcr } from '@domain/mappers';
+import { ChatDock } from '../../core/chat/chat-dock';
 import { FileDetailsApi } from '../../core/files/file-details.api';
 import { FilesApi, triggerDownload } from '../../core/files/files.api';
 import { PeekService } from '../../core/files/peek.service';
@@ -39,7 +40,6 @@ const TABS: readonly PeekTab[] = ['overview', 'ai', 'links', 'notes'];
 @Component({
   selector: 'ac-file-peek',
   imports: [
-    RouterLink,
     ButtonModule,
     DrawerModule,
     TabsModule,
@@ -65,6 +65,7 @@ export class FilePeekComponent {
   private readonly details = inject(FileDetailsApi);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
+  private readonly chatDock = inject(ChatDock);
 
   protected readonly row = computed(() => {
     const path = this.peek.path();
@@ -128,6 +129,16 @@ export class FilePeekComponent {
       this.peek.close();
       void this.router.navigate(viewerCommands(path));
     }
+  }
+
+  /**
+   * Close the panel and open the docked assistant on a new conversation with this file attached.
+   *
+   * @param path - File path.
+   */
+  protected chatAbout(path: string): void {
+    this.peek.close();
+    this.chatDock.chatAbout({ files: [path], attachments: [] });
   }
 
   /** Download the file. */

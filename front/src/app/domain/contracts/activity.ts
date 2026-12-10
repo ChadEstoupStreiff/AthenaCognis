@@ -13,15 +13,26 @@ export interface DataSourceOption {
   readonly label: string;
 }
 
+/** One linked agenda of a "calendars" field, with its own privacy settings. */
+export interface AgendaCalendar {
+  /** Shown as the calendar of its events; "" keeps the name inside the ICS. */
+  readonly name: string;
+  /** ICS or webcal link (secret). */
+  readonly link: string;
+  readonly skip_all_day: boolean;
+  /** Share attendees, location and notes with AI. */
+  readonly share_people: boolean;
+}
+
 /** One setting of a data source, declared by the backend and rendered generically. */
 export interface DataSourceField {
   /** Setting key (`activity_<source>_<name>`). */
   readonly key: string;
   readonly label: string;
   readonly hint: string;
-  readonly kind: 'multiselect' | 'toggle' | 'text' | 'lines' | 'folders';
+  readonly kind: 'multiselect' | 'toggle' | 'text' | 'lines' | 'folders' | 'calendars';
   /** Value when the setting is unset. */
-  readonly default: boolean | string | readonly string[];
+  readonly default: boolean | string | readonly string[] | readonly AgendaCalendar[];
   // Mutable type: PrimeNG multiselect takes `any[]`.
   readonly options: DataSourceOption[];
   /** Multiselect text when nothing is picked. */

@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   inject,
+  Injector,
   signal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -27,6 +28,7 @@ import { fileKindOf, fileNameOf, FILE_KIND_ICONS } from '@domain/files';
 import { viewerCommands } from '../../shared/files/file-row';
 import { LastOpenedService } from '../files/last-opened.service';
 import { MailBadge } from '../mail/mail-badge';
+import { RecordingState } from '../meetings/recording-state';
 import { UpdateCheck } from '../update/update-check';
 import { PeekService } from '../files/peek.service';
 import { ShortcutService } from '../shortcuts/shortcut.service';
@@ -42,6 +44,9 @@ import { PaletteService } from './palette.service';
 import { ViewportService } from './viewport.service';
 
 const MAIL_ROUTE = '/mail';
+const MEETINGS_ROUTE = '/meetings';
+/** Lets the first page render before loading the meeting audio sender. */
+const CHUNK_SENDER_DELAY_MS = 2000;
 const THEME_ICONS = { light: 'pi pi-sun', dark: 'pi pi-moon', system: 'pi pi-desktop' } as const;
 const RAIL_WIDTH_KEY = 'ac.shell.railWidth';
 const RAIL_DEFAULT_WIDTH = 232;
@@ -90,6 +95,9 @@ export class ShellComponent {
   /** Checks GitHub once per page load; drives the dot on Settings. */
   protected readonly updateCheck = inject(UpdateCheck);
   protected readonly mailRoute = MAIL_ROUTE;
+  /** Drives the REC badge on Meetings while a recording runs, on any page. */
+  protected readonly recorder = inject(RecordingState);
+  protected readonly meetingsRoute = MEETINGS_ROUTE;
 
   private readonly settings = inject(SettingsStore);
   protected readonly viewport = inject(ViewportService);
@@ -117,9 +125,9 @@ export class ShellComponent {
   protected readonly sheetNav = computed(() => [...this.mainNav(), SETTINGS_NAV]);
   /** Phone menu sheet visibility. */
   protected readonly moreOpen = signal(false);
-  /** Something inside the phone menu needs attention (unread mail, new version). */
+  /** Something inside the phone menu needs attention (unread mail, new version, recording). */
   protected readonly menuBadge = computed(
-    () => this.mailBadge.text() !== null || this.updateCheck.available(),
+    () => this.mailBadge.text() !== null || this.updateCheck.available() || this.recorder.active(),
   );
   protected readonly collapsed = signal(false);
   /** Icon-only content; lags `collapsed` on expand so labels appear once the rail is wide. */
@@ -178,9 +186,20 @@ export class ShellComponent {
     },
   ];
 
+  /** Send meeting audio left unsent by an earlier visit (closed tab, crash, network cut). */
+  private startChunkSender(): void {
+    const injector = inject(Injector);
+    setTimeout(() => {
+      void import('../meetings/chunk-sender').then(({ ChunkSender }) => {
+        injector.get(ChunkSender).start();
+      });
+    }, CHUNK_SENDER_DELAY_MS);
+  }
+
   /** Install keyboard shortcuts and send the daily telemetry ping when allowed. */
   constructor() {
     inject(ShortcutService).install();
+    this.startChunkSender();
     effect(() => {
       if (this.telemetry.consent() === true) {
         void this.telemetry.pingIfDue();

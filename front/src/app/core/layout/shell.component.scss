@@ -288,3 +288,17 @@
   scrollbar-gutter: stable;
   padding: 20px 24px 32px;
 }
+
+// Red recording badge on Meetings (any page, while a recording runs).
+.nav-badge.rec-badge {
+  background: var(--p-red-500);
+  color: #fff;
+  letter-spacing: 0.04em;
+  animation: rec-blink 1.4s ease-in-out infinite;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.55;
+  }
+}

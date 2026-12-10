@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { DataSourceField, DataSourceOption } from '@domain/contracts';
+import type { AgendaCalendar, DataSourceField, DataSourceOption } from '@domain/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { TextareaModule } from 'primeng/textarea';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { SettingsSection } from '../settings/sections/settings-section';
+import { calendarsOf } from './agenda-calendars';
+import { CalendarListComponent, type CalendarsEdit } from './calendar-list.component';
 import { FolderPickerComponent } from './folder-picker.component';
 import { addLine, pendingSuggestions } from './lines';
 import { maskLines } from './mask-link';
@@ -19,6 +21,7 @@ const NOTHING: readonly string[] = [];
   imports: [
     FormsModule,
     ButtonModule,
+    CalendarListComponent,
     FolderPickerComponent,
     InputTextModule,
     MultiSelectModule,
@@ -27,111 +30,124 @@ const NOTHING: readonly string[] = [];
   ],
   template: `
     @for (field of fields(); track field.key) {
-      <div class="row">
-        <div class="label">
-          <strong>{{ field.label }}</strong
-          ><small class="ac-muted">{{ field.hint }}</small>
-        </div>
-        @if (field.kind === 'toggle') {
-          <p-toggleswitch
-            [ngModel]="toggleValue(field)"
-            (ngModelChange)="save(field.key, $event, true)"
-            [ariaLabel]="field.label"
-          />
-        } @else if (field.kind === 'text') {
-          <input
-            pInputText
-            [type]="field.secret ? 'password' : 'text'"
-            autocomplete="off"
-            [ngModel]="textValue(field)"
-            (ngModelChange)="save(field.key, $event)"
-            [attr.aria-label]="field.label"
-          />
-        } @else if (field.kind === 'folders') {
-          <ac-folder-picker
-            [sourceKey]="sourceKey()"
-            [label]="field.label"
-            [picked]="listValue(field)"
-            (pickedChange)="save(field.key, $event, true)"
-          />
-        } @else if (field.kind === 'lines' && isHidden(field)) {
-          <div class="masked">
-            @for (link of maskLines(textValue(field)); track $index) {
-              <code>{{ link }}</code>
-            }
-            <p-button
-              icon="pi pi-pencil"
-              label="Edit"
-              size="small"
-              [text]="true"
-              (onClick)="reveal(field.key)"
-              [ariaLabel]="'Edit ' + field.label"
-            />
+      @if (field.kind === 'calendars') {
+        <div class="row stacked">
+          <div class="label">
+            <strong>{{ field.label }}</strong
+            ><small class="ac-muted">{{ field.hint }}</small>
           </div>
-        } @else if (field.kind === 'lines') {
-          <div class="lines-field">
-            <textarea
-              pTextarea
-              [rows]="2"
-              [autoResize]="true"
+          <ac-calendar-list
+            [calendars]="calendarsValue(field)"
+            (calendarsChange)="saveCalendars(field.key, $event)"
+          />
+        </div>
+      } @else {
+        <div class="row">
+          <div class="label">
+            <strong>{{ field.label }}</strong
+            ><small class="ac-muted">{{ field.hint }}</small>
+          </div>
+          @if (field.kind === 'toggle') {
+            <p-toggleswitch
+              [ngModel]="toggleValue(field)"
+              (ngModelChange)="save(field.key, $event, true)"
+              [ariaLabel]="field.label"
+            />
+          } @else if (field.kind === 'text') {
+            <input
+              pInputText
+              [type]="field.secret ? 'password' : 'text'"
+              autocomplete="off"
               [ngModel]="textValue(field)"
-              (ngModelChange)="editLines(field, $event)"
+              (ngModelChange)="save(field.key, $event)"
               [attr.aria-label]="field.label"
-            ></textarea>
-            @if (field.secret && textValue(field).trim()) {
+            />
+          } @else if (field.kind === 'folders') {
+            <ac-folder-picker
+              [sourceKey]="sourceKey()"
+              [label]="field.label"
+              [picked]="listValue(field)"
+              (pickedChange)="save(field.key, $event, true)"
+            />
+          } @else if (field.kind === 'lines' && isHidden(field)) {
+            <div class="masked">
+              @for (link of maskLines(textValue(field)); track $index) {
+                <code>{{ link }}</code>
+              }
               <p-button
-                icon="pi pi-eye-slash"
-                label="Hide"
+                icon="pi pi-pencil"
+                label="Edit"
                 size="small"
                 [text]="true"
-                (onClick)="conceal(field.key)"
-                [ariaLabel]="'Hide ' + field.label"
+                (onClick)="reveal(field.key)"
+                [ariaLabel]="'Edit ' + field.label"
               />
-            }
-            @if (suggestions(field); as pending) {
-              @if (pending.length > 0) {
+            </div>
+          } @else if (field.kind === 'lines') {
+            <div class="lines-field">
+              <textarea
+                pTextarea
+                [rows]="2"
+                [autoResize]="true"
+                [ngModel]="textValue(field)"
+                (ngModelChange)="editLines(field, $event)"
+                [attr.aria-label]="field.label"
+              ></textarea>
+              @if (field.secret && textValue(field).trim()) {
                 <p-button
-                  [icon]="isExpanded(field) ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-                  iconPos="right"
-                  [label]="'Suggested (' + pending.length + ')'"
+                  icon="pi pi-eye-slash"
+                  label="Hide"
                   size="small"
                   [text]="true"
-                  (onClick)="toggleSuggestions(field.key)"
-                  [attr.aria-expanded]="isExpanded(field)"
-                  [ariaLabel]="'Suggestions for ' + field.label"
+                  (onClick)="conceal(field.key)"
+                  [ariaLabel]="'Hide ' + field.label"
                 />
-                @if (isExpanded(field)) {
-                  <div class="suggestions">
-                    @for (option of pending; track option.value) {
-                      <p-button
-                        icon="pi pi-plus"
-                        [label]="option.label"
-                        size="small"
-                        [outlined]="true"
-                        (onClick)="suggest(field, option.value)"
-                        [ariaLabel]="'Add ' + option.label"
-                      />
-                    }
-                  </div>
+              }
+              @if (suggestions(field); as pending) {
+                @if (pending.length > 0) {
+                  <p-button
+                    [icon]="isExpanded(field) ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                    iconPos="right"
+                    [label]="'Suggested (' + pending.length + ')'"
+                    size="small"
+                    [text]="true"
+                    (onClick)="toggleSuggestions(field.key)"
+                    [attr.aria-expanded]="isExpanded(field)"
+                    [ariaLabel]="'Suggestions for ' + field.label"
+                  />
+                  @if (isExpanded(field)) {
+                    <div class="suggestions">
+                      @for (option of pending; track option.value) {
+                        <p-button
+                          icon="pi pi-plus"
+                          [label]="option.label"
+                          size="small"
+                          [outlined]="true"
+                          (onClick)="suggest(field, option.value)"
+                          [ariaLabel]="'Add ' + option.label"
+                        />
+                      }
+                    </div>
+                  }
                 }
               }
-            }
-          </div>
-        } @else {
-          <p-multiselect
-            [options]="field.options"
-            optionLabel="label"
-            optionValue="value"
-            [ngModel]="listValue(field)"
-            (ngModelChange)="save(field.key, $event, true)"
-            display="chip"
-            [placeholder]="field.placeholder"
-            [filter]="field.options.length > filterThreshold"
-            appendTo="body"
-            [ariaLabel]="field.label"
-          />
-        }
-      </div>
+            </div>
+          } @else {
+            <p-multiselect
+              [options]="field.options"
+              optionLabel="label"
+              optionValue="value"
+              [ngModel]="listValue(field)"
+              (ngModelChange)="save(field.key, $event, true)"
+              display="chip"
+              [placeholder]="field.placeholder"
+              [filter]="field.options.length > filterThreshold"
+              appendTo="body"
+              [ariaLabel]="field.label"
+            />
+          }
+        </div>
+      }
     }
   `,
   styleUrl: '../settings/sections/section.scss',
@@ -306,6 +322,29 @@ export class SourceConfigComponent extends SettingsSection {
    * @returns Picked values (stable reference).
    */
   protected listValue(field: DataSourceField): readonly string[] {
-    return this.stableList(field.key, Array.isArray(field.default) ? field.default : NOTHING);
+    const fallback = Array.isArray(field.default)
+      ? field.default.filter((item): item is string => typeof item === 'string')
+      : NOTHING;
+    return this.stableList(field.key, fallback);
+  }
+
+  /**
+   * Current value of a calendars field.
+   *
+   * @param field - Calendars field.
+   * @returns Stored calendars, or the default ones when unset.
+   */
+  protected calendarsValue(field: DataSourceField): AgendaCalendar[] {
+    return calendarsOf(this.writer.value(field.key) ?? field.default);
+  }
+
+  /**
+   * Save the new list of a calendars field.
+   *
+   * @param key - Setting key.
+   * @param edit - New list and whether to skip the debounce.
+   */
+  protected saveCalendars(key: string, edit: CalendarsEdit): void {
+    this.save(key, edit.calendars, edit.immediate);
   }
 }

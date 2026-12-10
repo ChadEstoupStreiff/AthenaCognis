@@ -456,7 +456,7 @@ test('11 jobs', async ({ page }) => {
 test('12 settings', async ({ page }) => {
   const area = '12-settings';
   await open(page, '/settings');
-  await expect(page.getByRole('heading', { name: 'AI routing' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI routing' }).first()).toBeVisible();
   const headings = page.locator('main h2');
   const count = await headings.count();
   for (let index = 0; index < count; index++) {

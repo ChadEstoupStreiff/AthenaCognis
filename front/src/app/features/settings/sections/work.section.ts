@@ -33,7 +33,7 @@ const MODE_OPTIONS = [
   selector: 'ac-work-section',
   imports: [FormsModule, InputNumberModule, SelectButtonModule],
   template: `
-    <section class="group" id="work">
+    <section class="group" id="work" data-keywords="boards kanban tasks cards todo">
       <h2>Boards</h2>
       <div class="row">
         <div class="label">

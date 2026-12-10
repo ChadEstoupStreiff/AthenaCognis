@@ -21,7 +21,6 @@ import { AiTextareaComponent } from '../../shared/ui/ai-textarea.component';
 /** Editable contact fields. */
 interface ContactForm {
   name: string;
-  email: string;
   phone: string;
   company: string;
   role: string;
@@ -34,7 +33,6 @@ const FIELDS: readonly {
   readonly type: string;
 }[] = [
   { key: 'name', label: 'Name', type: 'text' },
-  { key: 'email', label: 'Email', type: 'email' },
   { key: 'phone', label: 'Phone', type: 'tel' },
   { key: 'company', label: 'Company', type: 'text' },
   { key: 'role', label: 'Role', type: 'text' },
@@ -44,6 +42,7 @@ const FIELDS: readonly {
 const BLANK: Omit<ContactDetail, 'id'> = {
   name: '',
   email: null,
+  emails: [],
   phone: null,
   company: null,
   role: null,
@@ -64,12 +63,22 @@ function formOf(contact: ContactDetail | null): ContactForm {
   const source = contact ?? BLANK;
   return {
     name: source.name,
-    email: source.email ?? '',
     phone: source.phone ?? '',
     company: source.company ?? '',
     role: source.role ?? '',
     description: source.description ?? '',
   };
+}
+
+/**
+ * Email inputs of a contact: its addresses, or one empty input.
+ *
+ * @param contact - Contact or null.
+ * @returns Addresses, primary first.
+ */
+function emailsOf(contact: ContactDetail | null): string[] {
+  const emails = contact?.emails ?? [];
+  return emails.length === 0 ? [''] : [...emails];
 }
 
 /**
@@ -106,6 +115,37 @@ function optional(value: string): string | null {
             />
           </label>
         }
+        <div class="field wide">
+          <span>Emails</span>
+          @for (email of emails(); track $index) {
+            <div class="email-row">
+              <input
+                pInputText
+                type="email"
+                [name]="'email-' + $index"
+                [attr.aria-label]="$index === 0 ? 'Main email' : 'Other email'"
+                [placeholder]="$index === 0 ? 'Main email' : 'Other email'"
+                [ngModel]="email"
+                (ngModelChange)="setEmail($index, $event)"
+              />
+              <p-button
+                icon="pi pi-times"
+                severity="secondary"
+                [text]="true"
+                ariaLabel="Remove email"
+                (onClick)="removeEmail($index)"
+              />
+            </div>
+          }
+          <p-button
+            class="add-email"
+            label="Add email"
+            icon="pi pi-plus"
+            size="small"
+            [text]="true"
+            (onClick)="addEmail()"
+          />
+        </div>
         <div class="field wide">
           <span>Description</span>
           <ac-ai-textarea
@@ -146,6 +186,14 @@ function optional(value: string): string | null {
     input {
       width: 100%;
     }
+    .email-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .add-email {
+      align-self: flex-start;
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -163,12 +211,13 @@ export class ContactDialogComponent {
   protected readonly fields = FIELDS;
   protected readonly form = signal<ContactForm>({
     name: '',
-    email: '',
     phone: '',
     company: '',
     role: '',
     description: '',
   });
+  /** Email inputs, primary first. */
+  protected readonly emails = signal<string[]>(['']);
   protected readonly saving = signal(false);
 
   /** Load the contact when the dialog opens. */
@@ -177,6 +226,7 @@ export class ContactDialogComponent {
       if (this.visible()) {
         untracked(() => {
           this.form.set(formOf(this.contact()));
+          this.emails.set(emailsOf(this.contact()));
         });
       }
     });
@@ -192,6 +242,32 @@ export class ContactDialogComponent {
     this.form.update((form) => ({ ...form, [key]: value }));
   }
 
+  /**
+   * Change one email input.
+   *
+   * @param index - Input position.
+   * @param value - Address.
+   */
+  protected setEmail(index: number, value: string): void {
+    this.emails.update((emails) => emails.map((email, at) => (at === index ? value : email)));
+  }
+
+  /** Add an empty email input. */
+  protected addEmail(): void {
+    this.emails.update((emails) => [...emails, '']);
+  }
+
+  /**
+   * Remove one email input (the last one is emptied instead).
+   *
+   * @param index - Input position.
+   */
+  protected removeEmail(index: number): void {
+    this.emails.update((emails) =>
+      emails.length === 1 ? [''] : emails.filter((_, at) => at !== index),
+    );
+  }
+
   /** Save. */
   protected async save(): Promise<void> {
     const form = this.form();
@@ -205,7 +281,9 @@ export class ContactDialogComponent {
       const kept = contact ?? BLANK;
       const body: ContactUpsert = {
         name: form.name.trim(),
-        email: optional(form.email),
+        emails: this.emails()
+          .map((email) => email.trim())
+          .filter((email) => email !== ''),
         phone: optional(form.phone),
         company: optional(form.company),
         role: optional(form.role),

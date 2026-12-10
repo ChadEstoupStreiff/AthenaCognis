@@ -26,6 +26,8 @@ JOB_LABELS = {
     "TREE": "Document tree",
     "PREVIEW": "Preview",
     "MAIL": "Mail preview",
+    "MEETING": "Meeting transcription",
+    "MEETING_NOTES": "Meeting notes",
     ACTIVITY_JOB: "Activity generation",
 }
 

@@ -22,6 +22,11 @@ PyMuPDF
 faster_whisper
 # av 16+ dropped open(metadata_errors=...) used by faster_whisper.decode_audio
 av<16
+# MEETINGS speaker diarization (gated models, Hugging Face token in Settings › Meetings)
+# 3.4: 4.x pulls numpy 2, opencv 5, pillow 13 and pandas 3 (risk for paddleocr).
+pyannote.audio==3.4.*
+# torchaudio 2.9+ removed AudioMetaData, imported by pyannote.audio 3.x (pins torch 2.8).
+torchaudio<2.9
 # Qwen3-ASR 0.6B / 1.7B (pins transformers and accelerate)
 qwen-asr
 

@@ -1,0 +1,151 @@
+:host {
+  display: block;
+  padding: 16px 0 8px;
+}
+
+.note {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 22px 28px 26px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 16px;
+  background: var(--ac-panel-background);
+  box-shadow: var(--ac-shadow);
+
+  @media (width < 600px) {
+    padding: 16px;
+  }
+}
+
+.note-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ac-panel-border);
+
+  h2 {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: calc(19px * var(--ac-font-scale));
+    letter-spacing: -0.01em;
+
+    i {
+      color: var(--p-primary-color);
+    }
+  }
+
+  .meta {
+    font-size: calc(12px * var(--ac-font-scale));
+  }
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: calc(12px * var(--ac-font-scale));
+  cursor: pointer;
+
+  &:hover {
+    background: var(--p-content-hover-background);
+  }
+}
+
+// Reading typography for AI notes (scoped to this view).
+.doc ::ng-deep .ac-markdown {
+  font-size: calc(15px * var(--ac-font-scale));
+  line-height: 1.75;
+
+  > p:first-child {
+    font-size: 1.05em;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    margin: 1.8em 0 0.6em;
+    padding-left: 10px;
+    border-left: 3px solid var(--p-primary-color);
+    font-size: 1.08em;
+    font-weight: 650;
+    line-height: 1.35;
+  }
+
+  > h1:first-child,
+  > h2:first-child,
+  > h3:first-child {
+    margin-top: 0.2em;
+  }
+
+  p {
+    margin: 0 0 1em;
+  }
+
+  ul,
+  ol {
+    margin: 0 0 1.2em;
+    padding-left: 1.3em;
+  }
+
+  li {
+    margin: 0.35em 0;
+    padding-left: 0.2em;
+  }
+
+  li::marker {
+    color: var(--p-primary-color);
+  }
+
+  li > ul,
+  li > ol {
+    margin: 0.3em 0 0.4em;
+  }
+
+  strong {
+    color: var(--p-text-color);
+    font-weight: 650;
+  }
+
+  // Task lists (to-dos): one card-like row per item.
+  ul:has(> li > input[type='checkbox']) {
+    padding-left: 0;
+    list-style: none;
+  }
+
+  li:has(> input[type='checkbox']) {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0 0 6px;
+    padding: 8px 12px;
+    border: 1px solid var(--ac-panel-border);
+    border-radius: 10px;
+    background: var(--ac-app-background);
+  }
+
+  input[type='checkbox'] {
+    flex: 0 0 auto;
+    accent-color: var(--p-primary-color);
+    transform: translateY(1px);
+  }
+
+  blockquote {
+    margin: 0 0 1em;
+    padding: 6px 14px;
+    border-left: 3px solid var(--ac-panel-border);
+    border-radius: 0 8px 8px 0;
+    background: var(--ac-app-background);
+  }
+}

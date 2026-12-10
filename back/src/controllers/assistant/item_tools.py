@@ -11,8 +11,9 @@ from utils import read_content
 READ_TOOL_NAME = "read_item"
 MAIL_KIND = "mail"
 NOTE_KIND = "note"
+MEETING_KIND = "meeting"
 # Kinds whose content comes from outside the app (a mail's sender, a file's author).
-OUTSIDE_KINDS = frozenset({FILE_KIND, MAIL_KIND})
+OUTSIDE_KINDS = frozenset({FILE_KIND, MAIL_KIND, MEETING_KIND})
 
 
 def file_page(path: str, start: int) -> str:
@@ -31,7 +32,7 @@ def file_page(path: str, start: int) -> str:
 
 def read_item(args: ToolArgs) -> str:
     """
-    Read one item: files and post-its page by page, mail, tasks, people and projects in full
+    Read one item: files, post-its and meetings page by page, mail, tasks, people and projects in full
 
     Args:
         args (ToolArgs): item, start
@@ -46,7 +47,7 @@ def read_item(args: ToolArgs) -> str:
     block = render_attachment(Attachment(kind, ref, ref))  # type: ignore[arg-type]
     if MISSING_ITEM in block:
         raise ToolError(f"No {kind} '{ref}'. {ITEM_FORMAT}")
-    return block
+    return paged_text(block, max(0, args.integer("start", 0))) if kind == MEETING_KIND else block
 
 
 def reads_outside_content(arguments: Mapping[str, object]) -> bool:
@@ -65,8 +66,9 @@ def reads_outside_content(arguments: Mapping[str, object]) -> bool:
 ITEM_TOOLS = (
     Tool(
         READ_TOOL_NAME,
-        "Read the content of a file, post-it, mail, task, person or project. Attached items are listed by "
-        f"reference only: read them with this when their content matters. Files come page by page. {ITEM_FORMAT}",
+        "Read the content of a file, post-it, mail, task, person, project or meeting (AI notes + transcript). "
+        "Attached items are listed by reference only: read them with this when their content matters. "
+        f"Files and meetings come page by page. {ITEM_FORMAT}",
         read_item,
         (ToolParam("item", "string", 'item as "kind:ref", e.g. "mail:<id>"', required=True), START_PARAM),
         group="conversation",

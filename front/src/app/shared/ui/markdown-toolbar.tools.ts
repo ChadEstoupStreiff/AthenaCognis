@@ -132,9 +132,24 @@ export const BLOCK_TOOLS: readonly ActionTool[] = [
 ];
 
 export const INSERT_BLOCKS = [
-  { label: 'Collapsible section', icon: 'pi pi-chevron-circle-down', block: DETAILS_BLOCK },
-  { label: 'Math block', icon: 'pi pi-percentage', block: MATH_BLOCK },
-  { label: 'Mermaid diagram', icon: 'pi pi-sitemap', block: MERMAID_BLOCK },
+  {
+    label: 'Collapsible section',
+    icon: 'pi pi-chevron-circle-down',
+    block: DETAILS_BLOCK,
+    description: 'Content hidden behind a summary',
+  },
+  {
+    label: 'Math block',
+    icon: 'pi pi-percentage',
+    block: MATH_BLOCK,
+    description: 'KaTeX formula',
+  },
+  {
+    label: 'Mermaid diagram',
+    icon: 'pi pi-sitemap',
+    block: MERMAID_BLOCK,
+    description: 'Flowchart or other diagram',
+  },
 ] as const;
 
 export const CALLOUTS = ['Note', 'Tip', 'Important', 'Warning', 'Caution'] as const;

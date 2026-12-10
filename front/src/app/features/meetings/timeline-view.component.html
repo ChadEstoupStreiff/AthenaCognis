@@ -1,0 +1,58 @@
+<div class="toolbar">
+  <label class="zoom">
+    <i class="pi pi-search-minus" aria-hidden="true"></i>
+    <input
+      type="range"
+      min="0"
+      [max]="zoomSteps.length - 1"
+      step="1"
+      [value]="zoomSteps.length - 1 - zoomStep()"
+      (input)="setZoomReversed($event)"
+      aria-label="Zoom"
+    />
+    <i class="pi pi-search-plus" aria-hidden="true"></i>
+    <span class="ac-muted">{{ zoomText() }} across</span>
+  </label>
+</div>
+
+<div class="frame" [style.height.px]="height()">
+  <div class="labels" [style.padding-top.px]="rulerHeight">
+    @for (row of rows(); track row.label) {
+      <div class="label-row" [style.height.px]="rowHeight">
+        <span class="chip" [attr.data-color]="row.color" [title]="row.name">{{ row.name }}</span>
+      </div>
+    }
+  </div>
+  <div class="scroller" #scroller (scroll)="onScroll()">
+    <div
+      class="content"
+      [style.width.px]="totalWidth()"
+      [style.height.px]="height()"
+      [class.seekable]="playable()"
+      (click)="seekAt($event)"
+      (keydown.enter)="seekAt($any($event))"
+      role="presentation"
+    >
+      <canvas #canvas class="wave"></canvas>
+      @for (block of blocks(); track $index) {
+        <button
+          type="button"
+          class="block"
+          [class.playing]="isPlaying(block.segment)"
+          [attr.data-color]="block.color"
+          [style.left.px]="x(block.segment.start)"
+          [style.width.px]="widthOf(block.segment)"
+          [style.top.px]="topOf(block.row)"
+          [style.height.px]="rowHeight - 12"
+          [title]="block.title"
+          [disabled]="!playable()"
+          [attr.aria-label]="'Play ' + block.title"
+          (click)="play($event, block.segment)"
+        ></button>
+      }
+      @if (playable()) {
+        <div class="playhead" [style.left.px]="x(position())"></div>
+      }
+    </div>
+  </div>
+</div>

@@ -34,7 +34,7 @@ import { RelativeDatePipe } from '../../shared/pipes/relative-date.pipe';
 
 const SERVICE_LABELS: Readonly<Record<JobService, string>> = {
   ocr: 'OCR & captions',
-  transcription: 'Transcription',
+  transcription: 'Transcription & Diarization',
   summarize: 'Summaries',
   tree: 'Section trees',
   preview: 'Previews',
@@ -182,7 +182,8 @@ export class JobsPage {
    * @returns Name.
    */
   protected runningName(running: string): string {
-    return LABELLED_JOB_SERVICES.has(this.service()) ? running : this.nameOf(running);
+    const labelled = LABELLED_JOB_SERVICES.has(this.service()) || !running.startsWith('/');
+    return labelled ? running : this.nameOf(running);
   }
 
   /**
@@ -191,6 +192,10 @@ export class JobsPage {
    * @param task - Task.
    */
   protected openTask(task: JobTask): void {
+    if (task.kind === 'meeting') {
+      void this.router.navigate(['/meetings', task.file]);
+      return;
+    }
     if (MAIL_JOB_SERVICES.has(this.service())) {
       void this.router.navigate(['/mail'], { queryParams: { open: task.file } });
       return;

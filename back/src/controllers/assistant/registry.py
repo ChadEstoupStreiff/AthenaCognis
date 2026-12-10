@@ -9,7 +9,7 @@ from typing import Literal
 ParamType = Literal["string", "integer", "number", "boolean", "string[]"]
 # Context a tool works on: the section of the Tools picker.
 ToolGroup = Literal[
-    "files", "projects", "time", "people", "notes", "activity", "conversation", "internet", "code", "profile"
+    "files", "projects", "time", "people", "notes", "meetings", "activity", "conversation", "internet", "code", "profile"
 ]
 MAX_RESULT_CHARS = 8000
 # Page size of tools that read long texts in parts (below MAX_RESULT_CHARS, leaving room for headers).

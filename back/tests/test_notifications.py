@@ -38,7 +38,7 @@ from controllers.notifications.senders import (
 )
 from controllers.notifications.style import style_of
 from db.models import NotificationLog, Task
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 NTFY = {
     "id": "ntfy-1",

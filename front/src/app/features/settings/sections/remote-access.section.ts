@@ -30,7 +30,11 @@ const DOWNLOAD_URL = 'https://tailscale.com/download';
   selector: 'ac-remote-access-section',
   imports: [FormsModule, ButtonModule, InputTextModule, MessageModule, PasswordModule, TagModule],
   template: `
-    <section class="group" id="remote">
+    <section
+      class="group"
+      id="remote"
+      data-keywords="tailscale vpn network phone mobile tablet access internet url address outside home"
+    >
       <div class="heading">
         <h2>Remote access</h2>
         <p-tag [severity]="tag().severity" [value]="tag().label" />

@@ -77,7 +77,11 @@ function sameLook(prefs: AppearancePrefs): boolean {
     SliderModule,
   ],
   template: `
-    <section class="group" id="general">
+    <section
+      class="group"
+      id="general"
+      data-keywords="appearance theme dark light mode color colour font text size zoom scale accent background tone display files search limit similarity semantic"
+    >
       <h2>General</h2>
 
       <div class="heading subhead" id="appearance">
@@ -92,7 +96,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
         />
       </div>
       <p class="intro ac-muted">Saved in this browser.</p>
-      <div class="row">
+      <div class="row" data-keywords="dark light mode appearance night">
         <div class="label"><strong>Theme</strong></div>
         <p-selectbutton
           [options]="themes"
@@ -104,7 +108,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Theme"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="zoom scale font size bigger smaller accessibility">
         <div class="label"><strong>Text size</strong></div>
         <p-selectbutton
           [options]="fontScales"
@@ -116,7 +120,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Text size"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="typeface typography serif mono">
         <div class="label"><strong>Font</strong></div>
         <p-selectbutton
           [options]="fontFamilies"
@@ -128,7 +132,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Font"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="gray slate stone neutral colour color surface">
         <div class="label"><strong>Background tone</strong></div>
         <p-select
           [options]="surfaces"
@@ -139,7 +143,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Background tone"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="brand primary colour highlight purple blue">
         <div class="label"><strong>Accent color</strong></div>
         <div class="inline">
           @for (swatch of accents; track swatch.value) {
@@ -163,7 +167,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
       </div>
 
       <h3 class="subhead" id="files-search">Files &amp; search</h3>
-      <div class="row">
+      <div class="row" data-keywords="size preview max file">
         <div class="label">
           <strong>Inline display limit</strong
           ><small class="ac-muted"
@@ -178,7 +182,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Inline display limit"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="period date time filter">
         <div class="label">
           <strong>Default search range</strong
           ><small class="ac-muted">Days searched when no range is chosen.</small>
@@ -191,7 +195,7 @@ function sameLook(prefs: AppearancePrefs): boolean {
           ariaLabel="Default search range"
         />
       </div>
-      <div class="row">
+      <div class="row" data-keywords="embedding vector threshold related">
         <div class="label">
           <strong>Semantic similarity</strong
           ><small class="ac-muted"

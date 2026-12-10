@@ -10,7 +10,7 @@ from controllers.ActivityGenerationManager import ActivityGenerationManager
 from controllers.notifications import digest_activity
 from controllers.notifications.digest_sources import DigestContext, day_window
 from db.models import ActivityGenerationTask, ManualActivity, TaskStateEnum
-from tests.conftest import SessionFactory
+from conftest import SessionFactory
 
 UTC_ZONE = ZoneInfo("UTC")
 DAY = date(2026, 12, 3)

@@ -23,7 +23,7 @@ test.describe('assistant and settings (read-only)', () => {
 
   test('settings sections render', async ({ page }) => {
     await page.goto('/settings');
-    await expect(page.getByRole('heading', { name: 'AI routing' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'AI routing' }).first()).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Background jobs' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Ollama' })).toBeAttached();
     await expect(page.getByRole('heading', { name: 'Telemetry' })).toBeAttached();

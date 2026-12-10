@@ -199,11 +199,17 @@ Content:
 
 
 NOTE_HISTORY_ROOT = "/shared/.history"
+# Working folders of meetings (audio being recorded, uploads being transcribed).
+MEETINGS_ROOT = "/shared/.meetings"
+# Temporary files written by the assistant (create_temp_file).
+ASSISTANT_FILES_FOLDER = ".assistant_files"
+ASSISTANT_FILES_ROOT = f"/shared/{ASSISTANT_FILES_FOLDER}"
+HIDDEN_ROOTS = (NOTE_HISTORY_ROOT + "/", MEETINGS_ROOT + "/", ASSISTANT_FILES_ROOT + "/")
 
 
 def walk_files() -> list[str]:
     """
-    List every user file under /shared (note history and note assets excluded)
+    List every user file under /shared (note history, meeting work files and note assets excluded)
 
     Returns:
         list[str]: absolute file paths
@@ -211,7 +217,7 @@ def walk_files() -> list[str]:
     return [
         os.path.join(dp, filename)
         for dp, _, filenames in os.walk("/shared")
-        if not (dp + "/").startswith(NOTE_HISTORY_ROOT + "/")
+        if not (dp + "/").startswith(HIDDEN_ROOTS)
         for filename in filenames
         if filename != ".DS_Store" and not is_note_asset(os.path.join(dp, filename))
     ]

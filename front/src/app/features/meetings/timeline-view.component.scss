@@ -1,0 +1,112 @@
+@use 'speaker-colors';
+
+:host {
+  display: block;
+  padding: 4px 0 8px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+
+.zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: calc(12px * var(--ac-font-scale));
+
+  input {
+    width: 160px;
+    accent-color: var(--p-primary-color);
+  }
+
+  i {
+    color: var(--ac-muted);
+    font-size: 0.85em;
+  }
+}
+
+.frame {
+  display: flex;
+  min-width: 0;
+}
+
+.labels {
+  flex: 0 0 auto;
+  width: 130px;
+  padding-right: 8px;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+}
+
+.chip {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--speaker-color, var(--ac-muted)) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--speaker-color, var(--ac-muted)) 14%, transparent);
+  color: var(--speaker-color, var(--ac-muted));
+  font-size: calc(12px * var(--ac-font-scale));
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scroller {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.content {
+  position: relative;
+
+  &.seekable {
+    cursor: text;
+  }
+}
+
+.wave {
+  position: sticky;
+  left: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.block {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--speaker-color, var(--ac-muted)) 70%, transparent);
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &.playing {
+    background: var(--speaker-color, var(--ac-muted));
+    outline: 2px solid var(--p-text-color);
+    z-index: 1;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--p-red-500);
+  pointer-events: none;
+  z-index: 2;
+}

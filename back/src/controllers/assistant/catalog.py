@@ -11,12 +11,14 @@ from controllers.assistant.code_tools import CODE_TOOLS
 from controllers.assistant.item_tools import ITEM_TOOLS
 from controllers.assistant.config import AssistantConfig
 from controllers.assistant.library_tools import LIBRARY_TOOLS
+from controllers.assistant.meeting_tools import MEETING_TOOLS
 from controllers.assistant.memory_tools import MEMORY_TOOLS
 from controllers.assistant.note_tools import NOTE_TOOLS
 from controllers.assistant.people_tools import PEOPLE_TOOLS
 from controllers.assistant.project_tools import PROJECT_TOOLS
 from controllers.assistant.read_tools import READ_TOOLS
 from controllers.assistant.registry import Tool, describe
+from controllers.assistant.scratch_tools import SCRATCH_TOOLS
 from controllers.assistant.web_tools import WEB_TOOLS
 from controllers.assistant.write_tools import WRITE_TOOLS
 from tools.prompts import get_prompt, render
@@ -32,10 +34,12 @@ ALL_TOOLS: tuple[Tool, ...] = (
     *ITEM_TOOLS,
     *WRITE_TOOLS,
     *LIBRARY_TOOLS,
+    *SCRATCH_TOOLS,
     *PROJECT_TOOLS,
     *CALENDAR_TOOLS,
     *PEOPLE_TOOLS,
     *NOTE_TOOLS,
+    *MEETING_TOOLS,
     *ACTIVITY_TOOLS,
     *WEB_TOOLS,
     *CODE_TOOLS,

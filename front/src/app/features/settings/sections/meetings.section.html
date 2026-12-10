@@ -1,0 +1,200 @@
+<section class="group" id="meetings">
+  <h2>Meetings</h2>
+
+  <div class="row stacked">
+    <div class="label">
+      <strong>Hugging Face token</strong
+      ><small class="ac-muted"
+        >Needed for accurate speakers (pyannote models are gated). Create a read token on
+        <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer"
+          >huggingface.co/settings/tokens</a
+        >, then accept the terms of:
+        @for (page of models()?.terms_pages ?? []; track page; let last = $last) {
+          <a [href]="page" target="_blank" rel="noopener noreferrer">{{
+            page.replace('https://huggingface.co/', '')
+          }}</a
+          >{{ last ? '.' : ',' }}
+        }
+      </small>
+    </div>
+    <div class="token">
+      <p-password
+        [ngModel]="text('meeting_hf_token')"
+        (ngModelChange)="save('meeting_hf_token', $event)"
+        [feedback]="false"
+        [toggleMask]="true"
+        autocomplete="off"
+        [fluid]="true"
+        placeholder="hf_…"
+        ariaLabel="Hugging Face token"
+      />
+      <p-button
+        label="Check"
+        icon="pi pi-check"
+        severity="secondary"
+        [loading]="checking()"
+        (onClick)="checkToken()"
+      />
+    </div>
+    @if (check(); as result) {
+      <ul class="check-list">
+        @if (result.user === null) {
+          <li class="bad"><i class="pi pi-times-circle" aria-hidden="true"></i> Token refused.</li>
+        } @else {
+          <li class="good">
+            <i class="pi pi-check-circle" aria-hidden="true"></i> Token of {{ result.user }}.
+          </li>
+          @for (item of result.access; track item.repo) {
+            <li [class.good]="item.ok" [class.bad]="!item.ok">
+              <i
+                [class]="item.ok ? 'pi pi-check-circle' : 'pi pi-times-circle'"
+                aria-hidden="true"
+              ></i>
+              <a [href]="item.url" target="_blank" rel="noopener noreferrer">{{ item.repo }}</a
+              >:
+              {{ item.message }}
+            </li>
+          }
+        }
+      </ul>
+    }
+  </div>
+
+  <div class="row">
+    <div class="label">
+      <strong>Transcription model</strong
+      ><small class="ac-muted"
+        >Whisper size, live and final pass. Larger models fall behind real time on a CPU.{{
+          models()?.gpu ? ' GPU found.' : ''
+        }}</small
+      >
+    </div>
+    <p-select
+      [options]="whisperOptions()"
+      optionLabel="label"
+      optionValue="value"
+      [ngModel]="text('meeting_whisper_model', 'small')"
+      (ngModelChange)="save('meeting_whisper_model', $event, true)"
+      appendTo="body"
+      ariaLabel="Transcription model"
+    />
+  </div>
+
+  <div class="row">
+    <div class="label">
+      <strong>Language</strong
+      ><small class="ac-muted">Setting it avoids wrong guesses on short recordings.</small>
+    </div>
+    <p-select
+      [options]="languages"
+      optionLabel="label"
+      optionValue="value"
+      [ngModel]="text('meeting_language')"
+      (ngModelChange)="save('meeting_language', $event, true)"
+      appendTo="body"
+      ariaLabel="Language"
+    />
+  </div>
+
+  <div class="row">
+    <div class="label">
+      <strong>Speaker model</strong
+      ><small class="ac-muted">pyannote pipeline of the final pass.</small>
+    </div>
+    <p-select
+      [options]="pipelineOptions()"
+      [ngModel]="text('meeting_pyannote_model', 'pyannote/speaker-diarization-3.1')"
+      (ngModelChange)="pickPipeline($event)"
+      appendTo="body"
+      ariaLabel="Speaker model"
+    />
+  </div>
+
+  <h3 class="subhead" id="meeting-notes">Meeting notes</h3>
+  <p class="ac-muted intro">
+    After the final pass, the AI writes the texts picked here from the transcript; each shows in its
+    own tab on the meeting page and is saved with the transcript.
+  </p>
+  <div class="row" data-keywords="summary minutes todo action items decisions questions ai">
+    <div class="label">
+      <strong>Texts to write</strong
+      ><small class="ac-muted">One AI request each. None selected = no notes.</small>
+    </div>
+    <p-multiselect
+      [options]="noteKinds"
+      optionLabel="label"
+      optionValue="key"
+      [ngModel]="stableList('meeting_notes_outputs', defaultNoteKinds)"
+      (ngModelChange)="save('meeting_notes_outputs', $event, true)"
+      display="chip"
+      placeholder="None"
+      appendTo="body"
+      ariaLabel="Texts to write"
+    />
+  </div>
+  <div class="row">
+    <div class="label">
+      <strong>Write automatically</strong
+      ><small class="ac-muted">After each final pass. Off: use “Write notes” on the meeting.</small>
+    </div>
+    <p-toggleswitch
+      [ngModel]="writer.value('meeting_notes_auto') !== false"
+      (ngModelChange)="save('meeting_notes_auto', $event, true)"
+      ariaLabel="Write notes automatically"
+    />
+  </div>
+  <ac-ai-routing [tasks]="['meeting_notes']" />
+
+  <div class="row stacked">
+    <div class="heading subhead">
+      <h3>Cached models</h3>
+      <p-button
+        label="Refetch models"
+        icon="pi pi-download"
+        severity="secondary"
+        size="small"
+        [loading]="models()?.fetch?.running ?? false"
+        (onClick)="refetch()"
+      />
+    </div>
+    @if (models()?.fetch; as fetch) {
+      @if (fetch.running || fetch.error || fetch.finished) {
+        <small class="ac-muted" [class.bad]="fetch.error">
+          {{
+            fetch.running
+              ? fetch.step + '…'
+              : fetch.error
+                ? 'Download failed: ' + fetch.error
+                : 'Last download: ' + fetch.step
+          }}
+        </small>
+      }
+    }
+    <p-table [value]="$any(models()?.cached ?? [])" size="small">
+      <ng-template #header>
+        <tr>
+          <th>Model</th>
+          <th>Files</th>
+          <th>Size</th>
+        </tr>
+      </ng-template>
+      <ng-template #body let-model>
+        <tr>
+          <td>{{ model.repo }}</td>
+          <td>{{ model.files }}</td>
+          <td>{{ model.size | bytes }}</td>
+        </tr>
+      </ng-template>
+      <ng-template #emptymessage>
+        <tr>
+          <td colspan="3" class="ac-muted">
+            No model downloaded yet: they download on first use, or with Refetch models.
+          </td>
+        </tr>
+      </ng-template>
+    </p-table>
+    <small class="ac-muted"
+      >Stored in <code>$&#123;DATA_PATH&#125;/whisper_cache</code>, kept across restarts.</small
+    >
+  </div>
+</section>
