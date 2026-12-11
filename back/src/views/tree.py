@@ -54,7 +54,7 @@ def require_file(file: str) -> None:
 
 
 @router.get("/health")
-async def health() -> str:
+def health() -> str:
     """
     Get the tree daemon health
 
@@ -65,7 +65,7 @@ async def health() -> str:
 
 
 @router.get("/running")
-async def running() -> Optional[str]:
+def running() -> Optional[str]:
     """
     Get the file whose tree is being generated
 
@@ -76,7 +76,7 @@ async def running() -> Optional[str]:
 
 
 @router.get("/tasks")
-async def list_tasks() -> List[JobTaskInfo]:
+def list_tasks() -> List[JobTaskInfo]:
     """
     List every tree task
 
@@ -87,7 +87,7 @@ async def list_tasks() -> List[JobTaskInfo]:
 
 
 @router.get("/tasks/{file:path}")
-async def file_tasks(file: str) -> List[JobTaskInfo]:
+def file_tasks(file: str) -> List[JobTaskInfo]:
     """
     List the tree tasks of a file
 
@@ -100,7 +100,7 @@ async def file_tasks(file: str) -> List[JobTaskInfo]:
 
 
 @router.get("/get/{file:path}", response_model=None)
-async def get_tree(file: str) -> Optional[TreeRecord]:
+def get_tree(file: str) -> Optional[TreeRecord]:
     """
     Get the stored tree of a file
 
@@ -113,7 +113,7 @@ async def get_tree(file: str) -> Optional[TreeRecord]:
 
 
 @router.get("/blocks/{file:path}", response_model=None)
-async def get_blocks(file: str) -> DocumentBlocks:
+def get_blocks(file: str) -> DocumentBlocks:
     """
     Get every block of a file, the targets of the tree ranges
 
@@ -132,7 +132,7 @@ async def get_blocks(file: str) -> DocumentBlocks:
 
 
 @router.post("/ask/{file:path}")
-async def ask_tree(file: str, body: Optional[TreeRequest] = None) -> Dict[str, str]:
+def ask_tree(file: str, body: Optional[TreeRequest] = None) -> Dict[str, str]:
     """
     Queue a tree generation for a file
 

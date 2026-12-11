@@ -9,7 +9,7 @@ router = APIRouter(prefix="/utils", tags=["Utils"])
 
 
 @router.get("/ai/refractor")
-async def refractor_text(text: str, question: str = None):
+def refractor_text(text: str, question: str = None):
     """
     Refractor the input text using the configured AI model.
     """

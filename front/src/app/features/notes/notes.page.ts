@@ -75,6 +75,7 @@ import { fileMarkdown, smartLinkMarkdown } from './note-references';
 import { NoteRelations } from './note-relations';
 import { NoteScrollSync } from './note-scroll-sync';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
+import { readPref, writePref } from '../../core/device/device-prefs';
 
 /** Editor layouts. */
 type NotesLayout = 'split' | 'edit' | 'preview' | 'rich';
@@ -113,12 +114,8 @@ const LAYOUTS = [
  * @returns Stored value.
  */
 function storedFlag(key: string, fallback: boolean): boolean {
-  try {
-    const value = localStorage.getItem(key);
-    return value === null ? fallback : value === '1';
-  } catch {
-    return fallback;
-  }
+  const value = readPref(key);
+  return value === null ? fallback : value === '1';
 }
 
 /**
@@ -128,11 +125,7 @@ function storedFlag(key: string, fallback: boolean): boolean {
  * @param enabled - Value.
  */
 function storeFlag(key: string, enabled: boolean): void {
-  try {
-    localStorage.setItem(key, enabled ? '1' : '0');
-  } catch {
-    // Preference only: storage may be unavailable.
-  }
+  writePref(key, enabled ? '1' : '0');
 }
 
 /**

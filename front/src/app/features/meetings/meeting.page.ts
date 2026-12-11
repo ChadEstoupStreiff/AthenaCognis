@@ -45,6 +45,7 @@ import {
   TranscriptViewComponent,
 } from './transcript-view.component';
 import { colorSlot, formatClock, speakerLabels, speakerName, STATUS_LOOK } from './meeting-view';
+import { readPref, writePref } from '../../core/device/device-prefs';
 
 const LIVE_POLL_MS = 2000;
 const MODE_STORAGE_KEY = 'meetings.transcript-mode';
@@ -55,7 +56,7 @@ const MODE_STORAGE_KEY = 'meetings.transcript-mode';
  * @returns Mode, Lines by default.
  */
 function storedMode(): TranscriptMode {
-  const value = localStorage.getItem(MODE_STORAGE_KEY);
+  const value = readPref(MODE_STORAGE_KEY);
   return TRANSCRIPT_MODES.find((mode) => mode.value === value)?.value ?? 'lines';
 }
 const IDLE_POLL_MS = 10000;
@@ -292,7 +293,7 @@ export class MeetingPage {
    */
   protected setMode(mode: TranscriptMode): void {
     this.mode.set(mode);
-    localStorage.setItem(MODE_STORAGE_KEY, mode);
+    writePref(MODE_STORAGE_KEY, mode);
   }
 
   /**

@@ -19,7 +19,7 @@ router = APIRouter(prefix="/transcription", tags=["Transcription"])
 
 
 @router.get("/health")
-async def health() -> str:
+def health() -> str:
     """
     Get the health of the transcription and meeting (diarization) daemons
 
@@ -81,7 +81,7 @@ def merged_tasks(files: List[JobTaskInfo], meetings: List[JobTaskInfo]) -> List[
 
 
 @router.get("/running")
-async def get_running_transcription():
+def get_running_transcription():
     """
     Get the list of currently running transcription tasks.
     """
@@ -97,7 +97,7 @@ async def get_running_transcription():
 
 
 @router.get("/get/{file:path}")
-async def get_transcription_status(file: str):
+def get_transcription_status(file: str):
     """
     Get the status of the transcription processing.
     """
@@ -113,7 +113,7 @@ async def get_transcription_status(file: str):
 
 
 @router.get("/tasks/{file:path}")
-async def get_transcription_task(file: str):
+def get_transcription_task(file: str):
     """
     Get the transcription task details for a specific file.
     """
@@ -129,7 +129,7 @@ async def get_transcription_task(file: str):
 
 
 @router.get("/tasks")
-async def list_transcription_tasks():
+def list_transcription_tasks():
     """
     List all transcription tasks.
     """
@@ -144,7 +144,7 @@ async def list_transcription_tasks():
 
 
 @router.post("/ask/{file:path}")
-async def launch_transcription(file: str):
+def launch_transcription(file: str):
     """
     Launch transcription processing for a specific file.
     """

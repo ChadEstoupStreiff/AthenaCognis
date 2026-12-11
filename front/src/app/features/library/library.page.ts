@@ -28,6 +28,7 @@ import {
 } from '../../shared/search/search-form';
 import { SearchPanelComponent } from '../../shared/search/search-panel.component';
 import { SearchStatusComponent } from '../../shared/search/search-status.component';
+import { readPref, writePref } from '../../core/device/device-prefs';
 
 const TEXT_DEBOUNCE_MS = 600;
 const FILTERS_OPEN_KEY = 'ac.library.filtersOpen';
@@ -39,20 +40,13 @@ const VIEW_OPTIONS = [
 ];
 
 /**
- * Filters visibility: last choice in this browser, else open on wide screens.
+ * Filters visibility: last choice on this device, else open on wide screens.
  *
  * @returns Visible.
  */
 function initialFiltersOpen(): boolean {
-  try {
-    const stored = localStorage.getItem(FILTERS_OPEN_KEY);
-    if (stored !== null) {
-      return stored === 'true';
-    }
-  } catch {
-    // Storage unavailable: fall back to the screen width.
-  }
-  return window.matchMedia(WIDE_SCREEN).matches;
+  const stored = readPref(FILTERS_OPEN_KEY);
+  return stored === null ? window.matchMedia(WIDE_SCREEN).matches : stored === 'true';
 }
 
 /** Library: search every file with filters, browse results, act on a selection. */
@@ -134,17 +128,13 @@ export class LibraryPage {
   }
 
   /**
-   * Show or hide the filters (remembered in this browser).
+   * Show or hide the filters (remembered on this device).
    *
    * @param open - Visible.
    */
   protected setFiltersOpen(open: boolean): void {
     this.filtersOpen.set(open);
-    try {
-      localStorage.setItem(FILTERS_OPEN_KEY, String(open));
-    } catch {
-      // Storage unavailable (private mode): the choice lasts for this page only.
-    }
+    writePref(FILTERS_OPEN_KEY, String(open));
   }
 
   /** Run the search now (Enter, or filter change). */

@@ -9,12 +9,13 @@ import {
   parseAppearance,
   surfacePalettes,
 } from './appearance';
+import { readPref, writePref } from '../device/device-prefs';
 
 const STORAGE_KEY = 'athena.appearance';
 const FONT_SCALE_VAR = '--ac-font-scale';
 const FONT_FAMILY_VAR = '--ac-font-family';
 
-/** Font size, font, accent and surface customization, persisted per browser. */
+/** Font size, font, accent and surface customization, persisted per device (server side). */
 @Injectable({ providedIn: 'root' })
 export class AppearanceService {
   private readonly document = inject(DOCUMENT);
@@ -77,28 +78,20 @@ export class AppearanceService {
   }
 
   /**
-   * Read the persisted preferences (storage may be unavailable).
+   * Read the persisted preferences (device preference kept by the server).
    *
    * @returns Stored preferences or defaults.
    */
   private readStored(): AppearancePrefs {
-    try {
-      return parseAppearance(this.document.defaultView?.localStorage.getItem(STORAGE_KEY) ?? null);
-    } catch {
-      return DEFAULT_APPEARANCE;
-    }
+    return parseAppearance(readPref(STORAGE_KEY));
   }
 
   /**
-   * Persist preferences (ignored when storage is unavailable).
+   * Persist preferences for this device.
    *
    * @param prefs - Preferences.
    */
   private writeStored(prefs: AppearancePrefs): void {
-    try {
-      this.document.defaultView?.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-    } catch {
-      // Private mode or blocked storage: the look simply is not remembered.
-    }
+    writePref(STORAGE_KEY, JSON.stringify(prefs));
   }
 }

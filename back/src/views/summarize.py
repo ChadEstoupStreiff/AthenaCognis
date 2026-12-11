@@ -20,7 +20,7 @@ PAGE_CACHE_HEADERS = {"Cache-Control": "private, max-age=300"}
 
 
 @router.get("/health")
-async def health() -> str:
+def health() -> str:
     """
     Get the summary daemon health
 
@@ -31,7 +31,7 @@ async def health() -> str:
 
 
 @router.get("/running")
-async def get_running_summarize():
+def get_running_summarize():
     """
     Get the list of currently running summarization tasks.
     """
@@ -47,7 +47,7 @@ async def get_running_summarize():
 
 
 @router.get("/get/{file:path}")
-async def get_summarize(file: str):
+def get_summarize(file: str):
     """
     Get the status of the summarization processing.
     """
@@ -88,7 +88,7 @@ async def get_cited_page(file: str, page: int = 0) -> Response:
 
 
 @router.get("/tasks/{file:path}")
-async def get_summarize_task(file: str):
+def get_summarize_task(file: str):
     """
     Get the summarization task details for a specific file.
     """
@@ -104,7 +104,7 @@ async def get_summarize_task(file: str):
 
 
 @router.get("/tasks")
-async def list_summarize_tasks():
+def list_summarize_tasks():
     """
     List all summarization tasks.
     """
@@ -119,7 +119,7 @@ async def list_summarize_tasks():
 
 
 @router.post("/ask/{file:path}")
-async def launch_summarize(file: str):
+def launch_summarize(file: str):
     """
     Launch summarization processing for a specific file.
     """

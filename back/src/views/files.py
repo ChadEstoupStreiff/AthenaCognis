@@ -246,7 +246,7 @@ async def upload_files(
 
 
 @router.delete("/delete/{file:path}")
-async def delete_file(file: str):
+def delete_file(file: str):
     """
     Delete a file from the system.
     """
@@ -294,7 +294,7 @@ async def delete_file(file: str):
 
 
 @router.post("/move/{file:path}")
-async def move_file(
+def move_file(
     file: str, subfolder: str = None, date: str = None, name: str = None
 ):
     """
@@ -388,7 +388,7 @@ async def move_file(
 
 
 @router.get("/download/{file:path}")
-async def get_file(file: str):
+def get_file(file: str):
     """
     Get a file by its path. Returns correct media type for browser rendering.
     """
@@ -436,7 +436,7 @@ def download_zip(files: List[str] = Body(...)):
 
 
 @router.get("/metadata/{file:path}")
-async def get_file_metadata(file: str):
+def get_file_metadata(file: str):
     """
     Get metadata of a file.
     """
@@ -482,7 +482,7 @@ async def get_file_metadata(file: str):
 
 
 @router.get("/list")
-async def list_files():
+def list_files():
     """
     List all files in the system.
     """
@@ -493,7 +493,7 @@ async def list_files():
 
 
 @router.get("/count")
-async def count_files():
+def count_files():
     """
     Count the number of files in the system.
     """
@@ -501,7 +501,7 @@ async def count_files():
 
 
 @router.get("/search")
-async def search_files(
+def search_files(
     text: str = None,
     start_date: str = None,
     end_date: str = None,
@@ -610,7 +610,7 @@ def search_files_stream(
 
 
 @router.get("/index")
-async def index_files():
+def index_files():
     """
     Index all files in the system.
     """
@@ -625,7 +625,7 @@ async def index_files():
 
 
 @router.post("/index")
-async def reindex_files():
+def reindex_files():
     """
     Reindex all files in the system.
     """

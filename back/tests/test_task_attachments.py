@@ -1,6 +1,5 @@
 """Items attached to tasks: tasks API, board, assistant create_task and task rendering."""
 
-import asyncio
 from datetime import datetime
 from pathlib import Path
 
@@ -90,8 +89,8 @@ def test_api_stores_and_returns_attachments(world: Path, session_factory: Sessio
         views.tasks.TaskAttachmentBody(kind="mail", ref="m1", title="Invoice again"),
         views.tasks.TaskAttachmentBody(kind="calendar", ref="cal1"),
     ]
-    created = asyncio.run(views.tasks.create_task(upsert(attachments=attachments, calendars=["ignored"])))
-    detail = asyncio.run(views.tasks.get_task(created["id"]))
+    created = views.tasks.create_task(upsert(attachments=attachments, calendars=["ignored"]))
+    detail = views.tasks.get_task(created["id"])
     assert detail["attachments"] == [
         {"kind": "mail", "ref": "m1", "title": "Invoice"},
         {"kind": "meeting", "ref": "g1", "title": "Weekly"},
@@ -111,12 +110,12 @@ def test_update_without_attachments_keeps_them(world: Path, session_factory: Ses
         None
     """
     mail = views.tasks.TaskAttachmentBody(kind="mail", ref="m1", title="Invoice")
-    created = asyncio.run(views.tasks.create_task(upsert(attachments=[mail])))
-    asyncio.run(views.tasks.update_task(created["id"], upsert(title="Renamed")))
-    assert len(asyncio.run(views.tasks.get_task(created["id"]))["attachments"]) == 1
-    asyncio.run(views.tasks.update_task(created["id"], upsert(attachments=[])))
-    assert asyncio.run(views.tasks.get_task(created["id"]))["attachments"] == []
-    asyncio.run(views.tasks.delete_task(created["id"]))
+    created = views.tasks.create_task(upsert(attachments=[mail]))
+    views.tasks.update_task(created["id"], upsert(title="Renamed"))
+    assert len(views.tasks.get_task(created["id"])["attachments"]) == 1
+    views.tasks.update_task(created["id"], upsert(attachments=[]))
+    assert views.tasks.get_task(created["id"])["attachments"] == []
+    views.tasks.delete_task(created["id"])
     with session_factory() as db:
         assert db.query(TaskAttachment).count() == 0
 
@@ -132,11 +131,11 @@ def test_board_lists_attachments(world: Path, session_factory: SessionFactory) -
         None
     """
     task = views.tasks.TaskAttachmentBody(kind="task", ref="other", title="Older task")
-    created = asyncio.run(views.tasks.create_task(upsert(attachments=[task])))
+    created = views.tasks.create_task(upsert(attachments=[task]))
     with session_factory() as db:
         db.add(KanbanColumnTask(column_id="c1", task_id=created["id"]))
         db.commit()
-    board = asyncio.run(views.tasks.get_kanban_board("b1"))
+    board = views.tasks.get_kanban_board("b1")
     assert board["columns"][0]["tasks"][0]["attachments"] == [{"kind": "task", "ref": "other", "title": "Older task"}]
 
 

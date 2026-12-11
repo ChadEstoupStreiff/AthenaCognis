@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 router = APIRouter(prefix="/stockpile", tags=["Stock Pile"])
 
 @router.get("/get/{key}")
-async def get_stockpile(key: str):
+def get_stockpile(key: str):
     """
     Get a value from the stockpile by key.
     """
@@ -29,7 +29,7 @@ async def get_stockpile(key: str):
 
 
 @router.post("/set/{key}")
-async def create_stockpile_item(key: str, value: str):
+def create_stockpile_item(key: str, value: str):
     """
     Create or update a stockpile item.
     """
@@ -54,7 +54,7 @@ async def create_stockpile_item(key: str, value: str):
 
 
 @router.delete("/delete/{key}")
-async def delete_stockpile_item(key: str):
+def delete_stockpile_item(key: str):
     """
     Delete a stockpile item by key.
     """
@@ -97,12 +97,12 @@ def get_recent_opened():
 
 
 @router.get("/recentopened")
-async def get_recent():
+def get_recent():
     return get_recent_opened()
 
 
 @router.post("/recentopened")
-async def add_recent(file: str):
+def add_recent(file: str):
     """
     Add a file to the recent stockpile.
     """
@@ -142,7 +142,7 @@ async def add_recent(file: str):
 
 
 @router.delete("/recentopened")
-async def clear_recent(file: str):
+def clear_recent(file: str):
     """
     Clear a file from the recent stockpile.
     """
@@ -197,7 +197,7 @@ def get_recent_added():
 
 
 @router.post("/recentadded")
-async def add_recent_added(file: str):
+def add_recent_added(file: str):
     """
     Add a file to the recent added stockpile.
     """
@@ -237,7 +237,7 @@ async def add_recent_added(file: str):
 
 
 @router.delete("/recentadded")
-async def clear_recent_added(file: str):
+def clear_recent_added(file: str):
     """
     Clear a file from the recent added stockpile.
     """
@@ -271,5 +271,5 @@ async def clear_recent_added(file: str):
 
 
 @router.get("/recentadded")
-async def get_recent_added_items():
+def get_recent_added_items():
     return get_recent_added()

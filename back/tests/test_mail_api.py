@@ -2329,6 +2329,57 @@ def test_move_follows_the_server_uid_or_waits_for_refetch(
     assert subjects(client, "all") == []
 
 
+def test_move_raced_by_a_folder_sync_leaves_no_inbox_copy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Drop the inbox row when a sync stored the moved mail in the target first
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    raw = make_raw("Raced", "x")
+    fake = synced_with_folders(monkeypatch, [FetchedMail(1, raw, False, False)])
+    fake.copy_uids = {1: 40}
+    fake.folders["Archive"] = [FetchedMail(40, raw, False, False)]
+    service.sync_account(ACCOUNT_ID)
+    [row] = client.get("/mail/messages", params={"view": "all"}).json()
+    response = client.post(
+        "/mail/messages/move", json={"ids": [row["id"]], "folder": "Archive"}
+    )
+    assert response.json() == {"moved": 1}
+    assert subjects(client, "all") == []
+    archived = client.get("/mail/messages", params={"folder": "Archive"}).json()
+    assert [mail["subject"] for mail in archived] == ["Raced"]
+
+
+def test_sync_skips_a_folder_uid_a_move_already_stored(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Fetch of a folder UID the move just stored (stale cursor) adds no duplicate
+
+    Args:
+        client (TestClient): client
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    raw = make_raw("Moved", "x")
+    synced_with_folders(monkeypatch, [FetchedMail(1, raw, False, False)])
+    folder_mail = replace(parse_message(raw, 40, "Archive"), mailbox="folder")
+    with store.session_scope() as session:
+        [row] = session.scalars(select(MailMessage)).all()
+        row.folder, row.uid, row.mailbox = "Archive", 40, "folder"
+    with store.session_scope() as session:
+        assert store.save_messages(session, ACCOUNT_ID, [folder_mail]) == []
+    archived = client.get("/mail/messages", params={"folder": "Archive"}).json()
+    assert [mail["subject"] for mail in archived] == ["Moved"]
+
+
 def test_move_to_unknown_folder_does_nothing(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

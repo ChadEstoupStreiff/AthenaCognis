@@ -233,18 +233,28 @@ def test_build_reply_message_threads() -> None:
 
 
 class FakeImap:
-    """IMAP4_SSL stand-in recording the LOGIN arguments."""
+    """IMAP4_SSL stand-in recording LOGIN, announcing MOVE only once logged in."""
 
     logins: ClassVar[list[tuple[str, str]]] = []
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         """
-        Accept any connection arguments
+        Accept any connection arguments, start with the pre-login capabilities
 
         Args:
             args (object): positional arguments
             kwargs (object): keyword arguments
         """
+        self.capabilities: tuple[str, ...] = ("IMAP4REV1", "AUTH=PLAIN")
+
+    def capability(self) -> tuple[str, list[bytes]]:
+        """
+        Answer CAPABILITY with the logged-in list (Dovecot-like)
+
+        Returns:
+            tuple[str, list[bytes]]: status and capabilities
+        """
+        return "OK", [b"IMAP4rev1 IDLE MOVE UIDPLUS"]
 
     def login(self, user: str, password: str) -> None:
         """
@@ -529,3 +539,52 @@ def test_move_finds_new_uid_by_message_id(monkeypatch: pytest.MonkeyPatch) -> No
     login = imap_client.ServerLogin("h", 993, "u", "p")
     assert imap_client.move_messages(login, "INBOX", [7], "PUBS") == {7: 41}
     assert server.selected[-1] == '"PUBS"'
+
+
+class SearchingImap:
+    """IMAP stand-in recording UID SEARCH criteria."""
+
+    def __init__(self) -> None:
+        """
+        Start with no search recorded
+        """
+        self.searches: list[tuple[str, ...]] = []
+
+    def uid(self, command: str, *args: str) -> tuple[str, list[bytes]]:
+        """
+        Record a UID SEARCH and answer two UIDs
+
+        Args:
+            command (str): UID command
+            *args (str): criteria
+        Returns:
+            tuple[str, list[bytes]]: status and UIDs
+        """
+        self.searches.append((command, *args))
+        return "OK", [b"5 6"]
+
+
+def test_capabilities_are_reread_after_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Use the logged-in capabilities: MOVE, not a COPY leaving the original behind
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr(imap_client.imaplib, "IMAP4_SSL", FakeImap)
+    connection = imap_client._connect(ServerLogin("imap.x.org", 993, "u", "p"))
+    assert {"MOVE", "UIDPLUS"} <= set(connection.capabilities)
+
+
+def test_new_uids_skip_deleted_originals() -> None:
+    """
+    Search new UIDs among undeleted mail only (COPY moves leave \\Deleted originals)
+
+    Returns:
+        None
+    """
+    server = SearchingImap()
+    assert imap_client._new_uids(server, 4, 10) == [5, 6]  # type: ignore[arg-type]
+    assert server.searches == [("SEARCH", "UID 5:*", "UNDELETED")]

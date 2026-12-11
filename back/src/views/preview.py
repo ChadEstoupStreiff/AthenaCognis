@@ -11,7 +11,7 @@ router = APIRouter(prefix="/preview", tags=["Preview"])
 
 
 @router.get("/health")
-async def health() -> str:
+def health() -> str:
     """
     Get the preview daemon health
 
@@ -22,22 +22,22 @@ async def health() -> str:
 
 
 @router.get("/running")
-async def running():
+def running():
     return PreviewManager.in_progress_file
 
 
 @router.get("/tasks")
-async def list_tasks():
+def list_tasks():
     return PreviewManager.list_tasks()
 
 
 @router.get("/tasks/{file:path}")
-async def get_tasks(file: str):
+def get_tasks(file: str):
     return PreviewManager.get_tasks(file)
 
 
 @router.post("/generate/{file:path}")
-async def generate_preview(file: str):
+def generate_preview(file: str):
     if not os.path.exists(file):
         raise HTTPException(status_code=404, detail=f"File {file} does not exist.")
     try:
@@ -50,7 +50,7 @@ async def generate_preview(file: str):
 
 
 @router.get("/{file:path}")
-async def get_preview(file: str):
+def get_preview(file: str):
     preview_path = PreviewManager.get_preview_path(file)
     if preview_path is None or not os.path.exists(preview_path):
         raise HTTPException(status_code=404, detail="No preview available.")

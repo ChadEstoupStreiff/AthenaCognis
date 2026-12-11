@@ -30,7 +30,7 @@ router = APIRouter(tags=["Projects"])
 
 
 @router.get("/projects")
-async def list_projects():
+def list_projects():
     """
     List all projects.
     """
@@ -49,7 +49,7 @@ async def list_projects():
 
 
 @router.get("/project/{project_name}/files")
-async def get_project_files(project_name: str):
+def get_project_files(project_name: str):
     """
     Get all files associated with a specific project.
     """
@@ -73,7 +73,7 @@ async def get_project_files(project_name: str):
 
 
 @router.get("/project/{project_name}/contacts")
-async def get_project_contacts(project_name: str):
+def get_project_contacts(project_name: str):
     """
     Get all contacts linked to a specific project.
     """
@@ -110,7 +110,7 @@ async def get_project_contacts(project_name: str):
 
 
 @router.get("/projects_of/{file:path}")
-async def get_project_of_file(file: str):
+def get_project_of_file(file: str):
     """
     Get the project associated with a specific file.
     """
@@ -134,7 +134,7 @@ async def get_project_of_file(file: str):
 
 
 @router.post("/project/{project_name}/file")
-async def add_file_to_project(project_name: str, file: str):
+def add_file_to_project(project_name: str, file: str):
     """
     Add a file to a project.
     """
@@ -164,7 +164,7 @@ async def add_file_to_project(project_name: str, file: str):
 
 
 @router.delete("/project/{project_name}/file")
-async def remove_file_from_project(project_name: str, file: str):
+def remove_file_from_project(project_name: str, file: str):
     """
     Remove a file from a project.
     """
@@ -196,7 +196,7 @@ async def remove_file_from_project(project_name: str, file: str):
 
 
 @router.get("/project/{project_name}")
-async def get_project(project_name: str):
+def get_project(project_name: str):
     """
     Get a specific project by name.
     """
@@ -221,7 +221,7 @@ async def get_project(project_name: str):
 
 
 @router.post("/project")
-async def create_project(name: str, color: str, description: str = None):
+def create_project(name: str, color: str, description: str = None):
     """
     Create a new project.
     """
@@ -247,7 +247,7 @@ async def create_project(name: str, color: str, description: str = None):
 
 
 @router.put("/project/{project_name}")
-async def update_project(
+def update_project(
     project_name: str, name: str = None, color: str = None, description: str = None
 ):
     """
@@ -287,7 +287,7 @@ async def update_project(
 
 
 @router.delete("/project/{project_name}")
-async def delete_project(project_name: str):
+def delete_project(project_name: str):
     """
     Delete a project by name.
     """
@@ -323,7 +323,7 @@ async def delete_project(project_name: str):
 
 
 @router.get("/project/{project_name}/notes")
-async def get_project_notes(project_name: str):
+def get_project_notes(project_name: str):
     """
     Get all notes associated with a specific project.
     """
@@ -348,7 +348,7 @@ async def get_project_notes(project_name: str):
 
 
 @router.post("/project/{project_name}/notes")
-async def set_project_notes(project_name: str, notes: str):
+def set_project_notes(project_name: str, notes: str):
     """
     Set notes for a specific project.
     """
@@ -375,7 +375,7 @@ async def set_project_notes(project_name: str, notes: str):
 
 
 @router.get("/project/{project_name}/todo")
-async def get_project_todo(project_name: str):
+def get_project_todo(project_name: str):
     """
     Get all TODO items associated with a specific project.
     """
@@ -400,7 +400,7 @@ async def get_project_todo(project_name: str):
 
 
 @router.post("/project/{project_name}/todo")
-async def set_project_todo(project_name: str, todo: str):
+def set_project_todo(project_name: str, todo: str):
     """
     Set TODO items for a specific project.
     """

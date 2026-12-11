@@ -36,6 +36,7 @@ SKIPPED_FOLDER_FLAGS = (
 )
 INBOX_NAME = "inbox"
 DELETED_FLAG = "\\Deleted"
+UNDELETED_CRITERION = "UNDELETED"
 # UIDPLUS answer naming the new UID(s) of copied/moved mail: [COPYUID validity src dst].
 COPYUID_PATTERN = re.compile(rb"COPYUID \d+ \S+ (\d+)")
 # COPYUID data imaplib files apart (untagged_responses["COPYUID"]): "validity src dst".
@@ -106,7 +107,27 @@ def _connect(login: ServerLogin) -> imaplib.IMAP4:
         connection.starttls(ssl_context=context)
     # imaplib quotes the password but sends the user raw: quote it (spaces, quotes).
     connection.login(_quote(login.username), login.password)
+    # Many servers (Dovecot...) announce MOVE and UIDPLUS only once logged in: with the
+    # pre-login list, moves fell back to COPY and left the original in the source.
+    _refresh_capabilities(connection)
     return connection
+
+
+def _refresh_capabilities(connection: imaplib.IMAP4) -> None:
+    """
+    Re-read the server capabilities once logged in (imaplib keeps the pre-login list)
+
+    Args:
+        connection (imaplib.IMAP4): logged-in connection
+    """
+    try:
+        status, data = connection.capability()
+    except imaplib.IMAP4.error as error:
+        logger.debug("CAPABILITY refused: %s", error)
+        return
+    last = data[-1] if status == "OK" and data else None
+    if isinstance(last, bytes):
+        connection.capabilities = tuple(last.decode(errors="replace").upper().split())
 
 
 @contextmanager
@@ -138,7 +159,7 @@ def imap_session(login: ServerLogin) -> Iterator[imaplib.IMAP4]:
 
 def _new_uids(connection: imaplib.IMAP4, last_uid: int, limit: int) -> list[int]:
     """
-    List UIDs above last_uid in the selected folder (newest `limit` only)
+    List UIDs above last_uid in the selected folder (newest `limit` only, never \\Deleted)
 
     Args:
         connection (imaplib.IMAP4): connection with a selected folder
@@ -148,7 +169,8 @@ def _new_uids(connection: imaplib.IMAP4, last_uid: int, limit: int) -> list[int]
         list[int]: ascending UIDs
     """
     criteria = f"UID {last_uid + 1}:*" if last_uid else "ALL"
-    _, data = connection.uid("SEARCH", criteria)
+    # A COPY fallback move leaves the original flagged \Deleted until an expunge.
+    _, data = connection.uid("SEARCH", criteria, UNDELETED_CRITERION)
     uids = sorted(int(value) for value in (data[0] or b"").split())
     return [uid for uid in uids if uid > last_uid][-limit:]
 

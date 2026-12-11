@@ -18,3 +18,4 @@ export * from './timeline';
 export * from './notifications';
 export * from './auth';
 export * from './remote-access';
+export * from './devices';

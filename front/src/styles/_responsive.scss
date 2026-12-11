@@ -13,6 +13,11 @@ $touch: '(hover: none) and (pointer: coarse)';
 /** Floating app bubble (phone and tablet): height and distance from the screen corner. */
 $bubble-height: 52px;
 $bubble-offset: 12px;
+/** Desktop assistant launcher (bottom-right round button): size and distance from the corner. */
+$launcher-size: 52px;
+$launcher-edge: 20px;
+/** Space between the launcher and a panel docked beside it. */
+$launcher-gap: 12px;
 /** Bottom edge of panels floating just above the bubbles. */
 $above-dock: calc(#{$bubble-height} + 2 * #{$bubble-offset} + env(safe-area-inset-bottom));
 /** Bottom space content keeps free so the bubble never covers it. */

@@ -22,6 +22,7 @@ import { ViewportService } from '../../core/layout/viewport.service';
 import { UpdateCheck } from '../../core/update/update-check';
 import { AuthSectionComponent } from './sections/auth.section';
 import { AssistantSectionComponent } from './sections/assistant.section';
+import { DevicesSectionComponent } from './sections/devices.section';
 import { GeneralSectionComponent } from './sections/general.section';
 import { HomeSectionComponent } from './sections/home.section';
 import { LibrarySectionComponent } from './sections/library.section';
@@ -49,7 +50,7 @@ interface SectionEntry {
 }
 
 /**
- * Sections in page order: general, authentication, remote access, then one per page (rail order), then data
+ * Sections in page order: general, devices, authentication, remote access, then one per page (rail order), then data
  * and privacy.
  */
 const SECTIONS: readonly SectionEntry[] = [
@@ -57,6 +58,11 @@ const SECTIONS: readonly SectionEntry[] = [
     id: 'general',
     label: 'General',
     icon: 'pi pi-sliders-h',
+  },
+  {
+    id: 'devices',
+    label: 'Devices',
+    icon: 'pi pi-desktop',
   },
   {
     id: 'auth',
@@ -147,6 +153,7 @@ const SECTIONS: readonly SectionEntry[] = [
     MessageModule,
     AuthSectionComponent,
     AssistantSectionComponent,
+    DevicesSectionComponent,
     GeneralSectionComponent,
     HomeSectionComponent,
     LibrarySectionComponent,

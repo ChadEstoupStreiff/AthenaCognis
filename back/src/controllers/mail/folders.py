@@ -96,6 +96,29 @@ def _plan(session: Session, ids: Sequence[str], target: str) -> dict[str, Accoun
     return plans
 
 
+def _stored(
+    session: Session, account_id: str, folder: str, uid: int
+) -> MailMessage | None:
+    """
+    Load the stored message of a server folder UID
+
+    Args:
+        session (Session): session
+        account_id (str): account id
+        folder (str): server folder name
+        uid (int): UID in that folder
+    Returns:
+        MailMessage | None: row, None when not stored
+    """
+    return session.scalars(
+        select(MailMessage).where(
+            MailMessage.account_id == account_id,
+            MailMessage.folder == folder,
+            MailMessage.uid == uid,
+        )
+    ).first()
+
+
 def apply_moves(
     session: Session, account_id: str, moved: Sequence[MovedMail], target: str
 ) -> None:
@@ -110,21 +133,16 @@ def apply_moves(
     """
     mailbox = mailbox_of(target)
     for item in moved:
-        row = session.scalars(
-            select(MailMessage).where(
-                MailMessage.account_id == account_id,
-                MailMessage.folder == item.ref.folder,
-                MailMessage.uid == item.ref.uid,
-            )
-        ).first()
+        row = _stored(session, account_id, item.ref.folder, item.ref.uid)
         if row is None:
             continue
         new_uid = item.uid
         if new_uid is None and item.remote_id is not None:
             new_uid = store.last_uid(session, account_id, mailbox, target) + 1
-        if new_uid is None:
-            # The server did not tell the new UID: the next sync fetches it again.
+        if new_uid is None or _stored(session, account_id, target, new_uid) is not None:
+            # New UID unknown (the next sync fetches it), or a sync stored it already.
             session.delete(row)
+            session.flush()
             continue
         row.folder, row.uid, row.mailbox = target, new_uid, mailbox
         if item.remote_id is not None:

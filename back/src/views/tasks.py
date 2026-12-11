@@ -114,7 +114,7 @@ def column_name(db: Session, column_id: str) -> str:
 
 
 @router.get("/tasks")
-async def list_tasks(
+def list_tasks(
     projects: List[str] = None, tags: List[str] = None, state: TaskStateEnum = None
 ):
     """
@@ -194,7 +194,7 @@ def save_attachments(
 
 
 @router.post("/tasks")
-async def create_task(task: TaskCreateRequest):
+def create_task(task: TaskCreateRequest):
     """
     Create a new task.
     """
@@ -234,7 +234,7 @@ async def create_task(task: TaskCreateRequest):
 
 
 @router.get("/tasks/{task_id}")
-async def get_task(task_id: str):
+def get_task(task_id: str):
     """
     Get a task by ID.
     """
@@ -271,7 +271,7 @@ async def get_task(task_id: str):
 
 
 @router.delete("/tasks/{task_id}")
-async def delete_task(task_id: str):
+def delete_task(task_id: str):
     """
     Delete a task by ID.
     """
@@ -320,7 +320,7 @@ async def delete_task(task_id: str):
 
 
 @router.put("/tasks/{task_id}")
-async def update_task(task_id: str, task: TaskCreateRequest):
+def update_task(task_id: str, task: TaskCreateRequest):
     """
     Update a task by ID.
     """
@@ -390,7 +390,7 @@ async def update_task(task_id: str, task: TaskCreateRequest):
 
 
 @router.put("/tasks/{task_id}/complete")
-async def complete_task(task_id: str):
+def complete_task(task_id: str):
     """
     Mark a task as completed.
     """
@@ -437,7 +437,7 @@ async def complete_task(task_id: str):
 
 # MARK: KANBAN BOARD ENDPOINTS
 @router.get("/kanban/boards")
-async def list_kanban_boards():
+def list_kanban_boards():
     """
     List all Kanban boards.
     """
@@ -456,7 +456,7 @@ async def list_kanban_boards():
 
 
 @router.post("/kanban/boards")
-async def create_kanban_board(name: str, description: Optional[str] = None):
+def create_kanban_board(name: str, description: Optional[str] = None):
     """
     Create a new Kanban board.
     """
@@ -478,7 +478,7 @@ async def create_kanban_board(name: str, description: Optional[str] = None):
 
 
 @router.get("/kanban/boards/{board_id}")
-async def get_kanban_board(board_id: str):
+def get_kanban_board(board_id: str):
     """
     Get a Kanban board by ID.
     """
@@ -558,7 +558,7 @@ async def get_kanban_board(board_id: str):
 
 
 @router.put("/kanban/boards/{board_id}")
-async def update_kanban_board(
+def update_kanban_board(
     board_id: str, name: str, description: Optional[str] = None
 ):
     """Update a Kanban board by ID."""
@@ -585,7 +585,7 @@ async def update_kanban_board(
 
 
 @router.delete("/kanban/boards/{board_id}")
-async def delete_kanban_board(board_id: str):
+def delete_kanban_board(board_id: str):
     """
     Delete a Kanban board by ID.
     """
@@ -616,7 +616,7 @@ class KanbanColumnRequest(BaseModel):
 
 
 @router.get("/kanban/boards/{board_id}/columns")
-async def list_kanban_columns(board_id: str):
+def list_kanban_columns(board_id: str):
     """
     List all columns for a Kanban board.
     """
@@ -635,7 +635,7 @@ async def list_kanban_columns(board_id: str):
 
 
 @router.post("/kanban/boards/{board_id}/columns")
-async def create_kanban_column(board_id: str, column: KanbanColumnRequest):
+def create_kanban_column(board_id: str, column: KanbanColumnRequest):
     """
     Create a new column for a Kanban board.
     """
@@ -662,7 +662,7 @@ async def create_kanban_column(board_id: str, column: KanbanColumnRequest):
 
 
 @router.put("/kanban/columns/{column_id}")
-async def update_kanban_column(column_id: str, column: KanbanColumnRequest):
+def update_kanban_column(column_id: str, column: KanbanColumnRequest):
     """
     Update a Kanban column by ID.
     """
@@ -691,7 +691,7 @@ async def update_kanban_column(column_id: str, column: KanbanColumnRequest):
         db.close()
 
 @router.put("/kanban/columns/{column_id}/move/left")
-async def move_kanban_column_left(column_id: str):
+def move_kanban_column_left(column_id: str):
     """
     Move a Kanban column one position to the left.
     """
@@ -729,7 +729,7 @@ async def move_kanban_column_left(column_id: str):
         db.close()
 
 @router.put("/kanban/columns/{column_id}/move/right")
-async def move_kanban_column_right(column_id: str):
+def move_kanban_column_right(column_id: str):
     """
     Move a Kanban column one position to the right.
     """
@@ -768,7 +768,7 @@ async def move_kanban_column_right(column_id: str):
 
 
 @router.delete("/kanban/columns/{column_id}")
-async def delete_kanban_column(column_id: str):
+def delete_kanban_column(column_id: str):
     """
     Delete a Kanban column by ID.
     """
@@ -793,7 +793,7 @@ async def delete_kanban_column(column_id: str):
 
 
 @router.get("/kanban/columns/{column_id}/tasks")
-async def list_tasks_in_kanban_column(column_id: str):
+def list_tasks_in_kanban_column(column_id: str):
     """
     List all tasks in a Kanban column.
     """
@@ -817,7 +817,7 @@ async def list_tasks_in_kanban_column(column_id: str):
 
 
 @router.post("/kanban/columns/{column_id}/tasks/{task_id}")
-async def add_task_to_kanban_column(column_id: str, task_id: str):
+def add_task_to_kanban_column(column_id: str, task_id: str):
     """
     Add a task to a Kanban column.
     """
@@ -855,7 +855,7 @@ async def add_task_to_kanban_column(column_id: str, task_id: str):
 
 
 @router.delete("/kanban/columns/{column_id}/tasks/{task_id}")
-async def remove_task_from_kanban_column(column_id: str, task_id: str):
+def remove_task_from_kanban_column(column_id: str, task_id: str):
     """
     Remove a task from a Kanban column.
     """
@@ -888,7 +888,7 @@ async def remove_task_from_kanban_column(column_id: str, task_id: str):
         db.close()
 
 @router.put("/kanban/columns/{column_id}/tasks/{task_id}/move")
-async def move_task_to(column_id: str, task_id: str):
+def move_task_to(column_id: str, task_id: str):
     """
     Move a task to the column in a Kanban column.
     """

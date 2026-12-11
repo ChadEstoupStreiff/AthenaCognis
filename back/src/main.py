@@ -31,6 +31,7 @@ from dataclasses import asdict
 from db import DB, ProjectFile, TagFile, Link, create_default_values, get_db
 from db.migrate import (
     add_missing_columns,
+    add_missing_indexes,
     enlarge_text_columns,
     widen_string_columns,
     backfill_thread_roots,
@@ -47,16 +48,18 @@ from starlette.requests import Request
 from utils import walk_files
 
 app = FastAPI()
+# Requests slower than this are logged.
+SLOW_REQUEST_MS = 100
 
 
 class LoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        start_time = time.time()
+        start_time = time.perf_counter()
         response = await call_next(request)
-        duration = time.time() - start_time
-        if duration > 0.1:
-            logging.critical(
-                f"{request.method} {request.url.path} {response.status_code} - {duration:.3f} ms"
+        duration_ms = (time.perf_counter() - start_time) * 1000
+        if duration_ms > SLOW_REQUEST_MS:
+            logging.warning(
+                f"Slow request: {request.method} {request.url.path} {response.status_code} - {duration_ms:.0f} ms"
             )
         return response
 
@@ -152,6 +155,10 @@ app.include_router(views.utils.router)
 import views.settings
 
 app.include_router(views.settings.router)
+
+import views.devices
+
+app.include_router(views.devices.router)
 
 import views.contacts
 
@@ -255,7 +262,9 @@ def metrics():
     db = get_db()
     try:
         files = walk_files()
-        calendars = db.query(CalendarRecord).all()
+        nbr_calendars, nbr_hours = db.query(
+            func.count(CalendarRecord.id), func.coalesce(func.sum(CalendarRecord.time_spent), 0)
+        ).one()
         nbr_summaries = db.query(func.count(Summary.file)).scalar()
         nbr_links = db.query(func.count()).select_from(Link).scalar()
         nbr_contacts = db.query(func.count(Contact.id)).scalar()
@@ -323,8 +332,8 @@ def metrics():
         db.close()
 
     return {
-        "nbr_calendars": len(calendars),
-        "nbr_hours": sum(calendar.time_spent for calendar in calendars),
+        "nbr_calendars": int(nbr_calendars),
+        "nbr_hours": float(nbr_hours),
         "nbr_projects": len(files_per_project),
         "nbr_tags": len(files_per_tag),
         "nbr_files": len(all_files),
@@ -358,6 +367,7 @@ if __name__ == "__main__":
     )
     Base.metadata.create_all(bind=DB().engine)
     add_missing_columns(DB().engine)
+    add_missing_indexes(DB().engine)
     widen_string_columns(DB().engine)
     enlarge_text_columns(DB().engine)
     backfill_thread_roots(DB().engine)

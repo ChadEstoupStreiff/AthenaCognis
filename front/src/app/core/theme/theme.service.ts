@@ -1,6 +1,7 @@
 import { DOCUMENT } from '@angular/common';
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { DARK_MODE_CLASS } from './athena-preset';
+import { readPref, writePref } from '../device/device-prefs';
 
 /** User-selectable color scheme. */
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -20,7 +21,7 @@ function asThemeMode(value: string | null): ThemeMode {
   return MODES.find((mode) => mode === value) ?? 'system';
 }
 
-/** Light/dark/system theme switching, persisted per browser. */
+/** Light/dark/system theme switching, persisted per device (server side). */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   private readonly document = inject(DOCUMENT);
@@ -96,28 +97,20 @@ export class ThemeService {
   }
 
   /**
-   * Read the persisted mode (storage may be unavailable).
+   * Read the persisted mode (device preference kept by the server).
    *
    * @returns The stored mode or `system`.
    */
   private readStoredMode(): ThemeMode {
-    try {
-      return asThemeMode(this.document.defaultView?.localStorage.getItem(STORAGE_KEY) ?? null);
-    } catch {
-      return 'system';
-    }
+    return asThemeMode(readPref(STORAGE_KEY));
   }
 
   /**
-   * Persist the mode (ignored when storage is unavailable).
+   * Persist the mode for this device.
    *
    * @param mode - Mode to store.
    */
   private writeStoredMode(mode: ThemeMode): void {
-    try {
-      this.document.defaultView?.localStorage.setItem(STORAGE_KEY, mode);
-    } catch {
-      // Private mode or blocked storage: the theme simply is not remembered.
-    }
+    writePref(STORAGE_KEY, mode);
   }
 }

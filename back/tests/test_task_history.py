@@ -1,6 +1,5 @@
 """Board history stamps: task edits and column moves."""
 
-import asyncio
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
@@ -74,10 +73,10 @@ def test_new_task_stamps_creation(factory: SessionFactory) -> None:
 
 def test_every_edit_is_recorded_with_changed_fields(factory: SessionFactory) -> None:
     rename = views.tasks.TaskCreateRequest(title="Renamed", priority=0)
-    asyncio.run(views.tasks.update_task("t1", rename))
-    asyncio.run(views.tasks.update_task("t1", rename))
+    views.tasks.update_task("t1", rename)
+    views.tasks.update_task("t1", rename)
     tagged = views.tasks.TaskCreateRequest(title="Renamed", priority=0, projects=["Alpha"])
-    asyncio.run(views.tasks.update_task("t1", tagged))
+    views.tasks.update_task("t1", tagged)
     assert history_of(factory) == [("modified", "projects"), ("modified", "title")]
 
 
@@ -88,12 +87,12 @@ def test_edit_ignores_zone_and_microseconds(factory: SessionFactory) -> None:
     same = views.tasks.TaskCreateRequest(
         title="Task", priority=0, end_date=NOW.replace(microsecond=5, tzinfo=UTC)
     )
-    asyncio.run(views.tasks.update_task("t1", same))
+    views.tasks.update_task("t1", same)
     assert history_of(factory) == []
 
 
 def test_every_column_change_is_recorded(factory: SessionFactory) -> None:
-    asyncio.run(views.tasks.move_task_to("c1", "t1"))
-    asyncio.run(views.tasks.move_task_to("c2", "t1"))
-    asyncio.run(views.tasks.move_task_to("c1", "t1"))
+    views.tasks.move_task_to("c1", "t1")
+    views.tasks.move_task_to("c2", "t1")
+    views.tasks.move_task_to("c1", "t1")
     assert history_of(factory) == [("moved", "Done → Todo"), ("moved", "Todo → Done")]

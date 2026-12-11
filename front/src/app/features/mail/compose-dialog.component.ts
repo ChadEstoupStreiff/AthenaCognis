@@ -124,8 +124,9 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
         }
         <span class="header">
           <span class="p-dialog-title">{{ title() }}</span>
+          <!-- pi-minus: maximized, the dialog's restore button already shows pi-window-minimize. -->
           <p-button
-            icon="pi pi-window-minimize"
+            icon="pi pi-minus"
             severity="secondary"
             [text]="true"
             [rounded]="true"
@@ -347,6 +348,8 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
     }
   `,
   styles: `
+    @use 'responsive' as r;
+
     /* Over the dialog's 1px border: no line between the color and the dialog edge. */
     .account-bar {
       position: absolute;
@@ -364,18 +367,28 @@ const KIND_TITLE: Readonly<Record<MailDraftKind, string>> = {
       justify-content: space-between;
       gap: 8px;
     }
+    /* Desktop: left of the assistant launcher. Phone and tablet: above the bottom bubbles. */
     .minimized {
       position: fixed;
-      right: 16px;
-      bottom: 16px;
+      right: calc(#{r.$launcher-edge} + #{r.$launcher-size} + #{r.$launcher-gap});
+      bottom: r.$launcher-edge;
       z-index: 1100;
       display: flex;
       align-items: center;
       gap: 4px;
-      width: min(340px, calc(100vw - 32px));
+      width: min(
+        340px,
+        calc(100vw - #{r.$launcher-edge} * 2 - #{r.$launcher-size} - #{r.$launcher-gap})
+      );
       padding: 6px 6px 6px 12px;
       border-radius: 10px;
       box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+
+      @include r.handheld {
+        right: calc(#{r.$bubble-offset} + env(safe-area-inset-right));
+        bottom: r.$above-dock;
+        width: min(340px, calc(100vw - 2 * #{r.$bubble-offset}));
+      }
     }
     .restore {
       display: flex;

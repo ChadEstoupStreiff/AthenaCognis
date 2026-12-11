@@ -9,7 +9,7 @@ router = APIRouter(prefix="/ollama", tags=["Ollama"])
 
 
 @router.get("/summary/{model}")
-async def make_summary(content: str, model: str):
+def make_summary(content: str, model: str):
     try:
         return SummarizeManager.make_summary(
             content=content,
@@ -33,11 +33,11 @@ def list_models():
 
 
 @router.get("/list")
-async def request_list_models():
+def request_list_models():
     return list_models()
 
 @router.get("/test_url")
-async def test_url():
+def test_url():
     server_url = get_setting("ollama_server", "http://ollama:11434")
     response = requests.get(f"{server_url}")
     if response.status_code == 200:
@@ -67,12 +67,12 @@ def pull_model(model_name):
 
 
 @router.post("/pull/{model_name}")
-async def request_pull_model(model_name: str):
+def request_pull_model(model_name: str):
     return pull_model(model_name)
 
 
 @router.delete("/delete/{model_name}")
-async def delete_model(model_name):
+def delete_model(model_name):
     logging.info(f"Deleting model: {model_name}")
     server_url = get_setting("ollama_server", "http://ollama:11434")
     response = requests.delete(

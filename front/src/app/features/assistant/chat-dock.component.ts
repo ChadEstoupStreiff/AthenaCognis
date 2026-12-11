@@ -88,8 +88,8 @@ import { AssistantPage } from './assistant.page';
   styles: `
     @use 'responsive' as r;
 
-    $launcher-size: 52px;
-    $edge: 20px;
+    $launcher-size: r.$launcher-size;
+    $edge: r.$launcher-edge;
 
     .launcher {
       position: fixed;

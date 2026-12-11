@@ -30,6 +30,7 @@ import { PdfRendererComponent } from './pdf-renderer.component';
 import { TableRendererComponent } from './table-renderer.component';
 import { type TextDisplay, TextRendererComponent } from './text-renderer.component';
 import { TiffRendererComponent } from './tiff-renderer.component';
+import { readPref, writePref } from '../../../core/device/device-prefs';
 
 /** Kinds read fully into memory (subject to the size limit setting). */
 const IN_MEMORY_KINDS: ReadonlySet<FileKind> = new Set([
@@ -52,17 +53,13 @@ const VIEW_OPTIONS = [
 export type SourceView = (typeof VIEW_OPTIONS)[number]['value'];
 
 /**
- * Last view picked for a format in this browser (rendered by default).
+ * Last view picked for a format on this device (rendered by default).
  *
  * @param kind - Renderable format.
  * @returns View.
  */
 function storedView(kind: RenderableKind): SourceView {
-  try {
-    return localStorage.getItem(VIEW_KEY_PREFIX + kind) === 'source' ? 'source' : 'rendered';
-  } catch {
-    return 'rendered';
-  }
+  return readPref(VIEW_KEY_PREFIX + kind) === 'source' ? 'source' : 'rendered';
 }
 
 /**
@@ -72,11 +69,7 @@ function storedView(kind: RenderableKind): SourceView {
  * @param view - View.
  */
 function storeView(kind: RenderableKind, view: SourceView): void {
-  try {
-    localStorage.setItem(VIEW_KEY_PREFIX + kind, view);
-  } catch {
-    // Storage unavailable (private mode): the choice lasts for this page only.
-  }
+  writePref(VIEW_KEY_PREFIX + kind, view);
 }
 
 /** Renders any file by kind, with a size gate for large in-memory formats. */

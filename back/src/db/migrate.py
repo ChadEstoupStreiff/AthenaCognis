@@ -4,7 +4,8 @@ import logging
 import re
 import uuid
 
-from sqlalchemy import Engine, String, inspect, text
+from sqlalchemy import Engine, Index, String, inspect, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import Column, CreateColumn
 
@@ -73,6 +74,48 @@ def add_missing_columns(engine: Engine) -> list[str]:
             added.append(f"{table_name}.{column.name}")
             logger.info("Added column %s.%s", table_name, column.name)
     return added
+
+
+def missing_indexes(engine: Engine) -> list[Index]:
+    """
+    List model indexes absent from their existing table (new tables are skipped)
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[Index]: indexes to create
+    """
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    missing: list[Index] = []
+    for table in Base.metadata.sorted_tables:
+        if table.name not in tables:
+            continue
+        present = {index["name"] for index in inspector.get_indexes(table.name)}
+        missing.extend(index for index in table.indexes if index.name not in present)
+    return missing
+
+
+def add_missing_indexes(engine: Engine) -> list[str]:
+    """
+    CREATE the indexes declared in the models but missing from existing tables
+
+    Args:
+        engine (Engine): database engine
+    Returns:
+        list[str]: names of the created indexes
+    """
+    created: list[str] = []
+    for index in missing_indexes(engine):
+        try:
+            with engine.begin() as connection:
+                index.create(bind=connection)
+        except OperationalError as error:
+            logger.warning("Could not create index %s: %s", index.name, error)
+            continue
+        created.append(str(index.name))
+        logger.info("Created index %s", index.name)
+    return created
 
 
 def migrate_activity_flags(engine: Engine) -> int:

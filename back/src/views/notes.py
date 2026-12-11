@@ -8,7 +8,7 @@ router = APIRouter(prefix="/notes", tags=["Notes"])
 
 
 @router.get("/{file:path}")
-async def get_notes(file: str):
+def get_notes(file: str):
     """
     Get the status of the notes processing.
     """
@@ -24,7 +24,7 @@ async def get_notes(file: str):
 
 
 @router.post("/{file:path}")
-async def set_notes(file: str, note: str):
+def set_notes(file: str, note: str):
     """
     Set the notes for a specific file.
     """

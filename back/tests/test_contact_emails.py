@@ -1,6 +1,5 @@
 """Contacts with several email addresses: storage, lookup, search and the contacts API."""
 
-import asyncio
 
 import pytest
 from conftest import SessionFactory
@@ -76,14 +75,14 @@ def test_contacts_api_reads_and_writes_email_lists(
     """
     monkeypatch.setattr(views.contacts, "get_db", session_factory)
     request = views.contacts.ContactUpsertRequest(name="Ann", emails=["ann@x.org", "ann@home.org"])
-    contact_id = asyncio.run(views.contacts.create_contact(request))["id"]
-    contact = asyncio.run(views.contacts.get_contact(contact_id))
+    contact_id = views.contacts.create_contact(request)["id"]
+    contact = views.contacts.get_contact(contact_id)
     assert (contact["email"], contact["emails"]) == ("ann@x.org", ["ann@x.org", "ann@home.org"])
-    listed = asyncio.run(views.contacts.list_contacts(search="home"))
+    listed = views.contacts.list_contacts(search="home")
     assert [row["emails"] for row in listed] == [["ann@x.org", "ann@home.org"]]
     legacy = views.contacts.ContactUpsertRequest(name="Ann", email="ann@new.org")
-    asyncio.run(views.contacts.update_contact(contact_id, legacy))
-    assert asyncio.run(views.contacts.get_contact(contact_id))["emails"] == ["ann@new.org"]
+    views.contacts.update_contact(contact_id, legacy)
+    assert views.contacts.get_contact(contact_id)["emails"] == ["ann@new.org"]
 
 
 def test_migration_splits_legacy_email_lists(session_factory: SessionFactory) -> None:

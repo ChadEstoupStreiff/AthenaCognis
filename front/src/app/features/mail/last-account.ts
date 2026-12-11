@@ -1,19 +1,16 @@
 import type { MailAccount } from '@domain/contracts';
+import { readPref, writePref } from '../../core/device/device-prefs';
 
-/** Browser storage key of the account the last message was sent from. */
+/** Device preference key of the account the last message was sent from. */
 const LAST_ACCOUNT_KEY = 'ac.mail.lastFromAccount';
 
 /**
- * Account the last message was sent from, null when unknown or storage is blocked.
+ * Account the last message was sent from (this device), null when unknown.
  *
  * @returns Account id.
  */
 export function readLastAccount(): string | null {
-  try {
-    return localStorage.getItem(LAST_ACCOUNT_KEY);
-  } catch {
-    return null;
-  }
+  return readPref(LAST_ACCOUNT_KEY);
 }
 
 /**
@@ -22,11 +19,7 @@ export function readLastAccount(): string | null {
  * @param accountId - Account id.
  */
 export function saveLastAccount(accountId: string): void {
-  try {
-    localStorage.setItem(LAST_ACCOUNT_KEY, accountId);
-  } catch {
-    // Storage unavailable (private mode): the first account stays the default.
-  }
+  writePref(LAST_ACCOUNT_KEY, accountId);
 }
 
 /**

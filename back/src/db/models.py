@@ -690,10 +690,10 @@ class MailMessage(Base):
     folder: Mapped[str] = mapped_column(String(255), nullable=False)
     uid: Mapped[int] = mapped_column(Integer, nullable=False)
     remote_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    message_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    message_id: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
     thread_refs: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     # First Message-ID of the conversation (References root, else own Message-ID).
-    thread_root: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    thread_root: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
     sender_email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     sender_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     recipients: Mapped[str] = mapped_column(TEXT, nullable=False, default="")
@@ -1051,6 +1051,33 @@ class AuthSession(Base):
     expires: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
     user_agent: Mapped[str] = mapped_column(String(512), nullable=False, default="")
     ip_address: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+
+
+class Device(Base):
+    """One browser of the user, with its look and layout preferences (theme, widths...)."""
+
+    __tablename__ = "device"
+
+    # Random id, also kept in the browser's ac_device cookie.
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    label: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    user_agent: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    # Naive UTC moments.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    # JSON object of front storage keys → string values (as localStorage holds them).
+    prefs: Mapped[str] = mapped_column(TEXT, nullable=False, default="{}")
+
+
+class UiPrefSet(Base):
+    """Preferences not tied to one device: defaults of new devices, shared ones."""
+
+    __tablename__ = "ui_pref_set"
+
+    # "default" (copied into each new device) or "shared" (every device reads them).
+    scope: Mapped[str] = mapped_column(String(16), primary_key=True)
+    # JSON object of front storage keys → string values.
+    prefs: Mapped[str] = mapped_column(TEXT, nullable=False, default="{}")
 
 
 class AuthPasskey(Base):

@@ -10,7 +10,7 @@ router = APIRouter(prefix="/ocr", tags=["OCR"])
 
 
 @router.get("/health")
-async def health() -> str:
+def health() -> str:
     """
     Get the OCR daemon health
 
@@ -21,7 +21,7 @@ async def health() -> str:
 
 
 @router.get("/running")
-async def get_running_ocr():
+def get_running_ocr():
     """
     Get the list of currently running OCR tasks.
     """
@@ -36,7 +36,7 @@ async def get_running_ocr():
 
 
 @router.get("/get/{file:path}")
-async def get_ocr_status(file: str):
+def get_ocr_status(file: str):
     """
     Get the status of the OCR processing.
     """
@@ -51,7 +51,7 @@ async def get_ocr_status(file: str):
 
 
 @router.get("/tasks/{file:path}")
-async def get_ocr_task(file: str):
+def get_ocr_task(file: str):
     """
     Get the OCR task details for a specific file.
     """
@@ -66,7 +66,7 @@ async def get_ocr_task(file: str):
 
 
 @router.get("/tasks")
-async def list_ocr_tasks():
+def list_ocr_tasks():
     """
     List all OCR tasks.
     """
@@ -81,7 +81,7 @@ async def list_ocr_tasks():
 
 
 @router.post("/ask/{file:path}")
-async def launch_ocr(file: str):
+def launch_ocr(file: str):
     """
     Launch OCR processing for a specific file.
     """

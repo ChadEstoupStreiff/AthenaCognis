@@ -1,3 +1,5 @@
+import { readPref, writePref } from '../../core/device/device-prefs';
+
 /** Number of past queries kept per search bar. */
 export const SEARCH_HISTORY_LIMIT = 10;
 
@@ -47,26 +49,22 @@ export function matchSearchHistory(history: readonly string[], text: string): st
  */
 export function readSearchHistory(key: string): string[] {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_PREFIX + key) ?? '[]');
+    const parsed: unknown = JSON.parse(readPref(STORAGE_PREFIX + key) ?? '[]');
     return Array.isArray(parsed)
       ? parsed.filter((entry): entry is string => typeof entry === 'string')
       : [];
   } catch {
-    // Storage unavailable or corrupted: start fresh.
+    // Corrupted: start fresh.
     return [];
   }
 }
 
 /**
- * Save a search bar's history.
+ * Save a search bar's history (shared by every device, server side).
  *
  * @param key - Search bar identifier.
  * @param history - Entries, most recent first.
  */
 export function writeSearchHistory(key: string, history: readonly string[]): void {
-  try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(history));
-  } catch {
-    // Storage unavailable (private mode): history lasts for this page only.
-  }
+  writePref(STORAGE_PREFIX + key, JSON.stringify(history));
 }

@@ -24,6 +24,7 @@ import {
   zoomLabel,
 } from './timeline-model';
 import type { Clip } from './transcript-view.component';
+import { readPref, writePref } from '../../core/device/device-prefs';
 
 const ROW_HEIGHT = 52;
 const RULER_HEIGHT = 24;
@@ -58,7 +59,7 @@ interface TimelineBlock {
  * @returns Seconds across the width.
  */
 function storedZoom(): number {
-  const value = Number(localStorage.getItem(ZOOM_STORAGE_KEY));
+  const value = Number(readPref(ZOOM_STORAGE_KEY));
   return ZOOM_STEPS.includes(value) ? value : DEFAULT_ZOOM_SECONDS;
 }
 
@@ -216,7 +217,7 @@ export class TimelineViewComponent {
     }
     const centre = (element.scrollLeft + element.clientWidth / 2) / this.pxPerSecond();
     this.zoom.set(step);
-    localStorage.setItem(ZOOM_STORAGE_KEY, String(step));
+    writePref(ZOOM_STORAGE_KEY, String(step));
     requestAnimationFrame(() => {
       element.scrollLeft = centre * this.pxPerSecond() - element.clientWidth / 2;
     });

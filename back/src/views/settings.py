@@ -223,7 +223,7 @@ def get_setting(key: str, default=None):
 
 
 @router.get("/settings/{key}")
-async def get_setting_value(key: str):
+def get_setting_value(key: str):
     """
     Get a specific setting value by key.
     """
@@ -247,7 +247,7 @@ class SettingValue(BaseModel):
 
 
 @router.post("/settings/{key}")
-async def set_setting_value(key: str, body: SettingValue):
+def set_setting_value(key: str, body: SettingValue):
     """
     Set a specific setting value by key.
     """
@@ -273,7 +273,7 @@ async def set_setting_value(key: str, body: SettingValue):
 
 
 @router.get("/settings")
-async def get_settings():
+def get_settings():
     """
     Get the current settings.
     """
@@ -298,7 +298,7 @@ async def get_settings():
 
 
 @router.post("/settings")
-async def set_settings(settings: dict):
+def set_settings(settings: dict):
     """
     Set the current settings.
     """

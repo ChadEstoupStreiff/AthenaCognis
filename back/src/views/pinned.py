@@ -8,7 +8,7 @@ router = APIRouter(prefix="/pinned", tags=["Pinned Files"])
 
 
 @router.get("")
-async def list_pinned():
+def list_pinned():
     db = get_db()
     try:
         return [row.file for row in db.query(PinnedFile).all()]
@@ -21,7 +21,7 @@ async def list_pinned():
 
 
 @router.get("/is_pinned")
-async def is_pinned(file: str):
+def is_pinned(file: str):
     db = get_db()
     try:
         return db.query(PinnedFile).filter(PinnedFile.file == file).first() is not None
@@ -34,7 +34,7 @@ async def is_pinned(file: str):
 
 
 @router.post("")
-async def pin_file(file: str):
+def pin_file(file: str):
     db = get_db()
     try:
         if db.query(PinnedFile).filter(PinnedFile.file == file).first() is None:
@@ -50,7 +50,7 @@ async def pin_file(file: str):
 
 
 @router.delete("")
-async def unpin_file(file: str):
+def unpin_file(file: str):
     db = get_db()
     try:
         row = db.query(PinnedFile).filter(PinnedFile.file == file).first()

@@ -8,7 +8,7 @@ router = APIRouter(tags=["Tags"])
 
 
 @router.get("/tags")
-async def list_tags():
+def list_tags():
     """
     List all tags.
     """
@@ -25,7 +25,7 @@ async def list_tags():
 
 
 @router.get("/tag/{tag_name}")
-async def get_tag(tag_name: str):
+def get_tag(tag_name: str):
     """
     Get a specific tag by name.
     """
@@ -48,7 +48,7 @@ async def get_tag(tag_name: str):
 
 
 @router.post("/tag")
-async def create_tag(name: str, color: str):
+def create_tag(name: str, color: str):
     """
     Create a new tag.
     """
@@ -70,7 +70,7 @@ async def create_tag(name: str, color: str):
 
 
 @router.put("/tag/{tag_name}")
-async def update_tag(tag_name: str, name: str = None, color: str = None):
+def update_tag(tag_name: str, name: str = None, color: str = None):
     """
     Update an existing tag.
     """
@@ -101,7 +101,7 @@ async def update_tag(tag_name: str, name: str = None, color: str = None):
 
 
 @router.get("/tags_of/{file:path}")
-async def get_tags_of_file(file: str):
+def get_tags_of_file(file: str):
     """
     Get all tags associated with a specific file.
     """
@@ -122,7 +122,7 @@ async def get_tags_of_file(file: str):
 
 
 @router.post("/tag/{tag_name}/file")
-async def add_file_to_tag(tag_name: str, file: str):
+def add_file_to_tag(tag_name: str, file: str):
     """
     Add a file to a tag.
     """
@@ -149,7 +149,7 @@ async def add_file_to_tag(tag_name: str, file: str):
 
 
 @router.get("/tag/{tag_name}/files")
-async def get_files_by_tag(tag_name: str):
+def get_files_by_tag(tag_name: str):
     """
     Get all files associated with a specific tag.
     """
@@ -175,7 +175,7 @@ async def get_files_by_tag(tag_name: str):
 
 
 @router.delete("/tag/{tag_name}/file")
-async def remove_file_from_tag(tag_name: str, file: str):
+def remove_file_from_tag(tag_name: str, file: str):
     """
     Remove a file from a tag.
     """
@@ -205,7 +205,7 @@ async def remove_file_from_tag(tag_name: str, file: str):
 
 
 @router.delete("/tag/{tag_name}")
-async def delete_tag(tag_name: str):
+def delete_tag(tag_name: str):
     """
     Delete a tag and all associated files.
     """

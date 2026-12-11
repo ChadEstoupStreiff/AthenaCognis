@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal, get_args
 
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
 from controllers.contact_emails import (
@@ -40,6 +40,15 @@ MailView = Literal[
     "all",
 ]
 MAIL_VIEWS: tuple[str, ...] = get_args(MailView)
+# Views whose badge counts every message, not only unread ones.
+COUNT_ALL_VIEWS = ("flagged", "blocked", "pinned")
+# Large columns the message list never shows: left out of list queries.
+LIST_DEFERRED_COLUMNS = (
+    MailMessage.body_text,
+    MailMessage.body_html,
+    MailMessage.headers,
+    MailMessage.thread_refs,
+)
 JsonDict = dict[str, object]
 OrderKey = UnaryExpression[bool] | UnaryExpression[datetime]
 
@@ -556,7 +565,7 @@ def save_messages(
     session: Session, account_id: str, mails: list[ParsedMail]
 ) -> list[str]:
     """
-    Store new messages (muted senders arrive read; sent mail is read, no sender row)
+    Store new messages, stored folder UIDs skipped (muted senders and sent mail: read)
 
     Args:
         session (Session): session
@@ -565,6 +574,7 @@ def save_messages(
     Returns:
         list[str]: ids of the stored messages
     """
+    mails = _unstored(session, account_id, mails)
     received = [mail for mail in mails if mail.mailbox == "inbox"]
     if received:
         ensure_senders(session, received)
@@ -579,6 +589,31 @@ def save_messages(
         session.add_all(chunk)
         session.flush()
     return [row.id for row in rows]
+
+
+def _unstored(
+    session: Session, account_id: str, mails: list[ParsedMail]
+) -> list[ParsedMail]:
+    """
+    Drop the messages whose folder UID is already stored (a move raced the sync)
+
+    Args:
+        session (Session): session
+        account_id (str): account id
+        mails (list[ParsedMail]): parsed messages
+    Returns:
+        list[ParsedMail]: messages not stored yet
+    """
+    folders = {mail.folder for mail in mails}
+    if not folders:
+        return mails
+    query = select(MailMessage.folder, MailMessage.uid).where(
+        MailMessage.account_id == account_id,
+        MailMessage.folder.in_(folders),
+        MailMessage.uid.in_([mail.uid for mail in mails]),
+    )
+    stored = {(folder, uid) for folder, uid in session.execute(query)}
+    return [mail for mail in mails if (mail.folder, mail.uid) not in stored]
 
 
 def _row_size(row: MailMessage) -> int:
@@ -936,6 +971,7 @@ def list_messages(session: Session, query: MessageQuery) -> list[JsonDict]:
             contact_column(),
         )
         .outerjoin(MailSender, MailSender.email == MailMessage.sender_email)
+        .options(*(defer(column) for column in LIST_DEFERRED_COLUMNS))
         .where(
             folder_filter(query.folder)
             if query.folder is not None
@@ -1157,9 +1193,25 @@ def _optional_str(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _view_count(view: str, priority: ColumnElement[str]) -> ColumnElement[int]:
+    """
+    SQL count of the messages of a view (unread only, except COUNT_ALL_VIEWS)
+
+    Args:
+        view (str): view name (MAIL_VIEWS)
+        priority (ColumnElement[str]): priority expression
+    Returns:
+        ColumnElement[int]: aggregate counting matching rows
+    """
+    condition = view_filter(view, priority)
+    if view not in COUNT_ALL_VIEWS:
+        condition = condition & MailMessage.is_read.is_(False)
+    return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+
 def view_counts(session: Session, account_ids: Sequence[str]) -> dict[str, int]:
     """
-    Count unread messages per view (flagged, blocked, pinned count all)
+    Count unread messages per view (flagged, blocked, pinned count all) in one query
 
     Args:
         session (Session): session
@@ -1168,16 +1220,13 @@ def view_counts(session: Session, account_ids: Sequence[str]) -> dict[str, int]:
         dict[str, int]: view → count
     """
     priority = priority_column()
-    counts: dict[str, int] = {}
-    for view in MAIL_VIEWS:
-        statement = (
-            select(func.count(MailMessage.id))
-            .outerjoin(MailSender, MailSender.email == MailMessage.sender_email)
-            .where(view_filter(view, priority))
-        )
-        if view not in ("flagged", "blocked", "pinned"):
-            statement = statement.where(MailMessage.is_read.is_(False))
-        if account_ids:
-            statement = statement.where(account_filter(account_ids))
-        counts[view] = int(session.scalar(statement) or 0)
-    return counts
+    statement = (
+        select(*(_view_count(view, priority) for view in MAIL_VIEWS))
+        .select_from(MailMessage)
+        .outerjoin(MailSender, MailSender.email == MailMessage.sender_email)
+        .where(not_trashed())
+    )
+    if account_ids:
+        statement = statement.where(account_filter(account_ids))
+    row = session.execute(statement).one()
+    return {view: int(count or 0) for view, count in zip(MAIL_VIEWS, row, strict=True)}

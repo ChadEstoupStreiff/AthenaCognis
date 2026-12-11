@@ -92,7 +92,7 @@ def _delete_junctions(contact_id: str, db):
 
 
 @router.get("/contacts")
-async def list_contacts(search: str = None):
+def list_contacts(search: str = None):
     db = get_db()
     try:
         q = db.query(Contact)
@@ -133,7 +133,7 @@ async def list_contacts(search: str = None):
 
 
 @router.get("/contacts_of/{file:path}")
-async def get_contacts_of_file(file: str):
+def get_contacts_of_file(file: str):
     db = get_db()
     try:
         contacts = (
@@ -165,7 +165,7 @@ async def get_contacts_of_file(file: str):
 
 
 @router.get("/contacts/{contact_id}")
-async def get_contact(contact_id: str):
+def get_contact(contact_id: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -185,7 +185,7 @@ async def get_contact(contact_id: str):
 
 
 @router.post("/contacts")
-async def create_contact(contact: ContactUpsertRequest):
+def create_contact(contact: ContactUpsertRequest):
     db = get_db()
     try:
         new_contact = Contact(
@@ -212,7 +212,7 @@ async def create_contact(contact: ContactUpsertRequest):
 
 
 @router.put("/contacts/{contact_id}")
-async def update_contact(contact_id: str, contact: ContactUpsertRequest):
+def update_contact(contact_id: str, contact: ContactUpsertRequest):
     db = get_db()
     try:
         existing = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -243,7 +243,7 @@ async def update_contact(contact_id: str, contact: ContactUpsertRequest):
 
 
 @router.delete("/contacts/{contact_id}")
-async def delete_contact(contact_id: str):
+def delete_contact(contact_id: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -267,7 +267,7 @@ async def delete_contact(contact_id: str):
 
 
 @router.post("/contact/{contact_id}/notes")
-async def set_contact_notes(contact_id: str, notes: str):
+def set_contact_notes(contact_id: str, notes: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -291,7 +291,7 @@ async def set_contact_notes(contact_id: str, notes: str):
 
 
 @router.post("/contact/{contact_id}/file")
-async def add_file_to_contact(contact_id: str, file: str):
+def add_file_to_contact(contact_id: str, file: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -321,7 +321,7 @@ async def add_file_to_contact(contact_id: str, file: str):
 
 
 @router.delete("/contact/{contact_id}/file")
-async def remove_file_from_contact(contact_id: str, file: str):
+def remove_file_from_contact(contact_id: str, file: str):
     db = get_db()
     try:
         db.query(ContactFile).filter(
@@ -342,7 +342,7 @@ async def remove_file_from_contact(contact_id: str, file: str):
 
 
 @router.post("/contact/{contact_id}/tag")
-async def add_tag_to_contact(contact_id: str, tag: str):
+def add_tag_to_contact(contact_id: str, tag: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -372,7 +372,7 @@ async def add_tag_to_contact(contact_id: str, tag: str):
 
 
 @router.delete("/contact/{contact_id}/tag")
-async def remove_tag_from_contact(contact_id: str, tag: str):
+def remove_tag_from_contact(contact_id: str, tag: str):
     db = get_db()
     try:
         db.query(ContactTag).filter(
@@ -393,7 +393,7 @@ async def remove_tag_from_contact(contact_id: str, tag: str):
 
 
 @router.post("/contact/{contact_id}/project")
-async def add_project_to_contact(contact_id: str, project: str):
+def add_project_to_contact(contact_id: str, project: str):
     db = get_db()
     try:
         contact = db.query(Contact).filter(Contact.id == contact_id).first()
@@ -426,7 +426,7 @@ async def add_project_to_contact(contact_id: str, project: str):
 
 
 @router.delete("/contact/{contact_id}/project")
-async def remove_project_from_contact(contact_id: str, project: str):
+def remove_project_from_contact(contact_id: str, project: str):
     db = get_db()
     try:
         db.query(ContactProject).filter(
@@ -476,7 +476,7 @@ async def upload_contact_photo(contact_id: str, photo: UploadFile):
 
 
 @router.get("/contact/{contact_id}/photo")
-async def get_contact_photo(contact_id: str):
+def get_contact_photo(contact_id: str):
     path = os.path.join(AVATAR_DIR, f"{contact_id}.jpg")
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail="No photo for this contact.")

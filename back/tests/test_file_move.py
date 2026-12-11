@@ -1,4 +1,3 @@
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -53,7 +52,7 @@ def test_move_keeps_pin(monkeypatch: pytest.MonkeyPatch, session_factory: Sessio
         db.add(PinnedFile(file=OLD_PATH))
         db.commit()
 
-    result = asyncio.run(files_view.move_file(OLD_PATH, name=Path(NEW_PATH).name))
+    result = files_view.move_file(OLD_PATH, name=Path(NEW_PATH).name)
 
     assert result == NEW_PATH
     with session_factory() as db:
