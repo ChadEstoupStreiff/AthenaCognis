@@ -1,3 +1,5 @@
+@use 'paper-cards';
+
 :host {
   display: flex;
   flex-direction: column;
@@ -97,8 +99,54 @@
   list-style: none;
   font-size: calc(12px * var(--ac-font-scale));
 
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  li.discarded code {
+    text-decoration: line-through;
+    opacity: 0.6;
+  }
+
   code {
     overflow-wrap: anywhere;
+  }
+}
+
+.ai-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: calc(12px * var(--ac-font-scale));
+}
+
+.ai-recap {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--p-primary-color) 30%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--p-primary-color) 4%, transparent);
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--p-primary-color);
+    font-weight: 600;
+    cursor: pointer;
+
+    .ac-muted {
+      font-weight: 400;
+      font-size: calc(12px * var(--ac-font-scale));
+    }
+  }
+
+  .ai-report,
+  .ai-queries {
+    margin-top: 8px;
   }
 }
 
@@ -169,20 +217,15 @@
 }
 
 .hits {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  @include paper-cards.list('.hit');
 }
 
 .hit {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--ac-panel-border);
-  border-radius: 12px;
-  background: var(--ac-panel-background);
+  @include paper-cards.card;
+
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 
   &.owned {
     border-color: color-mix(in srgb, var(--p-green-500) 40%, transparent);
@@ -190,6 +233,7 @@
 }
 
 .body {
+  flex: 1;
   min-width: 0;
 }
 
@@ -259,11 +303,9 @@ a.title:hover {
 }
 
 .actions {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  @include paper-cards.actions;
+
   gap: 4px;
-  min-width: 130px;
 }
 
 .owned-badge {
@@ -302,15 +344,4 @@ a.title:hover {
   display: flex;
   justify-content: center;
   padding: 8px 0 16px;
-}
-
-@media (max-width: 700px) {
-  .hit {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .actions {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
 }

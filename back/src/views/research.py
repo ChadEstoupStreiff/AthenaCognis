@@ -1,6 +1,7 @@
-"""Research routes: server-side PDF download and AI query writing for the paper search."""
+"""Research routes: server-side PDF download and the AI rounds of the paper search."""
 
 import logging
+from typing import Callable, List, TypeVar
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -14,10 +15,20 @@ from controllers.PaperQueryWriter import (
     QueryError,
     write_queries,
 )
+from controllers.PaperSearchReview import (
+    MAX_RUNS,
+    MAX_TOP_PAPERS,
+    QueryRun,
+    Refinement,
+    refine_queries,
+    write_report,
+)
 from tools.ai import request_llm
 
 HTTP_BAD_GATEWAY = 502
 HTTP_UNPROCESSABLE = 422
+
+StepResult = TypeVar("StepResult")
 
 router = APIRouter(prefix="/research", tags=["Research"])
 
@@ -57,6 +68,25 @@ class AiQueriesResponse(BaseModel):
     queries: list[str]
 
 
+class AiRefineRequest(AiQueriesRequest):
+    """Every query run so far, with what OpenAlex found."""
+
+    runs: List[QueryRun] = Field(min_items=1, max_items=MAX_RUNS)
+
+
+class AiReportRequest(AiRefineRequest):
+    """Every query run, and what the search kept."""
+
+    found: int = Field(ge=0)
+    papers: List[str] = Field(default_factory=list, max_items=MAX_TOP_PAPERS)
+
+
+class AiReportResponse(BaseModel):
+    """Markdown feedback of the AI on its search."""
+
+    report: str
+
+
 def ask_research_llm(prompt: str) -> str:
     """
     Send a prompt to the model configured for the paper search
@@ -69,22 +99,19 @@ def ask_research_llm(prompt: str) -> str:
     return str(request_llm(setting_prefix=SETTING_PREFIX, prompt=prompt)[2])
 
 
-@router.post("/ai-queries")
-def ai_queries(body: AiQueriesRequest) -> AiQueriesResponse:
+def run_ai_step(step: Callable[[], StepResult]) -> StepResult:
     """
-    Ask the paper-search AI for OpenAlex queries (the front runs them)
+    Run one AI step of the paper search, mapping its failures to HTTP errors
 
     Args:
-        body (AiQueriesRequest): description or paper list
+        step (Callable[[], StepResult]): AI call
     Returns:
-        AiQueriesResponse: queries
+        StepResult: step result
     Raises:
-        HTTPException: when the AI fails or writes no usable query
+        HTTPException: 422 when the answer is unusable, 502 when the AI fails
     """
     try:
-        return AiQueriesResponse(
-            queries=write_queries(body.context, body.kind, ask_research_llm)
-        )
+        return step()
     except QueryError as error:
         raise HTTPException(
             status_code=HTTP_UNPROCESSABLE, detail=str(error)
@@ -94,3 +121,56 @@ def ai_queries(body: AiQueriesRequest) -> AiQueriesResponse:
         raise HTTPException(
             status_code=HTTP_BAD_GATEWAY, detail=f"AI request failed: {error}"
         ) from error
+
+
+@router.post("/ai-queries")
+def ai_queries(body: AiQueriesRequest) -> AiQueriesResponse:
+    """
+    Ask the paper-search AI for the first OpenAlex queries (the front runs them)
+
+    Args:
+        body (AiQueriesRequest): description or paper list
+    Returns:
+        AiQueriesResponse: queries
+    Raises:
+        HTTPException: when the AI fails or writes no usable query
+    """
+    queries = run_ai_step(lambda: write_queries(body.context, body.kind, ask_research_llm))
+    return AiQueriesResponse(queries=queries)
+
+
+@router.post("/ai-refine")
+def ai_refine(body: AiRefineRequest) -> Refinement:
+    """
+    Let the paper-search AI judge the results so far and write the next round
+
+    Args:
+        body (AiRefineRequest): context and every query run
+    Returns:
+        Refinement: queries to discard, next queries, or done
+    Raises:
+        HTTPException: when the AI fails or answers no decision
+    """
+    return run_ai_step(
+        lambda: refine_queries(body.context, body.kind, body.runs, ask_research_llm)
+    )
+
+
+@router.post("/ai-report")
+def ai_report(body: AiReportRequest) -> AiReportResponse:
+    """
+    Ask the paper-search AI for a Markdown feedback of its search
+
+    Args:
+        body (AiReportRequest): context, every query run and the kept papers
+    Returns:
+        AiReportResponse: Markdown feedback
+    Raises:
+        HTTPException: when the AI fails or writes nothing
+    """
+    report = run_ai_step(
+        lambda: write_report(
+            body.context, body.kind, body.runs, body.found, body.papers, ask_research_llm
+        )
+    )
+    return AiReportResponse(report=report)

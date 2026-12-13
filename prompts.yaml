@@ -215,26 +215,82 @@ ocr:
   text: |-
     Transcribe all text visible in this image, exactly as written, in reading order, keeping line breaks. Do not translate, correct or comment. If there is no text, answer with nothing.
 
-# AI paper search: OpenAlex queries.
+# AI paper search: OpenAlex queries, refinement rounds, Markdown feedback.
 research:
   # Placeholders: {intro} intro_description or intro_papers, {context} research description or paper list,
-  # {max_queries} query limit.
+  # {syntax} research.syntax, {max_queries} query limit.
   queries: |-
     <context>
     {context}
     </context>
 
-    {intro} (see context above). Write search queries that find recently published papers relevant to this research in OpenAlex.
+    {intro} (see context above). Write search queries that find recently published papers relevant to this research in OpenAlex. They run first; you will then see their results and can refine them.
 
-    OpenAlex full-text search matches words in titles, abstracts and full texts. Query syntax:
-    - "exact phrase" in double quotes
-    - OR between synonyms, AND between the 2-3 concepts that must all appear, NOT to exclude
-    - parentheses to group, operators in UPPERCASE, no wildcards
+    {syntax}
 
     Write between 3 and {max_queries} queries, in English, each covering a different angle of the research (topic, method, application). Balance them: a query too broad floods the results, too many AND terms find nothing. Prefer the field's established terms and add common synonyms with OR.
 
     Answer with a JSON array of strings only. Example:
     ["(\"large language model\" OR LLM) AND (retrieval OR RAG)", "\"protein folding\" AND \"deep learning\""]
+  # OpenAlex query syntax, put in queries and refine.
+  syntax: |-
+    OpenAlex full-text search matches words in titles, abstracts and full texts. Query syntax:
+    - "exact phrase" in double quotes
+    - OR between synonyms, AND between the 2-3 concepts that must all appear, NOT to exclude
+    - parentheses to group, operators in UPPERCASE, no wildcards
+  # Placeholders: {intro}, {context}, {syntax} as in queries, {results} every query run so far (number, round,
+  # OpenAlex hit count, sample titles), {round} rounds done, {max_rounds} round limit, {max_queries} new query
+  # limit, {broad_hits} hit count above which a query is likely too broad.
+  refine: |-
+    <context>
+    {context}
+    </context>
+
+    <results>
+    {results}
+    </results>
+
+    {intro} (see context above). You are searching OpenAlex for recently published papers relevant to this research. Round {round} of {max_rounds} is done: the results above list every query run so far, with its number of OpenAlex hits and the titles of its most relevant hits. Judge them, then decide the next round.
+
+    - Off-topic: most sample titles are unrelated to the research. List the query number in "discard" (its papers are dropped).
+    - Too narrow or broken: 0 or very few hits, or rejected by OpenAlex. Rewrite it broader or fix its syntax.
+    - Too broad: over about {broad_hits} hits with mixed titles. Rewrite it with one more concept AND-ed.
+    - Missing angle: part of the research no kept query covers. Add a query for it.
+    - Good: relevant titles. Keep it: do not discard or repeat it.
+    Never repeat a query already run. Stop as soon as the kept queries cover the research well: set "done" to true and give no new query.
+
+    {syntax}
+
+    Answer with a JSON object only, at most {max_queries} new queries. Example:
+    {"done": false, "discard": [2], "queries": ["(\"ex vivo\" OR postmortem) AND MRI AND histology"]}
+  # Placeholders: {intro}, {context} as in queries, {results} every query run (as in refine, discarded ones
+  # marked), {rounds} rounds run, {found} papers kept (not in the library), {papers} "- " + title of the top kept papers.
+  report: |-
+    <context>
+    {context}
+    </context>
+
+    <results>
+    {results}
+    </results>
+
+    <top_papers>
+    {papers}
+    </top_papers>
+
+    {intro} (see context above). You ran an iterative OpenAlex search for recently published papers relevant to this research: {rounds} round(s), queries and their results above. It kept {found} paper(s) not already in the library; the top ones are listed above.
+
+    Write a short feedback of this search for the researcher, in Markdown, with these sections:
+    ## Search
+    Angles searched, and why queries were rewritten or discarded along the rounds.
+    ## Findings
+    Main themes and notable papers found (cite titles from the results).
+    ## Gaps
+    Angles poorly covered or missing, and the likely reason (vocabulary, period, coverage).
+    ## Next steps
+    2 to 4 queries or keywords worth trying in Search, each in `backticks`.
+
+    Under 300 words. Base every claim on the results above: invent no paper. Answer with the Markdown only.
   intro_description: |-
     The researcher describes their research
   intro_papers: |-

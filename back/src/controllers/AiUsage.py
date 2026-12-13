@@ -58,11 +58,22 @@ class FeatureUsage:
 
 
 @dataclass(frozen=True)
+class ModelFeatureUsage:
+    """Token totals of one provider model on one feature."""
+
+    provider: str
+    model: str
+    feature: str
+    totals: UsageTotals
+
+
+@dataclass(frozen=True)
 class DayUsage:
-    """Token totals of one provider on one local day."""
+    """Token totals of one provider model on one local day."""
 
     day: date
     provider: str
+    model: str
     totals: UsageTotals
 
 
@@ -73,6 +84,7 @@ class UsageReport:
     totals: UsageTotals
     by_model: list[ModelUsage] = field(default_factory=list)
     by_feature: list[FeatureUsage] = field(default_factory=list)
+    by_model_feature: list[ModelFeatureUsage] = field(default_factory=list)
     by_day: list[DayUsage] = field(default_factory=list)
 
 
@@ -195,22 +207,41 @@ def group_by_feature(rows: list[AiUsage]) -> list[FeatureUsage]:
     return sorted(usages, key=lambda usage: by_total_tokens(usage.totals))
 
 
+def group_by_model_feature(rows: list[AiUsage]) -> list[ModelFeatureUsage]:
+    """
+    Total the rows per provider model and feature, most tokens first
+
+    Args:
+        rows (list[AiUsage]): rows
+    Returns:
+        list[ModelFeatureUsage]: totals per model and feature
+    """
+    groups: dict[tuple[str, str, str], list[AiUsage]] = defaultdict(list)
+    for row in rows:
+        groups[(row.provider, row.model, row.feature)].append(row)
+    usages = [
+        ModelFeatureUsage(provider, model, feature, totals_of(group))
+        for (provider, model, feature), group in groups.items()
+    ]
+    return sorted(usages, key=lambda usage: by_total_tokens(usage.totals))
+
+
 def group_by_day(rows: list[AiUsage], utc_offset: timedelta) -> list[DayUsage]:
     """
-    Total the rows per local day and provider, oldest day first
+    Total the rows per local day and provider model, oldest day first
 
     Args:
         rows (list[AiUsage]): rows
         utc_offset (timedelta): local time minus UTC
     Returns:
-        list[DayUsage]: totals per day and provider
+        list[DayUsage]: totals per day and provider model
     """
-    groups: dict[tuple[date, str], list[AiUsage]] = defaultdict(list)
+    groups: dict[tuple[date, str, str], list[AiUsage]] = defaultdict(list)
     for row in rows:
-        groups[((row.created + utc_offset).date(), row.provider)].append(row)
+        groups[((row.created + utc_offset).date(), row.provider, row.model)].append(row)
     return [
-        DayUsage(day, provider, totals_of(groups[(day, provider)]))
-        for day, provider in sorted(groups)
+        DayUsage(day, provider, model, totals_of(groups[(day, provider, model)]))
+        for day, provider, model in sorted(groups)
     ]
 
 
@@ -242,6 +273,7 @@ def usage_report(db: Session, first_day: date, last_day: date, utc_offset: timed
         totals=totals_of(rows),
         by_model=group_by_model(rows),
         by_feature=group_by_feature(rows),
+        by_model_feature=group_by_model_feature(rows),
         by_day=group_by_day(rows, utc_offset),
     )
 

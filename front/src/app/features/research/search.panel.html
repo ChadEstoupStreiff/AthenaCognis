@@ -100,7 +100,8 @@
       }
       <span class="ai-hint">
         <ac-brain-icon /> AI search: the AI configured in Settings → AI (Paper search) reads the
-        same selection and writes several OpenAlex queries, then runs them.
+        same selection, writes OpenAlex queries, judges their results and refines them over a few
+        rounds, then writes a feedback of its search.
       </span>
     </p>
     <div class="row filters">
@@ -170,7 +171,7 @@
         severity="help"
         [loading]="discoverLoading(true)"
         [disabled]="store.loading()"
-        pTooltip="Let the AI write OpenAlex queries from the “Based on” selection, then run them."
+        pTooltip="Let the AI search OpenAlex from the “Based on” selection, refine its queries, then explain what it found."
         (onClick)="store.discoverWithAi()"
       >
         @if (!discoverLoading(true)) {
@@ -212,9 +213,7 @@
       @if (origin.kind === 'search') {
         result(s) for “{{ origin.query.text }}”
       } @else if (origin.ai) {
-        paper(s) found by {{ origin.queries.length }} AI-written quer{{
-          origin.queries.length === 1 ? 'y' : 'ies'
-        }}
+        paper(s) found by the AI search
       } @else if (origin.request.scope === 'subject') {
         paper(s) matching your subject
       } @else if (origin.request.scope === 'custom') {
@@ -365,14 +364,37 @@
       }
     </p>
   }
+  @if (store.aiStatus(); as status) {
+    <p class="ac-muted ai-status"><i class="pi pi-spin pi-spinner"></i>{{ status }}</p>
+  }
   @if (origin.kind === 'discover' && origin.queries.length > 0) {
-    <ol class="ac-muted ai-queries">
-      @for (query of origin.queries; track $index) {
-        <li>
-          <span class="reason">AI query {{ $index + 1 }}</span> <code>{{ query }}</code>
-        </li>
+    <details class="ai-recap" open>
+      <summary>
+        <ac-brain-icon /> AI search recap
+        <span class="ac-muted">
+          · {{ keptCount(origin.queries) }} / {{ origin.queries.length }} queries kept ·
+          {{ roundCount(origin.queries) }} round(s)
+        </span>
+      </summary>
+      @if (origin.report) {
+        <ac-markdown-view class="ai-report" [source]="origin.report" />
       }
-    </ol>
+      <ol class="ac-muted ai-queries">
+        @for (run of origin.queries; track run.number) {
+          <li [class.discarded]="run.discarded">
+            <span class="reason">AI query {{ run.number }}</span>
+            <span class="round">round {{ run.round }}</span>
+            <code>{{ run.query }}</code>
+            <span class="hits-count">{{ runLabel(run) }}</span>
+          </li>
+        }
+      </ol>
+    </details>
+  }
+  @if (origin.kind === 'discover') {
+    @for (note of origin.notes; track $index) {
+      <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ note }}</p>
+    }
   }
   @if (store.error(); as error) {
     <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ error }}</p>

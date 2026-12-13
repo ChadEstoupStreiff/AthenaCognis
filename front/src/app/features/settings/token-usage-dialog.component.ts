@@ -27,24 +27,22 @@ import {
   compactTokens,
   dailySeries,
   featureName,
-  OTHER_PROVIDERS,
+  OTHER_MODELS,
   periodDays,
   providerName,
-  providerSlots,
   slotColor,
+  SLOT_COUNT,
   totalTokens,
   rangePeriod,
   USAGE_RANGES,
   type UsageRange,
-  sharePercent,
-  usageByProvider,
 } from './token-usage';
 
 const CHART_HEIGHT = 340;
 const BAR_MAX_WIDTH = 28;
 
 /** One bar series of the daily chart. */
-interface ProviderSeries {
+interface ChartSeries {
   readonly name: string;
   readonly color: string;
   readonly cells: readonly DayCell[];
@@ -59,7 +57,7 @@ interface TooltipItem {
 }
 
 /**
- * Tooltip of one day: tokens of each provider, "~" when some were estimated.
+ * Tooltip of one day: tokens of each provider model, "~" when some were estimated.
  *
  * @param items - Hovered bars of the day.
  * @returns HTML (series names are escaped).
@@ -148,8 +146,6 @@ export class TokenUsageDialogComponent {
   });
 
   protected readonly report = computed(() => this.usage.value()?.report);
-  protected readonly byProvider = computed(() => usageByProvider(this.report()?.by_model ?? []));
-  protected readonly sharePercent = sharePercent;
   protected readonly approxMark = approxMark;
   /** First recorded moment, stored as naive UTC. */
   protected readonly trackingSince = computed(() => {
@@ -162,32 +158,30 @@ export class TokenUsageDialogComponent {
     return period === null ? [] : periodDays(period);
   });
 
-  private readonly series = computed<ProviderSeries[]>(() => {
+  private readonly series = computed<ChartSeries[]>(() => {
     const report = this.report();
     const period = this.period();
     if (report === undefined || period === null) {
       return [];
     }
-    const daily = dailySeries(report.by_day, period);
-    const slots = providerSlots([...daily.providers.keys()]);
     const dark = this.theme.dark();
-    const result: ProviderSeries[] = [];
-    let other: DayCell[] | null = null;
-    for (const [provider, cells] of daily.providers) {
-      const slot = slots.get(provider) ?? -1;
-      if (slot >= 0) {
-        result.push({ name: providerName(provider), color: slotColor(slot, dark), cells });
-        continue;
-      }
-      const previous: readonly DayCell[] = other ?? [];
-      other = cells.map((cell, index): DayCell => {
-        const before = previous[index];
-        return before === undefined ? cell : addCells(before, cell);
-      });
-    }
-    result.sort((left, right) => left.name.localeCompare(right.name));
-    if (other !== null) {
-      result.push({ name: OTHER_PROVIDERS, color: slotColor(-1, dark), cells: other });
+    const daily = dailySeries(report.by_day, period);
+    const result: ChartSeries[] = daily.slice(0, SLOT_COUNT).map((entry, slot) => ({
+      name: `${providerName(entry.provider)} · ${entry.model}`,
+      color: slotColor(slot, dark),
+      cells: entry.cells,
+    }));
+    const [first, ...others] = daily.slice(SLOT_COUNT);
+    if (first !== undefined) {
+      const cells = others.reduce<readonly DayCell[]>(
+        (sum, entry) =>
+          sum.map((cell, index) => {
+            const added = entry.cells[index];
+            return added === undefined ? cell : addCells(cell, added);
+          }),
+        first.cells,
+      );
+      result.push({ name: OTHER_MODELS, color: slotColor(-1, dark), cells });
     }
     return result;
   });

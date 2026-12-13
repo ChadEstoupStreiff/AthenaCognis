@@ -14,3 +14,4 @@ export * from './sources';
 export * from './tei';
 export * from './text';
 export * from './archive';
+export * from './ai-search';

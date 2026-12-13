@@ -112,6 +112,27 @@
           <span class="status" [attr.data-status]="status(paper)">
             <i [class]="statusIcons[status(paper)]"></i>{{ status(paper) }}
           </span>
+          <span class="ac-muted"><i class="pi pi-file"></i>{{ fileName(paper) }}</span>
+          @if (paper.info.source) {
+            <span class="ac-muted"><i class="pi pi-database"></i>{{ paper.info.source }}</span>
+          }
+        </div>
+      </div>
+      @let paperLabels = labels(paper);
+      @if (
+        paperLabels.projects.length + paperLabels.tags.length + paperLabels.contacts.length > 0
+      ) {
+        <div class="labels">
+          <ac-relation-chips
+            [projects]="paperLabels.projects"
+            [tags]="paperLabels.tags"
+            [inline]="true"
+          />
+          <ac-people-stack [people]="paperLabels.contacts" />
+        </div>
+      }
+      <div class="actions">
+        <span class="links">
           @if (paper.info.doi) {
             <a
               [href]="'https://doi.org/' + paper.info.doi"
@@ -125,22 +146,7 @@
               ><i class="pi pi-external-link"></i>Publication</a
             >
           }
-          <span class="ac-muted"><i class="pi pi-file"></i>{{ fileName(paper) }}</span>
-          @if (paper.info.source) {
-            <span class="ac-muted"><i class="pi pi-database"></i>{{ paper.info.source }}</span>
-          }
-        </div>
-        @let paperLabels = labels(paper);
-        @if (paperLabels.projects.length + paperLabels.tags.length > 0) {
-          <ac-relation-chips
-            class="labels"
-            [projects]="paperLabels.projects"
-            [tags]="paperLabels.tags"
-          />
-        }
-        <ac-people-stack [people]="paperLabels.contacts" />
-      </div>
-      <div class="actions">
+        </span>
         @if (store.busy().has(paper.path)) {
           <i class="pi pi-spin pi-spinner busy" aria-label="Working"></i>
         }

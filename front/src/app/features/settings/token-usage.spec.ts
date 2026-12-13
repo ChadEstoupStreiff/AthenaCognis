@@ -8,9 +8,6 @@ import {
   periodDays,
   presetPeriod,
   providerName,
-  providerSlots,
-  sharePercent,
-  usageByProvider,
   type UsageTotals,
 } from './token-usage';
 
@@ -52,37 +49,19 @@ describe('Token usage', () => {
     expect(compactTokens(4_100_000)).toBe('4.1M');
   });
 
-  it('fills missing days with zero', () => {
-    const series = dailySeries([{ day: '2026-11-30', provider: 'Claude', totals: totals(10, 5) }], {
-      firstDay: '2026-11-29',
-      lastDay: '2026-12-01',
-    });
-    expect(series.providers.get('Claude')?.map((cell) => cell.tokens)).toEqual([0, 15, 0]);
-  });
-
-  it('keeps built-in colors fixed and folds extra custom providers', () => {
-    const slots = providerSlots(['Claude', 'zeta', 'alpha']);
-    expect(slots.get('Claude')).toBe(4);
-    expect(slots.get('alpha')).toBe(7);
-    expect(slots.get('zeta')).toBe(-1);
-  });
-
-  it('totals the models of each provider, most tokens first', () => {
-    const rows = usageByProvider([
-      { provider: 'Claude', model: 'a', totals: totals(1, 1) },
-      { provider: 'Gemini', model: 'b', totals: totals(5, 5) },
-      { provider: 'Claude', model: 'c', totals: totals(2, 3) },
+  it('splits days per provider model, most tokens first, filling missing days', () => {
+    const series = dailySeries(
+      [
+        { day: '2026-11-30', provider: 'Claude', model: 'a', totals: totals(10, 5) },
+        { day: '2026-12-01', provider: 'Claude', model: 'b', totals: totals(40, 0) },
+        { day: '2026-12-01', provider: 'Claude', model: 'a', totals: totals(1, 1) },
+      ],
+      { firstDay: '2026-11-29', lastDay: '2026-12-01' },
+    );
+    expect(series.map((entry) => [entry.model, entry.cells.map((cell) => cell.tokens)])).toEqual([
+      ['b', [0, 0, 40]],
+      ['a', [0, 15, 2]],
     ]);
-    expect(rows.map((row) => [row.provider, row.models, row.totals.input_tokens])).toEqual([
-      ['Gemini', 1, 5],
-      ['Claude', 2, 3],
-    ]);
-    expect(rows[1]?.totals.calls).toBe(2);
-  });
-
-  it('gives shares in percent', () => {
-    expect(sharePercent(1, 3)).toBe('33.3%');
-    expect(sharePercent(0, 0)).toBe('0%');
   });
 
   it('orders the picked custom days and waits for both', () => {

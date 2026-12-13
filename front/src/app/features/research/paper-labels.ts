@@ -19,3 +19,15 @@ export function paperDetails(paper: Paper): string {
     .filter(Boolean)
     .join(' · ');
 }
+
+/**
+ * Tags of a paper without the SOTA tag (every library paper has it).
+ *
+ * @param tags - Tags of the paper.
+ * @param libraryTag - SOTA tag, or null when unset.
+ * @returns Other tags.
+ */
+export function cardTags(tags: readonly string[], libraryTag: string | null): string[] {
+  const hidden = libraryTag?.trim().toLowerCase() ?? '';
+  return tags.filter((tag) => tag.trim().toLowerCase() !== hidden);
+}

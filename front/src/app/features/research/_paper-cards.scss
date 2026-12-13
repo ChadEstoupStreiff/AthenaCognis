@@ -1,0 +1,40 @@
+// Paper cards of the Research tabs (library and search): fixed width, wrapping, centered.
+
+/** Width of a paper card. */
+$card-width: 540px;
+
+/**
+ * Card container: cards wrap in centered rows; other children (empty state, loading) span a row.
+ *
+ * @param $card - Selector of a card.
+ */
+@mixin list($card) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  gap: 12px;
+
+  > :not(#{$card}) {
+    flex: 1 0 100%;
+  }
+}
+
+/** One card. */
+@mixin card {
+  width: $card-width;
+  max-width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--ac-panel-border);
+  border-radius: 12px;
+  background: var(--ac-panel-background);
+}
+
+/** Action row at the bottom of a card. */
+@mixin actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid var(--ac-panel-border);
+}

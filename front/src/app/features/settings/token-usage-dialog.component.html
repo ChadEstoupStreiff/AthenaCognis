@@ -95,54 +95,6 @@
 
         <div class="tables">
           <section class="ac-panel card">
-            <h3>By provider</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th class="number">Models</th>
-                  <th class="number">Requests</th>
-                  <th class="number">Input</th>
-                  <th class="number">Output</th>
-                  <th class="number">Total</th>
-                  <th class="number">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of byProvider(); track row.provider) {
-                  <tr>
-                    <td>{{ providerName(row.provider) }}</td>
-                    <td class="number">{{ row.models }}</td>
-                    <td class="number">{{ row.totals.calls | number }}</td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.input_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.output_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="totalTokens(row.totals)"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      {{ approxMark(row.totals.estimated_calls)
-                      }}{{ sharePercent(totalTokens(row.totals), totalTokens(report.totals)) }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </section>
-
-          <section class="ac-panel card">
             <h3>By model</h3>
             <table>
               <thead>
@@ -202,6 +154,53 @@
               <tbody>
                 @for (row of report.by_feature; track row.feature) {
                   <tr>
+                    <td>{{ featureName(row.feature) }}</td>
+                    <td class="number">{{ row.totals.calls | number }}</td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.input_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="row.totals.output_tokens"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                    <td class="number">
+                      <ac-token-count
+                        [value]="totalTokens(row.totals)"
+                        [estimatedCalls]="row.totals.estimated_calls"
+                      />
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+          <section class="ac-panel card">
+            <h3>Model X task</h3>
+            <table>
+              <thead>
+                <tr>
+                  <th>Provider</th>
+                  <th>Model</th>
+                  <th>Task</th>
+                  <th class="number">Requests</th>
+                  <th class="number">Input</th>
+                  <th class="number">Output</th>
+                  <th class="number">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (
+                  row of report.by_model_feature;
+                  track row.provider + '/' + row.model + '/' + row.feature
+                ) {
+                  <tr>
+                    <td>{{ providerName(row.provider) }}</td>
+                    <td class="model">{{ row.model }}</td>
                     <td>{{ featureName(row.feature) }}</td>
                     <td class="number">{{ row.totals.calls | number }}</td>
                     <td class="number">

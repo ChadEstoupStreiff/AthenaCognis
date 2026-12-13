@@ -127,9 +127,13 @@ def test_report_groups_by_model_feature_and_local_day(db: Session) -> None:
     assert report.totals == UsageTotals(110, 55, 2, 1)
     assert [usage.provider for usage in report.by_model] == ["Claude", "llama"]
     assert [usage.feature for usage in report.by_feature] == ["chat", "summary"]
-    assert [(day.day, day.provider) for day in report.by_day] == [
-        (date(2026, 12, 1), "Claude"),
-        (date(2026, 12, 1), "llama"),
+    assert [(usage.model, usage.feature) for usage in report.by_model_feature] == [
+        ("Claude-model", "chat"),
+        ("llama-model", "summary"),
+    ]
+    assert [(day.day, day.provider, day.model) for day in report.by_day] == [
+        (date(2026, 12, 1), "Claude", "Claude-model"),
+        (date(2026, 12, 1), "llama", "llama-model"),
     ]
 
 

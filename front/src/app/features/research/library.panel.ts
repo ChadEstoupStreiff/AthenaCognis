@@ -29,7 +29,7 @@ import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { PeopleStackComponent } from '../../shared/ui/people-stack.component';
 import { RelationChipsComponent } from '../../shared/ui/relation-chips.component';
 import { PeekService } from '../../core/files/peek.service';
-import { paperDetails, STATUS_ICONS } from './paper-labels';
+import { cardTags, paperDetails, STATUS_ICONS } from './paper-labels';
 import { ResearchStore } from './research.store';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
@@ -88,7 +88,7 @@ export class LibraryPanelComponent {
   protected readonly statusIcons = STATUS_ICONS;
 
   /**
-   * Projects, tags and people of a paper.
+   * Projects, tags (SOTA tag hidden) and people of a paper.
    *
    * @param paper - Paper.
    * @returns Labels.
@@ -101,7 +101,7 @@ export class LibraryPanelComponent {
     const relations = this.relations.value()?.[paper.path];
     return {
       projects: relations?.projects ?? [],
-      tags: relations?.tags ?? [],
+      tags: cardTags(relations?.tags ?? [], this.store.tag.value() ?? null),
       contacts: relations?.contacts ?? [],
     };
   }

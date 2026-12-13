@@ -20,6 +20,7 @@ import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { TooltipModule } from 'primeng/tooltip';
 import {
   activeFilterCount,
+  type AiQueryRun,
   DISCOVER_PERIODS,
   DISCOVER_SCOPES,
   type DiscoverRequest,
@@ -35,6 +36,7 @@ import {
 import { formatLocalDate } from '@domain/time';
 import { BrainIconComponent } from '../../shared/ui/brain-icon.component';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
+import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { type SearchMode, SearchStore } from './search.store';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
@@ -59,6 +61,7 @@ const MIN_YEAR = 1900;
     TooltipModule,
     BrainIconComponent,
     EmptyStateComponent,
+    MarkdownViewComponent,
   ],
   templateUrl: './search.panel.html',
   styleUrl: './search.panel.scss',
@@ -104,6 +107,37 @@ export class SearchPanelComponent {
     return [shortAuthors(hit.info.authors), hit.info.year, hit.info.journal]
       .filter((part) => part.trim() !== '')
       .join(' · ');
+  }
+
+  /**
+   * Number of AI queries kept (not discarded).
+   *
+   * @param runs - AI queries run.
+   * @returns Count.
+   */
+  protected keptCount(runs: readonly AiQueryRun[]): number {
+    return runs.filter((run) => !run.discarded).length;
+  }
+
+  /**
+   * Number of AI search rounds run.
+   *
+   * @param runs - AI queries run.
+   * @returns Count.
+   */
+  protected roundCount(runs: readonly AiQueryRun[]): number {
+    return Math.max(0, ...runs.map((run) => run.round));
+  }
+
+  /**
+   * Outcome of an AI query: hit count, rejection, discard.
+   *
+   * @param run - AI query run.
+   * @returns Label.
+   */
+  protected runLabel(run: AiQueryRun): string {
+    const hits = run.total === null ? 'rejected by OpenAlex' : `${run.total.toLocaleString()} hits`;
+    return run.discarded ? `${hits} · discarded as off-topic` : hits;
   }
 
   /**

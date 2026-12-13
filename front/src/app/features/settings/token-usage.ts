@@ -22,10 +22,19 @@ export interface FeatureUsage {
   readonly totals: UsageTotals;
 }
 
-/** Totals of one provider on one local day. */
+/** Totals of one provider model on one feature. */
+export interface ModelFeatureUsage {
+  readonly provider: string;
+  readonly model: string;
+  readonly feature: string;
+  readonly totals: UsageTotals;
+}
+
+/** Totals of one provider model on one local day. */
 export interface DayUsage {
   readonly day: string;
   readonly provider: string;
+  readonly model: string;
   readonly totals: UsageTotals;
 }
 
@@ -37,6 +46,7 @@ export interface AiUsageResponse {
     readonly totals: UsageTotals;
     readonly by_model: readonly ModelUsage[];
     readonly by_feature: readonly FeatureUsage[];
+    readonly by_model_feature: readonly ModelFeatureUsage[];
     readonly by_day: readonly DayUsage[];
   };
 }
@@ -62,7 +72,6 @@ const YEAR_DAYS = 364;
 const THOUSAND = 1_000;
 const MILLION = 1_000_000;
 const COMPACT_DECIMALS = 1;
-const PERCENT = 100;
 
 /** Local period, both days included ("YYYY-MM-DD"). */
 export interface UsagePeriod {
@@ -190,62 +199,7 @@ export function compactTokens(tokens: number): string {
   return String(tokens);
 }
 
-/** Totals of one provider (all its models). */
-export interface ProviderUsage {
-  readonly provider: string;
-  readonly models: number;
-  readonly totals: UsageTotals;
-}
-
-/**
- * Add two totals.
- *
- * @param left - Totals.
- * @param right - Totals.
- * @returns Sum.
- */
-function addTotals(left: UsageTotals, right: UsageTotals): UsageTotals {
-  return {
-    input_tokens: left.input_tokens + right.input_tokens,
-    output_tokens: left.output_tokens + right.output_tokens,
-    calls: left.calls + right.calls,
-    estimated_calls: left.estimated_calls + right.estimated_calls,
-  };
-}
-
-/**
- * Total the model rows per provider, most tokens first.
- *
- * @param byModel - Totals per model.
- * @returns Totals per provider.
- */
-export function usageByProvider(byModel: readonly ModelUsage[]): ProviderUsage[] {
-  const providers = new Map<string, ProviderUsage>();
-  for (const row of byModel) {
-    const current = providers.get(row.provider);
-    providers.set(row.provider, {
-      provider: row.provider,
-      models: (current?.models ?? 0) + 1,
-      totals: current === undefined ? row.totals : addTotals(current.totals, row.totals),
-    });
-  }
-  return [...providers.values()].sort(
-    (left, right) => totalTokens(right.totals) - totalTokens(left.totals),
-  );
-}
-
-/**
- * Share of a part in a whole, in percent with one decimal.
- *
- * @param part - Part.
- * @param whole - Whole.
- * @returns Percent text.
- */
-export function sharePercent(part: number, whole: number): string {
-  return whole === 0 ? '0%' : `${((part / whole) * PERCENT).toFixed(COMPACT_DECIMALS)}%`;
-}
-
-/** Tokens of one provider on one day. */
+/** Tokens of one provider model on one day. */
 export interface DayCell {
   readonly tokens: number;
   /** Requests of the day whose tokens were estimated locally. */
@@ -254,11 +208,12 @@ export interface DayCell {
 
 const EMPTY_CELL: DayCell = { tokens: 0, estimatedCalls: 0 };
 
-/** Tokens per day of each provider, aligned on the period days. */
-export interface DailySeries {
-  readonly days: readonly string[];
-  /** Provider -> cell per day (same order as `days`). */
-  readonly providers: ReadonlyMap<string, readonly DayCell[]>;
+/** Tokens per day of one provider model, aligned on the period days. */
+export interface ModelSeries {
+  readonly provider: string;
+  readonly model: string;
+  /** Cell per day (same order as the period days). */
+  readonly cells: readonly DayCell[];
 }
 
 /**
@@ -276,30 +231,46 @@ export function addCells(left: DayCell, right: DayCell): DayCell {
 }
 
 /**
- * Spread the per-day totals over every day of the period (missing days are empty).
+ * Tokens of every cell of a series.
  *
- * @param byDay - Totals per day and provider.
- * @param period - Period.
- * @returns Series.
+ * @param series - Series.
+ * @returns Token total.
  */
-export function dailySeries(byDay: readonly DayUsage[], period: UsagePeriod): DailySeries {
+export function seriesTokens(series: ModelSeries): number {
+  return series.cells.reduce((sum, cell) => sum + cell.tokens, 0);
+}
+
+/**
+ * Spread the per-day totals of each provider model over every day of the period
+ * (missing days are empty), most tokens first.
+ *
+ * @param byDay - Totals per day and provider model.
+ * @param period - Period.
+ * @returns One series per provider model.
+ */
+export function dailySeries(byDay: readonly DayUsage[], period: UsagePeriod): ModelSeries[] {
   const days = periodDays(period);
   const index = new Map(days.map((day, position) => [day, position]));
-  const providers = new Map<string, DayCell[]>();
+  const series = new Map<string, { provider: string; model: string; cells: DayCell[] }>();
   for (const entry of byDay) {
     const position = index.get(entry.day);
     if (position === undefined) {
       continue;
     }
-    const cells = providers.get(entry.provider) ?? days.map(() => EMPTY_CELL);
+    const key = JSON.stringify([entry.provider, entry.model]);
+    const current = series.get(key) ?? {
+      provider: entry.provider,
+      model: entry.model,
+      cells: days.map(() => EMPTY_CELL),
+    };
     const cell = {
       tokens: totalTokens(entry.totals),
       estimatedCalls: entry.totals.estimated_calls,
     };
-    cells[position] = addCells(cells[position] ?? EMPTY_CELL, cell);
-    providers.set(entry.provider, cells);
+    current.cells[position] = addCells(current.cells[position] ?? EMPTY_CELL, cell);
+    series.set(key, current);
   }
-  return { days, providers };
+  return [...series.values()].sort((left, right) => seriesTokens(right) - seriesTokens(left));
 }
 
 /**
@@ -312,7 +283,7 @@ export function approxMark(estimatedCalls: number): string {
   return estimatedCalls > 0 ? '~' : '';
 }
 
-/** Categorical slots (light, dark), validated palette, assigned in fixed order. */
+/** Categorical slots (light, dark), validated palette, given to the biggest series first. */
 const SERIES_COLORS: readonly (readonly [string, string])[] = [
   ['#257de0', '#338ced'],
   ['#f47230', '#e76624'],
@@ -323,34 +294,11 @@ const SERIES_COLORS: readonly (readonly [string, string])[] = [
   ['#6a4ce2', '#9887ef'],
   ['#ec4647', '#eb6263'],
 ];
-/** Gray of the series folded into "Other providers" (light, dark). */
+/** Gray of the series folded into "Other models" (light, dark). */
 const OTHER_COLOR: readonly [string, string] = ['#8a8a8a', '#9c9c9c'];
-export const OTHER_PROVIDERS = 'Other providers';
-/** Last slot: built-ins take the first ones, then custom providers by name. */
-const SLOT_COUNT = SERIES_COLORS.length;
-
-/**
- * Fixed color slot of each provider: built-ins keep their slot whatever the period;
- * custom providers fill the free slots by name, the rest share the "Other" gray.
- *
- * @param providers - Stored provider values present.
- * @returns Provider -> slot index, -1 for "Other".
- */
-export function providerSlots(providers: readonly string[]): ReadonlyMap<string, number> {
-  const slots = new Map<string, number>();
-  const builtIns = TEXT_PROVIDERS.map((option) => option.value);
-  builtIns.forEach((value, slot) => {
-    if (providers.includes(value)) {
-      slots.set(value, slot);
-    }
-  });
-  const custom = providers.filter((provider) => !builtIns.includes(provider)).sort();
-  custom.forEach((provider, rank) => {
-    const slot = builtIns.length + rank;
-    slots.set(provider, slot < SLOT_COUNT ? slot : -1);
-  });
-  return slots;
-}
+export const OTHER_MODELS = 'Other models';
+/** Series with their own color; the smaller ones share the "Other" gray. */
+export const SLOT_COUNT = SERIES_COLORS.length;
 
 /**
  * Color of a slot.
