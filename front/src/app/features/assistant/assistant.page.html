@@ -132,6 +132,9 @@
               @if (message.stats) {
                 · {{ statsOf(message.stats) }}
               }
+              @if (message.tokens) {
+                · {{ tokensOf(message.tokens) }}
+              }
             </span>
             @if (message.role === 'assistant') {
               <button type="button" class="copy" aria-label="Copy" (click)="copy(message)">
@@ -342,16 +345,31 @@
           (effortChange)="setEffort($event)"
         />
         <span class="spacer"></span>
-        @if (gauge(); as context) {
-          <span
-            class="gauge"
-            [class.warn]="context.warn"
-            [pTooltip]="context.detail"
-            tooltipStyleClass="gauge-tooltip"
-            [attr.aria-label]="'Context ' + context.label + ' tokens'"
-          >
-            <span class="bar"><span class="fill" [style.width.%]="context.percent"></span></span>
-            <span class="caption">{{ context.label }}</span>
+        @if (gauge() || chatTokens()) {
+          <span class="usage">
+            @if (gauge(); as context) {
+              <span
+                class="gauge"
+                [class.warn]="context.warn"
+                [pTooltip]="context.detail"
+                tooltipStyleClass="gauge-tooltip"
+                [attr.aria-label]="'Context ' + context.label + ' tokens'"
+              >
+                <span class="bar"
+                  ><span class="fill" [style.width.%]="context.percent"></span
+                ></span>
+                <span class="caption">{{ context.label }}</span>
+              </span>
+            }
+            @if (chatTokens(); as used) {
+              <span
+                class="chat-tokens"
+                [pTooltip]="used.detail"
+                tooltipStyleClass="gauge-tooltip"
+                [attr.aria-label]="'This chat used ' + used.label"
+                >{{ used.label }}</span
+              >
+            }
           </span>
         }
         <p-button

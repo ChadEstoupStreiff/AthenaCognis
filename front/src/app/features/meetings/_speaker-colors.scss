@@ -1,25 +1,22 @@
 // Speaker color slots (data-color = speaker index % 8), shared by the meeting views.
-[data-color='0'] {
-  --speaker-color: var(--p-blue-500);
+$colors: (
+  0: var(--p-blue-500),
+  1: var(--p-orange-500),
+  2: var(--p-green-500),
+  3: var(--p-purple-500),
+  4: var(--p-pink-500),
+  5: var(--p-teal-500),
+  6: var(--p-amber-600),
+  7: var(--p-indigo-500),
+);
+
+// Set --speaker-color on the elements of a selector carrying data-color ('' = any element).
+@mixin slots($selector: '') {
+  @each $slot, $color in $colors {
+    #{$selector}[data-color='#{$slot}'] {
+      --speaker-color: #{$color};
+    }
+  }
 }
-[data-color='1'] {
-  --speaker-color: var(--p-orange-500);
-}
-[data-color='2'] {
-  --speaker-color: var(--p-green-500);
-}
-[data-color='3'] {
-  --speaker-color: var(--p-purple-500);
-}
-[data-color='4'] {
-  --speaker-color: var(--p-pink-500);
-}
-[data-color='5'] {
-  --speaker-color: var(--p-teal-500);
-}
-[data-color='6'] {
-  --speaker-color: var(--p-amber-600);
-}
-[data-color='7'] {
-  --speaker-color: var(--p-indigo-500);
-}
+
+@include slots;

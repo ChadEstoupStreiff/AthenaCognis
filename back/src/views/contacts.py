@@ -5,6 +5,9 @@ from io import BytesIO
 from typing import List, Optional
 
 from controllers.contact_emails import email_search, emails_by_contact, emails_of, set_emails
+from controllers.contact_links import ContactLinks, contact_links
+from controllers.meetings import voice_store
+from controllers.meetings.speaker_contacts import auto_link
 from db import Contact, ContactFile, ContactProject, ContactTag, get_db
 from fastapi import APIRouter, HTTPException, UploadFile
 from PIL import Image
@@ -164,6 +167,44 @@ def get_contacts_of_file(file: str):
         db.close()
 
 
+@router.get("/contacts/{contact_id}/links")
+def get_contact_links(contact_id: str) -> ContactLinks:
+    """
+    List the tasks, time entries and meetings linked to a person
+
+    Args:
+        contact_id (str): contact id
+    Returns:
+        ContactLinks: linked items
+    Raises:
+        HTTPException: 404 when the person does not exist
+    """
+    with get_db() as db:
+        if db.get(Contact, contact_id) is None:
+            raise HTTPException(status_code=404, detail=f"Contact {contact_id} not found.")
+        return contact_links(db, contact_id)
+
+
+@router.delete("/contacts/{contact_id}/voice")
+def forget_contact_voice(contact_id: str) -> dict[str, int]:
+    """
+    Forget the voice samples of a person (meetings no longer recognize them until relinked)
+
+    Args:
+        contact_id (str): contact id
+    Returns:
+        dict[str, int]: {"deleted": samples deleted}
+    Raises:
+        HTTPException: 404 when the person does not exist
+    """
+    with get_db() as db:
+        if db.get(Contact, contact_id) is None:
+            raise HTTPException(status_code=404, detail=f"Contact {contact_id} not found.")
+        deleted = voice_store.forget_contacts(db, [contact_id])
+        db.commit()
+        return {"deleted": deleted}
+
+
 @router.get("/contacts/{contact_id}")
 def get_contact(contact_id: str):
     db = get_db()
@@ -201,6 +242,7 @@ def create_contact(contact: ContactUpsertRequest):
         set_emails(db, new_contact, _requested_emails(contact))
         _insert_junctions(new_contact.id, contact.projects, contact.tags, contact.files, db)
         db.commit()
+        auto_link(new_contact.id)
         return {"message": "Contact created successfully.", "id": new_contact.id}
     except Exception as e:
         db.rollback()
@@ -228,6 +270,7 @@ def update_contact(contact_id: str, contact: ContactUpsertRequest):
         _delete_junctions(contact_id, db)
         _insert_junctions(contact_id, contact.projects, contact.tags, contact.files, db)
         db.commit()
+        auto_link(contact_id)
         return {"message": "Contact updated successfully."}
     except HTTPException as e:
         raise e
@@ -250,6 +293,7 @@ def delete_contact(contact_id: str):
         if not contact:
             raise HTTPException(status_code=404, detail=f"Contact {contact_id} not found.")
         _delete_junctions(contact_id, db)
+        voice_store.forget_contacts(db, [contact_id])
         db.delete(contact)
         db.commit()
         return {"message": "Contact deleted successfully."}

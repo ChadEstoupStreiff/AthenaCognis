@@ -20,7 +20,7 @@ from controllers.assistant.custom_instructions import (
     custom_instructions,
     with_custom_instructions,
 )
-from controllers.assistant.generation_stats import GenerationMeter, GenerationStats, budget_check
+from controllers.assistant.generation_stats import GenerationMeter, GenerationStats, budget_check, stats_columns
 from controllers.assistant.history_window import (
     SUMMARY_RESERVE_TOKENS,
     ContextUsage,
@@ -546,7 +546,8 @@ class ChatManager:
         stored = (persisted_files, calendars, outcomes_json(result.outcomes), context.persisted_attachments())
         if session_run.cancel_event.is_set():
             cls._finalize(
-                chat_id, "system-cancelled", "Generation cancelled by user.", *stored, plan=session_run.plan_json(),
+                chat_id, "system-cancelled", "Generation cancelled by user.", *stored,
+                stats=session_run.meter.stats(), plan=session_run.plan_json(),
                 thinking=session_run.thinking.strip() or None,
             )
             return
@@ -624,7 +625,7 @@ class ChatManager:
             calendars (Optional[List[Dict[str, str]]]): attached events
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): items the assistant added to the context
-            stats (Optional[GenerationStats]): speed and duration, None for errors and cancellations
+            stats (Optional[GenerationStats]): speed, duration and token use, None for errors
             exhausted (bool): the answer stopped early (budget, repeated calls)
             plan (Optional[str]): plan of the answer as JSON
             thinking (Optional[str]): what the model said between tool calls and its reasoning
@@ -669,7 +670,7 @@ class ChatManager:
             calendars (Optional[List[Dict[str, str]]]): attached events
             tools (Optional[str]): tool outcomes as JSON
             attachments (Optional[List[Dict[str, str]]]): attached items
-            stats (Optional[GenerationStats]): speed and duration of an answer
+            stats (Optional[GenerationStats]): speed, duration and token use of an answer
             exhausted (bool): the answer stopped early (budget, repeated calls)
             plan (Optional[str]): plan of the answer as JSON
             thinking (Optional[str]): what the model said between tool calls and its reasoning
@@ -687,9 +688,7 @@ class ChatManager:
                     calendar=json.dumps(calendars) if calendars else None,
                     tools=tools,
                     attachments=json.dumps(attachments) if attachments else None,
-                    output_tokens=stats.output_tokens if stats else None,
-                    generation_seconds=stats.generation_seconds if stats else None,
-                    total_seconds=stats.total_seconds if stats else None,
+                    **stats_columns(stats),
                     rounds_exhausted=True if exhausted else None,
                     plan=plan,
                     thinking=thinking,

@@ -74,10 +74,16 @@
   @media (width < 900px) {
     flex-direction: column;
     align-items: stretch;
+
+    .speakers {
+      position: static;
+    }
   }
 }
 
 .speakers {
+  position: sticky;
+  top: 12px;
   display: flex;
   flex-direction: column;
   flex: 0 0 240px;
@@ -164,4 +170,9 @@
 
 .tabs {
   display: block;
+}
+
+.note-column {
+  flex: 1;
+  min-width: 0;
 }

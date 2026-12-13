@@ -102,6 +102,24 @@ describe('chat mappers', () => {
     expect(toChatMessage({ ...base, user: 'user', ...measured }).stats).toBeNull();
   });
 
+  it('reads token use of answers and stopped answers only when complete', () => {
+    const base = { id: '1', session_id: 's', date: 'd', files: null, calendar: null, content: 'x' };
+    const used = {
+      input_tokens: 1000,
+      thinking_tokens: 50,
+      action_tokens: 20,
+      text_tokens: 30,
+      generated_tokens: 100,
+    };
+    const tokens = { input: 1000, thinking: 50, actions: 20, text: 30, output: 100 };
+    expect(toChatMessage({ ...base, user: 'Claude - m', ...used }).tokens).toEqual(tokens);
+    expect(toChatMessage({ ...base, user: 'system-cancelled', ...used }).tokens).toEqual(tokens);
+    expect(
+      toChatMessage({ ...base, user: 'Claude - m', ...used, text_tokens: null }).tokens,
+    ).toBeNull();
+    expect(toChatMessage({ ...base, user: 'user', ...used }).tokens).toBeNull();
+  });
+
   it('formats speed and full time', () => {
     expect(formatAnswerStats({ outputTokens: 100, generationSeconds: 4, totalSeconds: 9.5 })).toBe(
       '25.0 tok/s · 9.5 s',

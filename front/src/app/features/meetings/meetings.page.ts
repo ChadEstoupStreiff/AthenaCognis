@@ -13,7 +13,9 @@ import { ButtonModule } from 'primeng/button';
 import { MessageModule } from 'primeng/message';
 import { SelectModule } from 'primeng/select';
 import { TagModule } from 'primeng/tag';
-import { canShareTabAudio, type CaptureMode } from '../../core/meetings/audio-capture';
+import { TooltipModule } from 'primeng/tooltip';
+import { type CaptureMode } from '../../core/meetings/audio-capture';
+import { deviceAudioUnsupported, tabAudioUnsupported } from '../../core/meetings/browser-support';
 import { ChunkSender } from '../../core/meetings/chunk-sender';
 import { MeetingRecorder } from '../../core/meetings/meeting-recorder';
 import {
@@ -26,6 +28,7 @@ import { NotifyService } from '../../core/notify/notify.service';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { recordingUnavailableReason } from '../capture/voice-recorder';
 import { PageHeaderComponent } from '../../shared/ui/page-header.component';
+import { AudioDeviceDialogComponent } from './audio-device-dialog.component';
 import { RecorderBarComponent } from './recorder-bar.component';
 import { formatClock, STATUS_LOOK } from './meeting-view';
 
@@ -48,6 +51,8 @@ const KIND_ICONS: Readonly<Record<MeetingSource, string>> = {
     ButtonModule,
     MessageModule,
     TagModule,
+    TooltipModule,
+    AudioDeviceDialogComponent,
     PageHeaderComponent,
     RecorderBarComponent,
   ],
@@ -67,7 +72,9 @@ export class MeetingsPage {
   protected readonly meetings = signal<readonly MeetingSummary[]>([]);
   protected readonly loaded = signal(false);
   protected readonly uploading = signal(false);
-  protected readonly canShareTab = canShareTabAudio();
+  protected readonly tabUnsupported = tabAudioUnsupported();
+  protected readonly deviceUnsupported = deviceAudioUnsupported();
+  protected readonly pickingDevice = signal(false);
   protected readonly unavailable = recordingUnavailableReason();
   protected readonly look = STATUS_LOOK;
   protected readonly kindIcon = KIND_ICONS;
@@ -103,11 +110,12 @@ export class MeetingsPage {
   /**
    * Start recording and open the new meeting.
    *
-   * @param mode - Microphone only, or with a shared tab.
+   * @param mode - Microphone only, or with a shared tab or an audio device.
+   * @param deviceId - Input carrying the computer audio ('mic-device' only).
    */
-  protected async record(mode: CaptureMode): Promise<void> {
+  protected async record(mode: CaptureMode, deviceId: string | null = null): Promise<void> {
     try {
-      const id = await this.recorder.start(mode);
+      const id = await this.recorder.start(mode, deviceId);
       await this.router.navigate(['/meetings', id]);
     } catch (error) {
       this.notify.error('Cannot start recording', error instanceof Error ? error.message : '');

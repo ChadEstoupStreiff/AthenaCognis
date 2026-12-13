@@ -41,6 +41,16 @@ export interface BackendChatMessage {
   readonly plan?: string | null;
   /** What the model said between tool calls and its reasoning, null when nothing. */
   readonly thinking?: string | null;
+  /** Prompt tokens of an answer, summed over its model rounds (null for questions and older answers). */
+  readonly input_tokens?: number | null;
+  /** Reasoning tokens of an answer (hidden reasoning included when the provider reports it). */
+  readonly thinking_tokens?: number | null;
+  /** Tokens of the tool calls the model wrote. */
+  readonly action_tokens?: number | null;
+  /** Tokens of the answer text. */
+  readonly text_tokens?: number | null;
+  /** Output total of an answer (provider count when reported). */
+  readonly generated_tokens?: number | null;
 }
 
 /** One step of a plan-mode answer. */
@@ -56,6 +66,16 @@ export interface ChatAnswerStats {
   readonly outputTokens: number;
   readonly generationSeconds: number;
   readonly totalSeconds: number;
+}
+
+/** Tokens an answer used over its model rounds. */
+export interface ChatAnswerTokens {
+  readonly input: number;
+  readonly thinking: number;
+  readonly actions: number;
+  readonly text: number;
+  /** Output total: provider count when reported, at least thinking + actions + text. */
+  readonly output: number;
 }
 
 /** Kind of item the smart link picker searches (post-its and files are attached as files). */
@@ -122,6 +142,8 @@ export interface ChatMessage {
   readonly attachments: readonly ChatAttachment[];
   /** Speed and duration, null when not measured. */
   readonly stats: ChatAnswerStats | null;
+  /** Tokens used by an answer (stopped ones too), null when not measured. */
+  readonly tokens: ChatAnswerTokens | null;
   /** The answer stopped early (budget spent, repeated calls): it can be continued. */
   readonly roundsExhausted: boolean;
   /** Plan of a plan-mode answer, empty otherwise. */

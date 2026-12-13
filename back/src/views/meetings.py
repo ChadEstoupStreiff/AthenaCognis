@@ -6,6 +6,7 @@ from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
+from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Request, UploadFile
 from pydantic import BaseModel
@@ -14,7 +15,15 @@ from starlette.responses import Response, StreamingResponse
 
 from controllers.MeetingManager import MeetingManager
 from controllers.MeetingNotesManager import MeetingNotesManager
-from controllers.meetings import library, models, peaks, store, tagged
+from controllers.meetings import (
+    library,
+    models,
+    pdf,
+    peaks,
+    speaker_contacts,
+    store,
+    tagged,
+)
 from controllers.meetings.fetcher import ModelFetcher
 from controllers.meetings.live import LiveTranscriber
 from controllers.meetings.notes import selected_kinds
@@ -36,6 +45,7 @@ HTTP_PARTIAL_CONTENT = 206
 HTTP_RANGE_NOT_SATISFIABLE = 416
 LIVE_MEDIA_TYPE = "audio/wav"
 FALLBACK_MEDIA_TYPE = "application/octet-stream"
+PDF_MEDIA_TYPE = "application/pdf"
 RESTART_STATUSES = (store.STATUS_READY, store.STATUS_FAILED)
 
 
@@ -57,6 +67,13 @@ class SpeakersBody(BaseModel):
     names: Dict[str, str]
 
 
+class SpeakerPersonBody(BaseModel):
+    """Person of a speaker: picked from People, or a typed name (person of that name, else plain)."""
+
+    contact_id: Optional[str] = None
+    name: str = ""
+
+
 class SaveBody(BaseModel):
     """Library save request."""
 
@@ -65,6 +82,32 @@ class SaveBody(BaseModel):
     folder: str
     projects: List[str] = []
     tags: List[str] = []
+
+
+class PdfBody(BaseModel):
+    """Parts of a meeting put in its PDF."""
+
+    overview: bool = True
+    speakers: bool = True
+    notes: List[str] = []
+    transcript: bool = False
+    timestamps: bool = True
+
+    def options(self) -> pdf.PdfOptions:
+        """
+        Convert to PDF options
+
+        Returns:
+            pdf.PdfOptions: parts wanted
+        """
+        return pdf.PdfOptions(self.overview, self.speakers, tuple(self.notes), self.transcript, self.timestamps)
+
+
+class PdfSaveBody(PdfBody):
+    """PDF written to the library."""
+
+    date: date
+    folder: str = library.DEFAULT_FOLDER
 
 
 class CheckBody(BaseModel):
@@ -103,12 +146,12 @@ def chosen_pipeline(value: Optional[str] = None) -> str:
     )
 
 
-def not_found(error: store.MeetingNotFoundError) -> HTTPException:
+def not_found(error: LookupError) -> HTTPException:
     """
     Turn a missing meeting into a 404
 
     Args:
-        error (store.MeetingNotFoundError): error
+        error (LookupError): missing meeting or person
     Returns:
         HTTPException: 404
     """
@@ -252,6 +295,21 @@ def list_meetings() -> List[store.MeetingSummary]:
     return store.list_meetings(set(linked_files()))
 
 
+@router.get("/by-file")
+def meeting_for_file(path: str) -> Dict[str, Optional[str]]:
+    """
+    Find the meeting of a library file carrying the linked tag (created when missing)
+
+    Args:
+        path (str): library path
+    Returns:
+        Dict[str, Optional[str]]: {id}, None when the file lacks the tag or is no audio or video
+    """
+    if path not in linked_files():
+        return {"id": None}
+    return {"id": store.find_by_file(path)}
+
+
 @router.post("/process-new")
 def process_new() -> Dict[str, int]:
     """
@@ -353,6 +411,27 @@ def rename_speakers(meeting_id: str, body: SpeakersBody) -> Dict[str, str]:
         return store.rename_speakers(meeting_id, body.names)
     except store.MeetingNotFoundError as error:
         raise not_found(error) from error
+
+
+@router.put("/{meeting_id}/speakers/{label}/person")
+def link_speaker_person(meeting_id: str, label: str, body: SpeakerPersonBody) -> store.MeetingView:
+    """
+    Link a speaker to a person of People, or name it without one (a typed name nobody has)
+
+    Args:
+        meeting_id (str): meeting id
+        label (str): speaker label
+        body (SpeakerPersonBody): person picked, or name typed; both empty unlinks
+    Returns:
+        store.MeetingView: meeting
+    Raises:
+        HTTPException: 404 when the meeting or the picked person is missing
+    """
+    try:
+        speaker_contacts.link_speaker(meeting_id, label, body.contact_id, body.name)
+    except (store.MeetingNotFoundError, LookupError) as error:
+        raise not_found(error) from error
+    return full_view(meeting_id)
 
 
 def accept_chunk(meeting_id: str, sequence: int, data: bytes) -> store.ChunkResult:
@@ -544,6 +623,50 @@ def save_meeting(meeting_id: str, body: SaveBody) -> Dict[str, List[str]]:
     except store.MeetingNotFoundError as error:
         raise not_found(error) from error
     return {"files": paths}
+
+
+@router.post("/{meeting_id}/pdf")
+def meeting_pdf(meeting_id: str, body: PdfBody) -> Response:
+    """
+    Download the PDF of a meeting with the parts chosen
+
+    Args:
+        meeting_id (str): meeting id
+        body (PdfBody): parts wanted
+    Returns:
+        Response: PDF attachment
+    Raises:
+        HTTPException: 404 when missing
+    """
+    try:
+        name, document = pdf.meeting_pdf(meeting_id, body.options())
+    except store.MeetingNotFoundError as error:
+        raise not_found(error) from error
+    disposition = f"attachment; filename*=UTF-8''{quote(name)}"
+    return Response(document, media_type=PDF_MEDIA_TYPE, headers={"Content-Disposition": disposition})
+
+
+@router.post("/{meeting_id}/pdf/save")
+def save_meeting_pdf(meeting_id: str, body: PdfSaveBody) -> Dict[str, str]:
+    """
+    Write the PDF of a meeting to the library
+
+    Args:
+        meeting_id (str): meeting id
+        body (PdfSaveBody): parts wanted, day and folder
+    Returns:
+        Dict[str, str]: {path}
+    Raises:
+        HTTPException: 400 for a bad folder, 404 when missing
+    """
+    try:
+        path = pdf.save_pdf(meeting_id, body.options(), body.folder, body.date)
+    except (ValueError, FileExistsError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except store.MeetingNotFoundError as error:
+        raise not_found(error) from error
+    after_text_saved(str(path))
+    return {"path": str(path)}
 
 
 def after_audio_saved(path: str) -> None:

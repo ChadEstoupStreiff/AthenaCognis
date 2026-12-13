@@ -19,6 +19,7 @@ from controllers.meetings import models
 from controllers.meetings.audio_store import SAMPLE_RATE
 from controllers.meetings.progress import ProgressFile
 from controllers.meetings.transcript import Turn, Word, build_segments
+from controllers.meetings.voiceprints import Vector, speaker_voices
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,7 @@ READING = "Reading the audio"
 LOADING_SPEECH = "Loading the speech model"
 TRANSCRIBING = "Transcribing"
 LOADING_SPEAKERS = "Loading the speaker model"
+VOICES = "Learning voices"
 SAVING = "Saving"
 # pyannote steps, as shown on the meeting page.
 STEP_LABELS: Dict[str, str] = {
@@ -62,7 +64,7 @@ def plan_of(with_speakers: bool, with_transcription: bool = True) -> List[str]:
     Returns:
         List[str]: stage labels in order
     """
-    speakers = [LOADING_SPEAKERS, *(speaker_stage(step) for step in STEP_LABELS)]
+    speakers = [LOADING_SPEAKERS, *(speaker_stage(step) for step in STEP_LABELS), VOICES]
     transcription = [LOADING_SPEECH, TRANSCRIBING] if with_transcription else []
     return [READING, *transcription, *(speakers if with_speakers else []), SAVING]
 
@@ -199,6 +201,31 @@ def find_turns(
         bars.close()
 
 
+def find_voices(
+    audio: models.Samples, turns: List[Turn], token: str, progress: ProgressFile
+) -> Dict[str, Vector]:
+    """
+    Compute the voice vector of each speaker (empty when the voice model is unavailable)
+
+    Args:
+        audio (models.Samples): 16 kHz mono samples
+        turns (List[Turn]): speaker turns
+        token (str): Hugging Face token
+        progress (ProgressFile): progress shown on the meeting page
+    Returns:
+        Dict[str, Vector]: vector per label
+    """
+    if not turns:
+        return {}
+    progress.start(VOICES)
+    try:
+        embed = models.load_embedding(token)
+        return speaker_voices(audio, turns, embed)
+    except (models.ModelUnavailableError, OSError, RuntimeError, ImportError) as error:
+        logger.warning("Voices not learned: %s", error)
+        return {}
+
+
 def transcribe(
     audio: models.Samples, whisper: str, language: Optional[str], name: str, progress: ProgressFile
 ) -> tuple[List[Word], str]:
@@ -242,12 +269,14 @@ def speakers_only(audio: models.Samples, pipeline: str, token: str, name: str, p
     if not pipeline or not token:
         raise ValueError("Speaker detection needs a speaker model and a Hugging Face token.")
     turns = find_turns(audio, pipeline, token, name, progress)
+    voices = find_voices(audio, turns, token, progress)
     progress.start(SAVING)
     return {
         "language": None,
         "duration": len(audio) / SAMPLE_RATE,
         "segments": [],
         "turns": [asdict(turn) for turn in turns],
+        "voices": voices,
         "warnings": [],
     }
 
@@ -275,11 +304,13 @@ def process(audio_path: str, whisper: str, language: Optional[str], pipeline: st
         return speakers_only(audio, pipeline, token, name, progress)
     words, detected = transcribe(audio, whisper, language, name, progress)
     turns = find_turns(audio, pipeline, token, name, progress)
+    voices = find_voices(audio, turns, token, progress)
     progress.start(SAVING)
     return {
         "language": detected,
         "duration": len(audio) / SAMPLE_RATE,
         "segments": [segment.to_dict() for segment in build_segments(words, turns)],
+        "voices": voices,
         "warnings": [NO_TOKEN_WARNING] if pipeline and not token else [],
     }
 

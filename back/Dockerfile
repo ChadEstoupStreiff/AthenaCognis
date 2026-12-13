@@ -21,6 +21,8 @@ RUN --mount=type=cache,target=/root/.cache/pip pip3 install -r requirements.txt
 
 
 COPY src /app
+# Logo credited at the bottom of meeting PDFs, from the repository root.
+COPY --from=repo assets/logo.png /app/assets/logo.png
 # Default LLM prompts, from the repository root (build context "repo", see docker-compose.yml).
 # At /prompts.yaml so a compose bind mount of the same path overrides it.
 COPY --from=repo prompts.yaml /prompts.yaml

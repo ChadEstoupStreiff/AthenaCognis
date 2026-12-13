@@ -107,6 +107,12 @@ class ChatTurn:
     # Claude: the answer's content blocks as returned (thinking with signatures, text, tool uses),
     # replayed unchanged in the next round of the same answer.
     provider_content: Optional[list[JsonDict]] = None
+    # Reasoning the model streamed apart from the answer.
+    thinking: str = ""
+    # Prompt tokens (provider count, else the local estimate).
+    input_tokens: int = 0
+    # Output tokens the provider reported (thinking included), None when not reported.
+    output_tokens: Optional[int] = None
 
 
 @dataclass
@@ -985,4 +991,13 @@ def request_chat_turn(
         provider_turn(ai_type)(request, collector)
     collector.close()
     ai.finish_call(setting_prefix, ai_type, model, request.meter, input_estimate, collector.text)
-    return ChatTurn(ai_type, model, collector.text, collector.calls if tools else None, request.provider_content)
+    return ChatTurn(
+        ai_type,
+        model,
+        collector.text,
+        collector.calls if tools else None,
+        request.provider_content,
+        thinking=collector.thinking,
+        input_tokens=input_estimate if request.meter.input_tokens is None else request.meter.input_tokens,
+        output_tokens=request.meter.output_tokens,
+    )

@@ -92,6 +92,18 @@ def test_saved_copies_are_not_listed_twice(session_factory: SessionFactory, libr
     assert tagged.sync_tagged([saved]) == 0
 
 
+def test_files_find_their_meeting(session_factory: SessionFactory, library_root: Path) -> None:
+    call = library_file(library_root, "call.mp3", TAG, session_factory)
+    saved = library_file(library_root, "weekly.mp3", TAG, session_factory)
+    tagged.sync_tagged([call])
+    call_id = store.list_meetings({call})[0].id
+    live_id = store.create_live()
+    store.mark_saved(live_id, [saved])
+    assert store.find_by_file(call) == call_id
+    assert store.find_by_file(saved) == live_id
+    assert store.find_by_file(str(library_root / "other.mp3")) is None
+
+
 def test_library_meeting_transcribes_in_place_and_saves_only_markdown(
     session_factory: SessionFactory, library_root: Path
 ) -> None:

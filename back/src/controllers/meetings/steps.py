@@ -13,6 +13,8 @@ from db import JobTask, TaskStateEnum
 STEP_TRANSCRIPTION = "transcription"
 STEP_SPEAKERS = "speakers"
 STEP_NOTES = "notes"
+# Guess the names of the unnamed speakers (also run after every notes run).
+STEP_NAMES = "names"
 NOTE_STEP_PREFIX = "notes:"
 MODE_FULL = "full"
 MODE_SPEAKERS = "speakers"
@@ -56,7 +58,8 @@ def note_kinds_of(steps: Sequence[str], selected: Sequence[str]) -> List[str]:
 
 def plan_steps(steps: Optional[Sequence[str]], selected: Sequence[str]) -> StepPlan:
     """
-    Turn requested steps into a plan; no steps = everything, like a new meeting
+    Turn requested steps into a plan; no steps = everything, like a new meeting (speaker names
+    are guessed after every notes run, so "names" alone is an empty notes run)
 
     Args:
         steps (Optional[Sequence[str]]): requested steps
@@ -68,13 +71,13 @@ def plan_steps(steps: Optional[Sequence[str]], selected: Sequence[str]) -> StepP
     """
     if not steps:
         return StepPlan(MODE_FULL, None)
-    known = {STEP_TRANSCRIPTION, STEP_SPEAKERS, STEP_NOTES}
+    known = {STEP_TRANSCRIPTION, STEP_SPEAKERS, STEP_NOTES, STEP_NAMES}
     unknown = [step for step in steps if step not in known and not step.startswith(NOTE_STEP_PREFIX)]
     if unknown:
         raise StepsError(f"Unknown step: {', '.join(unknown)}")
     mode = MODE_FULL if STEP_TRANSCRIPTION in steps else MODE_SPEAKERS if STEP_SPEAKERS in steps else None
     notes = note_kinds_of(steps, selected)
-    if mode is None and not notes:
+    if mode is None and not notes and STEP_NAMES not in steps:
         raise StepsError("Pick at least one step to run.")
     return StepPlan(mode, notes)
 

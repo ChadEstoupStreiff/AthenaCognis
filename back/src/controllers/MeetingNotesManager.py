@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from controllers.JobManager import JobAlreadyQueuedError, JobManager
 from controllers.meetings import store
-from controllers.meetings.notes import selected_kinds, write_notes
+from controllers.meetings.notes import NAMES_STAGE, name_speakers, selected_kinds, write_notes
 from controllers.meetings.progress import ProgressFile
 from controllers.meetings.steps import new_task_with_params, running_params
 from db import JobTask, MeetingNotesTask
@@ -55,7 +55,7 @@ class MeetingNotesManager(JobManager):
     @classmethod
     def process(cls, file: str, db: Session) -> str:
         """
-        Write the notes of a meeting
+        Write the notes of a meeting, then guess the names of its unnamed speakers
 
         Args:
             file (str): meeting id
@@ -63,20 +63,19 @@ class MeetingNotesManager(JobManager):
         Returns:
             str: short report stored as the task result
         Raises:
-            ValueError: when no output is selected or the meeting has no transcript
+            ValueError: when the meeting has no transcript
         """
         asked = running_params(db, MeetingNotesTask, file).get("kinds")
         kinds = selected_kinds(asked if asked is not None else get_setting(OUTPUTS_SETTING))
-        if not kinds:
-            raise ValueError("No meeting note selected in Settings › Meetings.")
         path = store.notes_progress_path(file)
         path.parent.mkdir(parents=True, exist_ok=True)
-        progress = ProgressFile(path, plan=[kind.label for kind in kinds])
+        progress = ProgressFile(path, plan=[*(kind.label for kind in kinds), NAMES_STAGE])
         try:
-            written = write_notes(file, kinds, ask_notes_llm, progress, asked is not None)
+            written = write_notes(file, kinds, ask_notes_llm, progress, asked is not None) if kinds else 0
+            named = name_speakers(file, ask_notes_llm, progress)
         finally:
             path.unlink(missing_ok=True)
-        return f"{written} notes written"
+        return f"{written} notes written, {named} speaker names guessed"
 
     @classmethod
     def new_task(cls, file: str, payload: Optional[str]) -> JobTask:
@@ -94,11 +93,12 @@ class MeetingNotesManager(JobManager):
     @classmethod
     def request(cls, meeting_id: str, kinds: Optional[List[str]] = None) -> bool:
         """
-        Queue the notes of a meeting
+        Queue the notes of a meeting (then the speaker names)
 
         Args:
             meeting_id (str): meeting id
-            kinds (Optional[List[str]]): notes to rewrite (others kept), None for all of Settings
+            kinds (Optional[List[str]]): notes to rewrite (others kept, [] for names only), None for
+                all of Settings
         Returns:
             bool: False when notes are already queued or being written
         """
@@ -112,12 +112,12 @@ class MeetingNotesManager(JobManager):
     @classmethod
     def after_final_pass(cls, meeting_id: str) -> None:
         """
-        Queue the notes after a final pass when automatic notes are on
+        Queue the notes after a final pass when automatic notes are on, else the speaker names only
 
         Args:
             meeting_id (str): meeting id
         Returns:
             None
         """
-        if get_setting(AUTO_SETTING) is not False and selected_kinds(get_setting(OUTPUTS_SETTING)):
-            cls.request(meeting_id)
+        automatic = get_setting(AUTO_SETTING) is not False
+        cls.request(meeting_id, None if automatic else [])

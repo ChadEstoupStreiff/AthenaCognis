@@ -1,0 +1,94 @@
+<div #frame class="frame" [class.fullscreen]="fullscreen()">
+  <video
+    #video
+    class="video"
+    controls
+    playsinline
+    preload="metadata"
+    controlslist="nofullscreen"
+    [src]="src()"
+    (timeupdate)="onTime($event)"
+    (play)="playingChange.emit(true)"
+    (pause)="playingChange.emit(false)"
+    (error)="failed.set(true)"
+    (loadedmetadata)="syncNativeTrack()"
+    (enterpictureinpicture)="syncNativeTrack()"
+    (leavepictureinpicture)="syncNativeTrack()"
+    (dblclick)="toggleFullscreen()"
+  >
+    @if (trackUrl(); as url) {
+      <track kind="subtitles" label="Transcript" default [src]="url" />
+    }
+  </video>
+  @if (subtitlesOn()) {
+    <div class="subtitles">
+      @for (cue of cues(); track cue.start) {
+        <p class="cue" [attr.data-color]="cue.color">
+          <span class="who">{{ cue.name }}</span>
+          <span>{{ cue.text }}</span>
+        </p>
+      }
+    </div>
+  }
+</div>
+
+@if (failed()) {
+  <p class="error">
+    This browser cannot play this video format. Chrome plays most files; else convert it to MP4
+    (H.264).
+  </p>
+}
+
+<div class="bar">
+  <p-button
+    size="small"
+    icon="pi pi-comment"
+    label="Subtitles"
+    [severity]="subtitlesOn() ? 'primary' : 'secondary'"
+    [outlined]="!subtitlesOn()"
+    (onClick)="toggleSubtitles()"
+  />
+  @if (subtitlesOn()) {
+    @for (speaker of speakers(); track speaker.key) {
+      <button
+        type="button"
+        class="speaker"
+        [class.off]="!speaker.shown"
+        [attr.data-color]="speaker.color"
+        [attr.aria-pressed]="speaker.shown"
+        [pTooltip]="speaker.shown ? 'Hide their subtitles' : 'Show their subtitles'"
+        (click)="toggleSpeaker(speaker.key)"
+      >
+        <span class="dot" aria-hidden="true"></span>{{ speaker.name }}
+      </button>
+    }
+  }
+  <span class="spacer"></span>
+  <p-button
+    size="small"
+    icon="pi pi-download"
+    label=".vtt"
+    severity="secondary"
+    [text]="true"
+    pTooltip="Download the subtitles (WebVTT, one voice per speaker)"
+    (onClick)="download('vtt')"
+  />
+  <p-button
+    size="small"
+    icon="pi pi-download"
+    label=".srt"
+    severity="secondary"
+    [text]="true"
+    pTooltip="Download the subtitles (SRT, speaker names in the text)"
+    (onClick)="download('srt')"
+  />
+  <p-button
+    size="small"
+    [icon]="fullscreen() ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
+    severity="secondary"
+    [text]="true"
+    [pTooltip]="fullscreen() ? 'Leave fullscreen' : 'Fullscreen with subtitles'"
+    [ariaLabel]="fullscreen() ? 'Leave fullscreen' : 'Fullscreen with subtitles'"
+    (onClick)="toggleFullscreen()"
+  />
+</div>

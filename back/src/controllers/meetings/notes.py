@@ -5,11 +5,24 @@ from typing import Callable, List, Mapping, Sequence, Tuple
 
 from controllers.meetings import store
 from controllers.meetings.progress import ProgressFile
+from controllers.meetings.speaker_refs import (
+    guess_names,
+    speaker_labels,
+    speaker_legend,
+    token,
+    token_transcript,
+    tokenize_names,
+)
 from controllers.meetings.transcript import Segment, format_timestamp, to_plain_text
+from controllers.meetings.voiceprints import is_voice_guess
 from db import Meeting
 from tools.prompts import render
 
 PROMPT_PREFIX = "meeting."
+# Appended to every notes prompt of a meeting with speakers: {legend} lists their references.
+REFERENCES_PROMPT = "meeting.speaker_references"
+NAMES_PROMPT = "meeting.speaker_names"
+NAMES_STAGE = "Speaker names"
 DATE_FORMAT = "%Y-%m-%d %H:%M"
 # Summary length: a base, plus some words per minute of meeting, capped.
 SUMMARY_BASE_WORDS = 200
@@ -137,12 +150,55 @@ def write_notes(
     """
     meeting = store.get_meeting(meeting_id)
     segments = segments_of(meeting)
-    transcript = to_plain_text(segments, store.load_names(meeting.speakers))
+    labels = speaker_labels(segments)
+    names = store.speaker_names(meeting)
+    transcript = token_transcript(segments) if labels else to_plain_text(segments)
+    rule = render(REFERENCES_PROMPT, legend=speaker_legend(labels, names)) if labels else ""
     seconds = max(meeting.duration, segments[-1].end)
     if not keep_others:
         store.clear_notes(meeting_id)
     for kind in kinds:
         progress.start(kind.label)
-        answer = ask(prompt_for(kind, meeting, transcript, seconds)).strip()
-        store.save_note(meeting_id, kind.key, answer)
+        prompt = prompt_for(kind, meeting, transcript, seconds)
+        answer = ask(f"{prompt}\n\n{rule}" if rule else prompt).strip()
+        store.save_note(meeting_id, kind.key, tokenize_names(answer, labels, names))
     return len(kinds)
+
+
+def name_speakers(meeting_id: str, ask: Ask, progress: ProgressFile) -> int:
+    """
+    Guess the names of the unnamed speakers from the transcript (voice suggestions kept, never reused)
+
+    Args:
+        meeting_id (str): meeting id
+        ask (Ask): prompt → answer of the routed model
+        progress (ProgressFile): progress shown on the meeting page
+    Returns:
+        int: names guessed
+    """
+    meeting = store.get_meeting(meeting_id)
+    segments = store.load_segments(meeting.segments) or store.load_segments(meeting.live_segments)
+    progress.start(NAMES_STAGE)
+
+    def ask_names(unnamed: List[str], transcript: str) -> str:
+        """
+        Ask the AI for the names of some speakers
+
+        Args:
+            unnamed (List[str]): labels to name
+            transcript (str): transcript with references
+        Returns:
+            str: AI answer
+        """
+        speakers = ", ".join(token(label) for label in unnamed)
+        return ask(render(NAMES_PROMPT, title=meeting.title, transcript=transcript, speakers=speakers))
+
+    voiced = {
+        label: guess
+        for label, guess in store.load_guesses(meeting.speaker_guesses).items()
+        if is_voice_guess(guess.evidence)
+    }
+    known = {**store.load_names(meeting.speakers), **{label: guess.name for label, guess in voiced.items()}}
+    guesses = {**guess_names(segments, known, ask_names), **voiced}
+    store.save_guesses(meeting_id, guesses)
+    return len(guesses)

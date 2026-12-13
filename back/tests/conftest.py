@@ -36,6 +36,7 @@ def session_factory(monkeypatch: pytest.MonkeyPatch) -> Iterator[SessionFactory]
         "controllers.meetings.store",
         "controllers.meetings.library",
         "controllers.meetings.tagged",
+        "controllers.meetings.speaker_contacts",
         "controllers.SummarizeManager",
         "controllers.DocumentTreeManager",
         "controllers.ActivityGenerationManager",

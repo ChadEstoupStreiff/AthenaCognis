@@ -23,6 +23,8 @@ export const PROCESS_STEPS: readonly ProcessStep[] = [
     icon: kind.icon,
     group: 'notes',
   })),
+  // Also runs after every notes run: notes keep speaker references, so names come last.
+  { key: 'names', label: 'Speaker names (guess)', icon: 'pi pi-id-card', group: 'notes' },
 ];
 
 /**

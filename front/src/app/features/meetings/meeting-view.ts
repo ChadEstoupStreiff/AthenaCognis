@@ -1,4 +1,4 @@
-import type { MeetingSegment, MeetingStatus } from '../../core/meetings/meetings.api';
+import type { MeetingSegment, MeetingStatus, SpeakerGuess } from '../../core/meetings/meetings.api';
 
 const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
@@ -56,6 +56,81 @@ export function speakerName(label: string | null, names: Readonly<Record<string,
   }
   const match = SPEAKER_LABEL.exec(label);
   return match ? `Speaker ${Number(match[1]) + 1}` : label;
+}
+
+/** Mark of a guessed name until the user confirms it ("Ada?"). */
+export const GUESS_MARK = '?';
+/** Speaker reference in the AI notes. */
+const SPEAKER_REF = /\{\{(SPEAKER_\d+)\}\}/g;
+
+/**
+ * Shown names: given by the user, else guessed ("Ada?").
+ *
+ * @param names - Names given by the user.
+ * @param guesses - Guessed names.
+ * @returns Name per label.
+ */
+export function displayNames(
+  names: Readonly<Record<string, string>>,
+  guesses: Readonly<Record<string, SpeakerGuess>>,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  for (const [label, guess] of Object.entries(guesses)) {
+    merged[label] = `${guess.name}${GUESS_MARK}`;
+  }
+  for (const [label, name] of Object.entries(names)) {
+    if (name.trim()) {
+      merged[label] = name;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Replace the speaker references of an AI note ({{SPEAKER_00}}) with the current names.
+ *
+ * @param text - Note.
+ * @param names - Shown names (displayNames).
+ * @returns Note with names.
+ */
+export function resolveRefs(text: string, names: Readonly<Record<string, string>>): string {
+  return text.replace(SPEAKER_REF, (_match, label: string) => speakerName(label, names));
+}
+
+const HTML_ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+};
+
+/**
+ * Escape a name for HTML (meeting pages do not load the code highlighter's escape).
+ *
+ * @param text - Raw text.
+ * @returns Escaped text.
+ */
+function escapeName(text: string): string {
+  return text.replace(/[&<>"]/g, (character) => HTML_ESCAPES[character] ?? character);
+}
+
+/**
+ * Replace the speaker references of an AI note with bold names in the speaker's color.
+ *
+ * @param text - Note (Markdown).
+ * @param names - Shown names (displayNames).
+ * @param labels - Every label, in order (colors).
+ * @returns Markdown with `<strong class="speaker-ref" data-color="N">` names.
+ */
+export function highlightRefs(
+  text: string,
+  names: Readonly<Record<string, string>>,
+  labels: readonly string[],
+): string {
+  return text.replace(SPEAKER_REF, (_match, label: string) => {
+    const name = escapeName(speakerName(label, names));
+    return `<strong class="speaker-ref" data-color="${String(colorSlot(label, labels))}">${name}</strong>`;
+  });
 }
 
 /**

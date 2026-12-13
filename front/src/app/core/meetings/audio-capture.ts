@@ -1,7 +1,13 @@
 import { MEETING_SAMPLE_RATE, Resampler } from './pcm';
 
 /** Audio sources of a recording. */
-export type CaptureMode = 'mic' | 'mic-tab';
+export type CaptureMode = 'mic' | 'mic-tab' | 'mic-device';
+
+/** An audio input of this computer. */
+export interface AudioInput {
+  readonly deviceId: string;
+  readonly label: string;
+}
 
 /** A running capture. */
 export interface AudioCapture {
@@ -13,8 +19,8 @@ export interface AudioCapture {
 export interface CaptureHandlers {
   /** Mono samples at 16 kHz, in order. */
   readonly onSamples: (samples: Float32Array) => void;
-  /** The shared tab stopped (the "Stop sharing" bar): recording goes on with the mic only. */
-  readonly onTabEnded: () => void;
+  /** The tab or device stopped ("Stop sharing" bar, unplugged): recording goes on with the mic. */
+  readonly onExtraEnded: () => void;
 }
 
 /** Worklet copying mono input frames to the main thread. */
@@ -32,15 +38,8 @@ registerProcessor('meeting-tap', MeetingTap);
 `;
 const WORKLET_NAME = 'meeting-tap';
 
-/**
- * Whether this browser can share a tab with its audio.
- *
- * @returns True when getDisplayMedia exists (Chrome and Edge share tab audio).
- */
-export function canShareTabAudio(): boolean {
-  const devices = navigator.mediaDevices as MediaDevices | undefined;
-  return typeof devices?.getDisplayMedia === 'function';
-}
+/** Labels of loopback devices carrying the computer audio (BlackHole, Loopback, VB-Cable…). */
+const LOOPBACK_LABEL = /blackhole|loopback|soundflower|vb-?cable|virtual|monitor of|stereo mix/i;
 
 /**
  * Ask for the microphone (echo cancellation keeps the speakers out of it).
@@ -51,6 +50,67 @@ function microphone(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
   });
+}
+
+/**
+ * Open an audio input as is: no echo cancellation or noise suppression, which would erase the
+ * computer audio it carries.
+ *
+ * @param deviceId - Device id.
+ * @returns Stream.
+ */
+function audioDevice(deviceId: string): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      deviceId: { exact: deviceId },
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+  });
+}
+
+/**
+ * List the audio inputs, asking for the microphone once when the browser hides their names.
+ *
+ * @returns Inputs with a name.
+ */
+export async function listAudioInputs(): Promise<AudioInput[]> {
+  let inputs = await audioInputs();
+  if (inputs.every((input) => input.label === '')) {
+    stopStreams([await microphone()]);
+    inputs = await audioInputs();
+  }
+  return inputs.filter((input) => input.label !== '');
+}
+
+/**
+ * Audio inputs as the browser lists them.
+ *
+ * @returns Inputs, names empty before the microphone permission.
+ */
+async function audioInputs(): Promise<AudioInput[]> {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices
+    .filter((device) => device.kind === 'audioinput' && device.deviceId !== '')
+    .map((device) => ({ deviceId: device.deviceId, label: device.label }));
+}
+
+/**
+ * Pick the input most likely carrying the computer audio.
+ *
+ * @param inputs - Audio inputs.
+ * @param saved - Device chosen last time.
+ * @returns Device id, null when none fits.
+ */
+export function guessComputerAudio(
+  inputs: readonly AudioInput[],
+  saved: string | null,
+): string | null {
+  if (saved !== null && inputs.some((input) => input.deviceId === saved)) {
+    return saved;
+  }
+  return inputs.find((input) => LOOPBACK_LABEL.test(input.label))?.deviceId ?? null;
 }
 
 /**
@@ -65,7 +125,9 @@ async function tabAudio(): Promise<MediaStream> {
     stream.getTracks().forEach((track) => {
       track.stop();
     });
-    throw new Error('No tab audio shared: pick a tab and tick “Share tab audio”.');
+    throw new Error(
+      'No tab audio shared: pick a tab and tick “Share tab audio” (Chrome or Edge; Firefox and Safari cannot share tab audio).',
+    );
   }
   return stream;
 }
@@ -138,27 +200,66 @@ function stopStreams(streams: readonly MediaStream[]): void {
   }
 }
 
+/** Opened sources of a capture, not yet wired to an audio graph. */
+export interface CaptureSources {
+  readonly streams: readonly MediaStream[];
+  /** Audio track of the shared tab or device, besides the microphone. */
+  readonly extraTrack: MediaStreamTrack | null;
+}
+
 /**
- * Record the microphone, or the microphone mixed with a shared tab.
+ * Open the sources of a recording. Call it first in a click handler, before any other await:
+ * Firefox and Safari refuse getDisplayMedia once the user gesture is consumed.
  *
  * @param mode - Sources.
+ * @param deviceId - Input carrying the computer audio ('mic-device' only).
+ * @returns Opened streams.
+ * @throws {Error} When 'mic-device' gets no device.
+ */
+export async function openSources(
+  mode: CaptureMode,
+  deviceId: string | null = null,
+): Promise<CaptureSources> {
+  if (mode === 'mic') {
+    return { streams: [await microphone()], extraTrack: null };
+  }
+  if (mode === 'mic-device' && deviceId === null) {
+    throw new Error('Pick the audio device carrying the computer audio.');
+  }
+  const extra = mode === 'mic-tab' ? await tabAudio() : await audioDevice(deviceId ?? '');
+  try {
+    return { streams: [await microphone(), extra], extraTrack: extra.getAudioTracks()[0] ?? null };
+  } catch (error) {
+    stopStreams([extra]);
+    throw error;
+  }
+}
+
+/**
+ * Stop opened sources that will not be recorded.
+ *
+ * @param sources - Opened sources.
+ */
+export function closeSources(sources: CaptureSources): void {
+  stopStreams(sources.streams);
+}
+
+/**
+ * Record opened sources: the microphone, alone or mixed with a shared tab or audio device.
+ *
+ * @param sources - Sources from openSources (stopped when wiring fails).
  * @param handlers - Sample and tab-end callbacks.
  * @returns Running capture.
  */
 export async function startCapture(
-  mode: CaptureMode,
+  sources: CaptureSources,
   handlers: CaptureHandlers,
 ): Promise<AudioCapture> {
-  const streams = [await microphone()];
+  sources.extraTrack?.addEventListener('ended', handlers.onExtraEnded);
   try {
-    if (mode === 'mic-tab') {
-      const tab = await tabAudio();
-      tab.getAudioTracks()[0]?.addEventListener('ended', handlers.onTabEnded);
-      streams.push(tab);
-    }
-    return await wireCapture(streams, handlers);
+    return await wireCapture(sources.streams, handlers);
   } catch (error) {
-    stopStreams(streams);
+    stopStreams(sources.streams);
     throw error;
   }
 }

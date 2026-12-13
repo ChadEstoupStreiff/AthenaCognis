@@ -66,7 +66,7 @@ def test_every_kind_has_a_prompt_with_the_transcript(meeting_id: str) -> None:
         assert not any(name in prompt for name in ("{title}", "{date}", "{transcript}", "{words}", "{duration}"))
 
 
-def test_notes_are_written_one_by_one_with_speaker_names(meeting_id: str, tmp_path: Path) -> None:
+def test_notes_are_written_one_by_one_with_speaker_references(meeting_id: str, tmp_path: Path) -> None:
     prompts: List[str] = []
 
     def ask(prompt: str) -> str:
@@ -84,7 +84,8 @@ def test_notes_are_written_one_by_one_with_speaker_names(meeting_id: str, tmp_pa
     kinds = selected_kinds(["summary", "todos"])
     progress = ProgressFile(tmp_path / "p.json", plan=[kind.label for kind in kinds])
     assert write_notes(meeting_id, kinds, ask, progress, False) == 2
-    assert "[00:00:00] Ana: We cut costs." in prompts[0]
+    assert "[00:00:00] {{SPEAKER_00}}: We cut costs." in prompts[0]
+    assert "{{SPEAKER_00}} = Ana" in prompts[0]
     assert store.get_view(meeting_id).notes == {"summary": "answer 1", "todos": "answer 2"}
 
 
@@ -98,24 +99,25 @@ def test_saved_markdown_starts_with_the_notes(meeting_id: str, tmp_path: Path) -
     assert "**Ana** `00:00:00`" in text
 
 
-def test_notes_follow_the_final_pass_only_when_automatic(
+def test_final_pass_always_queues_notes_or_names(
     meeting_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use_settings(monkeypatch, {"meeting_notes_auto": False, "meeting_notes_outputs": ["summary"]})
-    MeetingNotesManager.after_final_pass(meeting_id)
-    assert not MeetingNotesManager.has_open_task(meeting_id)
-    use_settings(monkeypatch, {"meeting_notes_outputs": ["summary"]})
     MeetingNotesManager.after_final_pass(meeting_id)
     assert MeetingNotesManager.has_open_task(meeting_id)
     assert not MeetingNotesManager.request(meeting_id)
 
 
-def test_no_selected_output_fails_with_a_reason(
+def test_no_selected_output_still_guesses_names(
     meeting_id: str, monkeypatch: pytest.MonkeyPatch, session_factory: SessionFactory
 ) -> None:
     use_settings(monkeypatch, {"meeting_notes_outputs": []})
-    with session_factory() as db, pytest.raises(ValueError, match="No meeting note selected"):
-        MeetingNotesManager.process(meeting_id, db)
+    store.rename_speakers(meeting_id, {"SPEAKER_00": ""})
+    answer = '[{"speaker": "SPEAKER_00", "name": "Ana", "confidence": "high", "evidence": "I am Ana"}]'
+    monkeypatch.setattr(notes_module, "ask_notes_llm", lambda prompt: answer)
+    with session_factory() as db:
+        assert MeetingNotesManager.process(meeting_id, db) == "0 notes written, 1 speaker names guessed"
+    assert store.get_view(meeting_id).speaker_guesses == {"SPEAKER_00": {"name": "Ana", "evidence": "I am Ana"}}
 
 
 def test_notes_routing_falls_back_to_summaries(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -93,5 +93,6 @@ def test_stages_are_numbered_from_the_plan(tmp_path: Path) -> None:
 def test_plan_has_speaker_steps_only_when_detecting_speakers() -> None:
     assert len(meeting_process.plan_of(False)) == 4
     with_speakers = meeting_process.plan_of(True)
-    assert len(with_speakers) == 9
+    assert len(with_speakers) == 10
+    assert with_speakers[-2] == meeting_process.VOICES
     assert with_speakers[6] == "Detecting speakers: comparing voices"

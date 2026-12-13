@@ -11,7 +11,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
@@ -24,11 +24,14 @@ import { TabsModule } from 'primeng/tabs';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TagModule } from 'primeng/tag';
 import { ChatDock } from '../../core/chat/chat-dock';
-import { canShareTabAudio, type CaptureMode } from '../../core/meetings/audio-capture';
+import { type CaptureMode } from '../../core/meetings/audio-capture';
+import { deviceAudioUnsupported, tabAudioUnsupported } from '../../core/meetings/browser-support';
 import { ChunkSender } from '../../core/meetings/chunk-sender';
 import { MeetingRecorder } from '../../core/meetings/meeting-recorder';
 import { type MeetingDetail, MeetingsApi } from '../../core/meetings/meetings.api';
 import { NotifyService } from '../../core/notify/notify.service';
+import { DataSync } from '../../core/state/data-sync.service';
+import { ContactsApi } from '../../core/people/contacts.api';
 import { viewerCommands } from '../../shared/files/file-row';
 import { meetingAttachment } from '../assistant/context-kinds';
 import { writtenKinds } from './note-kinds';
@@ -36,15 +39,28 @@ import { NoteViewComponent } from './note-view.component';
 import { PassProgressComponent } from './pass-progress.component';
 import { ProcessDialogComponent } from './process-dialog.component';
 import { PROCESS_STEPS, type ProcessStep } from './process-steps';
+import { AudioDeviceDialogComponent } from './audio-device-dialog.component';
+import { MeetingVideoComponent } from './meeting-video.component';
 import { RecorderBarComponent } from './recorder-bar.component';
+import { MeetingPdfDialogComponent } from './pdf-dialog.component';
 import { SaveMeetingDialogComponent } from './save-dialog.component';
+import { type SpeakerPerson, SpeakerPersonComponent } from './speaker-person.component';
 import {
   type Clip,
   TRANSCRIPT_MODES,
   type TranscriptMode,
   TranscriptViewComponent,
 } from './transcript-view.component';
-import { colorSlot, formatClock, speakerLabels, speakerName, STATUS_LOOK } from './meeting-view';
+import {
+  colorSlot,
+  displayNames,
+  formatClock,
+  highlightRefs,
+  resolveRefs,
+  speakerLabels,
+  speakerName,
+  STATUS_LOOK,
+} from './meeting-view';
 import { readPref, writePref } from '../../core/device/device-prefs';
 
 const LIVE_POLL_MS = 2000;
@@ -66,6 +82,7 @@ const IDLE_POLL_MS = 10000;
   selector: 'ac-meeting-page',
   imports: [
     DatePipe,
+    NgTemplateOutlet,
     FormsModule,
     RouterLink,
     ButtonModule,
@@ -80,7 +97,11 @@ const IDLE_POLL_MS = 10000;
     TagModule,
     TooltipModule,
     RecorderBarComponent,
+    AudioDeviceDialogComponent,
+    MeetingVideoComponent,
+    MeetingPdfDialogComponent,
     SaveMeetingDialogComponent,
+    SpeakerPersonComponent,
     TranscriptViewComponent,
   ],
   templateUrl: './meeting.page.html',
@@ -91,6 +112,8 @@ export class MeetingPage {
   protected readonly api = inject(MeetingsApi);
   private readonly router = inject(Router);
   private readonly notify = inject(NotifyService);
+  private readonly sync = inject(DataSync);
+  private readonly contacts = inject(ContactsApi);
   private readonly confirm = inject(ConfirmationService);
   protected readonly recorder = inject(MeetingRecorder);
   private readonly sender = inject(ChunkSender);
@@ -103,6 +126,8 @@ export class MeetingPage {
   protected readonly missing = signal(false);
   protected readonly working = signal(false);
   protected readonly saveOpen = signal(false);
+  /** PDF dialog shown. */
+  protected readonly pdfOpen = signal(false);
   protected readonly position = signal(0);
   protected readonly paused = signal(true);
   /** Span started by a play button; playback stops at its end. */
@@ -113,8 +138,11 @@ export class MeetingPage {
   protected readonly mode = signal<TranscriptMode>(storedMode());
   protected readonly look = STATUS_LOOK;
   protected readonly clock = formatClock;
-  protected readonly canShareTab = canShareTabAudio();
+  protected readonly tabUnsupported = tabAudioUnsupported();
+  protected readonly deviceUnsupported = deviceAudioUnsupported();
+  protected readonly pickingDevice = signal(false);
   private readonly player = viewChild<ElementRef<HTMLAudioElement>>('player');
+  private readonly videoPlayer = viewChild(MeetingVideoComponent);
   private readonly transcript = viewChild<ElementRef<HTMLElement>>('transcript');
 
   /** This tab records the meeting. */
@@ -127,6 +155,32 @@ export class MeetingPage {
   });
   protected readonly segments = computed(() => this.meeting()?.segments ?? []);
   protected readonly labels = computed(() => speakerLabels(this.segments()));
+  /** Shown speaker names: given by the user, else guessed ("Ada?"). */
+  protected readonly names = computed(() => {
+    const meeting = this.meeting();
+    return meeting === null ? {} : displayNames(meeting.speakers, meeting.speaker_guesses);
+  });
+  /** AI notes shown: speaker references as bold names in their colors. */
+  protected readonly shownNotes = computed(() => {
+    const names = this.names();
+    const labels = this.labels();
+    return Object.fromEntries(
+      Object.entries(this.meeting()?.notes ?? {}).map(([kind, text]) => [
+        kind,
+        highlightRefs(text, names, labels),
+      ]),
+    );
+  });
+  /** AI notes with the current speaker names in place of their references (copy, word count). */
+  protected readonly notes = computed(() => {
+    const names = this.names();
+    return Object.fromEntries(
+      Object.entries(this.meeting()?.notes ?? {}).map(([kind, text]) => [
+        kind,
+        resolveRefs(text, names),
+      ]),
+    );
+  });
   /** The player shows once audio is complete on the server. */
   protected readonly playable = computed(() => {
     const meeting = this.meeting();
@@ -169,7 +223,6 @@ export class MeetingPage {
     this.noteTabs().some((kind) => kind.key === this.tab()) ? this.tab() : 'transcript',
   );
   /** Speaker names being edited. */
-  protected readonly draftNames = signal<Readonly<Record<string, string>>>({});
 
   /** Load the meeting and poll it while it changes. */
   constructor() {
@@ -213,7 +266,6 @@ export class MeetingPage {
       const meeting = await this.api.get(id, quiet);
       const grew = meeting.segments.length !== this.segments().length;
       this.meeting.set(meeting);
-      this.draftNames.set({ ...meeting.speakers });
       this.missing.set(false);
       if (grew && this.status() === 'recording') {
         this.scrollToEnd();
@@ -238,7 +290,7 @@ export class MeetingPage {
    * @returns Name.
    */
   protected name(label: string | null): string {
-    return speakerName(label, this.meeting()?.speakers ?? {});
+    return speakerName(label, this.names());
   }
 
   /**
@@ -257,7 +309,7 @@ export class MeetingPage {
    * @param seconds - Position.
    */
   protected seek(seconds: number): void {
-    const audio = this.player()?.nativeElement;
+    const audio = this.media();
     if (audio === undefined) {
       return;
     }
@@ -272,7 +324,7 @@ export class MeetingPage {
    * @param span - Span to play.
    */
   protected playClip(span: Clip): void {
-    const audio = this.player()?.nativeElement;
+    const audio = this.media();
     if (audio === undefined) {
       return;
     }
@@ -297,12 +349,21 @@ export class MeetingPage {
   }
 
   /**
+   * Player of the meeting: the audio element, or the video one.
+   *
+   * @returns Element, undefined before the player shows.
+   */
+  private media(): HTMLMediaElement | undefined {
+    return this.player()?.nativeElement ?? this.videoPlayer()?.element();
+  }
+
+  /**
    * Track the player position.
    *
    * @param event - timeupdate event.
    */
   protected onTime(event: Event): void {
-    const audio = event.target as HTMLAudioElement;
+    const audio = event.target as HTMLMediaElement;
     this.position.set(audio.currentTime);
     const clip = this.clip();
     if (clip !== null && audio.currentTime >= clip.end) {
@@ -325,28 +386,76 @@ export class MeetingPage {
   }
 
   /**
-   * Edit a speaker name locally.
+   * Link a speaker to a person (picked or found by name), else name it plainly; empty unnames.
    *
    * @param label - Speaker label.
-   * @param value - Name typed.
+   * @param person - Choice of the picker.
    */
-  protected editName(label: string, value: string): void {
-    this.draftNames.update((names) => ({ ...names, [label]: value }));
+  protected async linkPerson(label: string, person: SpeakerPerson): Promise<void> {
+    const meeting = this.meeting();
+    if (meeting === null) {
+      return;
+    }
+    try {
+      this.meeting.set(await this.api.linkPerson(meeting.id, label, person));
+      this.sync.invalidate('contacts');
+    } catch (error) {
+      this.notify.error('Cannot name the speaker', error instanceof Error ? error.message : '');
+    }
   }
 
   /**
-   * Store a speaker name.
+   * Confirm a person recognized by voice: the link stays and their voice is learned.
    *
    * @param label - Speaker label.
    */
-  protected async saveName(label: string): Promise<void> {
+  protected async confirmVoice(label: string): Promise<void> {
     const meeting = this.meeting();
-    const value = this.draftNames()[label] ?? '';
-    if (meeting === null || (meeting.speakers[label] ?? '') === value.trim()) {
+    const contactId = meeting?.speaker_contacts[label];
+    if (contactId === undefined) {
       return;
     }
-    const speakers = await this.api.renameSpeakers(meeting.id, { [label]: value });
-    this.meeting.set({ ...meeting, speakers });
+    await this.linkPerson(label, { contact_id: contactId, name: meeting?.speakers[label] ?? '' });
+  }
+
+  /**
+   * Add a speaker's plain name to People: the server links every speaker of that name to them.
+   *
+   * @param name - Speaker name.
+   */
+  protected async createPerson(name: string): Promise<void> {
+    try {
+      await this.contacts.create({
+        name,
+        emails: [],
+        phone: null,
+        company: null,
+        role: null,
+        description: null,
+        notes: '',
+        projects: [],
+        tags: [],
+        files: [],
+      });
+      await this.load(this.id(), true);
+      this.notify.success(`${name} added to People`);
+    } catch (error) {
+      this.notify.error('Cannot add the person', error instanceof Error ? error.message : '');
+    }
+  }
+
+  /**
+   * Accept a guessed name (linked to the person of that name, if any), or reject it.
+   *
+   * @param label - Speaker label.
+   * @param accept - Keep the guess as the speaker's name.
+   */
+  protected async answerGuess(label: string, accept: boolean): Promise<void> {
+    const guess = this.meeting()?.speaker_guesses[label];
+    if (guess === undefined) {
+      return;
+    }
+    await this.linkPerson(label, { contact_id: null, name: accept ? guess.name : '' });
   }
 
   /**
@@ -384,10 +493,11 @@ export class MeetingPage {
    * Continue an interrupted recording.
    *
    * @param mode - Sources.
+   * @param deviceId - Input carrying the computer audio ('mic-device' only).
    */
-  protected async resume(mode: CaptureMode): Promise<void> {
+  protected async resume(mode: CaptureMode, deviceId: string | null = null): Promise<void> {
     await this.run(async () => {
-      await this.recorder.resume(this.id(), mode);
+      await this.recorder.resume(this.id(), mode, deviceId);
     }, 'Cannot resume recording');
   }
 
@@ -432,6 +542,16 @@ export class MeetingPage {
     await this.api.delete(this.id());
     await this.sender.discard(this.id());
     await this.router.navigate(['/meetings']);
+  }
+
+  /**
+   * Report the PDF written to the library.
+   *
+   * @param path - Library path.
+   */
+  protected pdfSaved(path: string): void {
+    this.pdfOpen.set(false);
+    this.notify.success('PDF saved to the library', path.split('/').pop() ?? path);
   }
 
   /**

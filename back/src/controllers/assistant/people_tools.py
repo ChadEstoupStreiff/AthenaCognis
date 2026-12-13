@@ -23,6 +23,7 @@ from controllers.mail.store import (
 )
 from controllers.mail.threads import thread_messages
 from controllers.mail.uploads import UploadTooLargeError, save_upload, upload_views
+from controllers.meetings.speaker_contacts import auto_link
 from db import get_db
 from db.models import Contact, MailAccount, MailMessage
 
@@ -286,6 +287,7 @@ def add_contact(args: ToolArgs) -> JsonRow:
         contact = Contact(**{**fields, "name": args.required_text("name")}, notes="")
         db.add(contact)
         db.commit()
+        auto_link(str(contact.id))
         return contact_view(db, contact)
 
 
@@ -313,6 +315,7 @@ def update_contact(args: ToolArgs) -> JsonRow:
         if note:
             contact.notes = f"{contact.notes}{NOTES_SEPARATOR}{note}" if contact.notes else note
         db.commit()
+        auto_link(str(contact.id))
         return contact_view(db, contact)
 
 

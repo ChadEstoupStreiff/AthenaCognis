@@ -28,6 +28,7 @@ import { ChatDock } from '../../core/chat/chat-dock';
 import { FileDetailsApi } from '../../core/files/file-details.api';
 import { FilesApi, triggerDownload } from '../../core/files/files.api';
 import { LastOpenedService } from '../../core/files/last-opened.service';
+import { MeetingsApi } from '../../core/meetings/meetings.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { DataSync } from '../../core/state/data-sync.service';
 import { FileRendererComponent } from '../../shared/files/renderers/file-renderer.component';
@@ -87,6 +88,7 @@ export class ViewerPage {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly chatDock = inject(ChatDock);
+  private readonly meetings = inject(MeetingsApi);
 
   /** Route parameter: date folder. */
   readonly date = input.required<string>();
@@ -114,6 +116,18 @@ export class ViewerPage {
     fileKindOf(this.path(), this.metadata.value()?.mime_type),
   );
   protected readonly icon = computed(() => FILE_KIND_ICONS[this.kind()]);
+  /** Meeting of an audio or video file carrying the meeting tag. */
+  protected readonly meetingId = resource({
+    params: () =>
+      this.kind() === 'audio' || this.kind() === 'video'
+        ? {
+            path: this.path(),
+            tags: this.sync.version('tags')(),
+            settings: this.sync.version('settings')(),
+          }
+        : undefined,
+    loader: ({ params }) => this.meetings.forFile(params.path).catch(() => null),
+  });
   protected readonly pinned = resource({
     params: () => ({ path: this.path(), version: this.sync.version('pinned')() }),
     loader: ({ params }) => this.details.isPinned(params.path),

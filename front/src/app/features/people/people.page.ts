@@ -18,6 +18,7 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 import { MultiSelectModule } from 'primeng/multiselect';
+import type { ContactDetail, TaskDetail } from '@domain/contracts';
 import { TabsModule } from 'primeng/tabs';
 import { CaptureService, NO_DEFAULTS } from '../../core/capture/capture.service';
 import { CatalogStore } from '../../core/catalog/catalog.store';
@@ -27,6 +28,7 @@ import { TimelineApi } from '../../core/timeline/timeline.api';
 import { pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
 import { DataSync } from '../../core/state/data-sync.service';
+import { WorkApi } from '../../core/work/work.api';
 import { FileCollectionComponent } from '../../shared/files/file-collection.component';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
 import { AiTextareaComponent } from '../../shared/ui/ai-textarea.component';
@@ -36,6 +38,8 @@ import { SaveStatusComponent } from '../../shared/ui/save-status.component';
 import { TagChipComponent } from '../../shared/ui/tag-chip.component';
 import { TimelineComponent } from '../../shared/ui/timeline.component';
 import { ContactDialogComponent } from './contact-dialog.component';
+import { PersonLinksComponent } from './person-links.component';
+import { TaskDialogComponent } from '../work/task-dialog.component';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { ContactMailsComponent } from '../mail/contact-mails.component';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
@@ -43,6 +47,27 @@ import { SearchHistoryDirective } from '../../shared/search/search-history.direc
 const SEARCH_DEBOUNCE_MS = 250;
 const AVATAR_SIZE = 72;
 const NOTE_ROWS = 10;
+
+/** One tab of a person. */
+interface PersonTab {
+  readonly value: string;
+  readonly label: string;
+  readonly icon: string;
+}
+
+/** Tabs: the person, then everything that can be linked to them. */
+const TABS: readonly PersonTab[] = [
+  { value: 'about', label: 'About', icon: 'pi pi-id-card' },
+  { value: 'timeline', label: 'Timeline', icon: 'pi pi-history' },
+  { value: 'notes', label: 'Notes', icon: 'pi pi-pen-to-square' },
+  { value: 'mail', label: 'Mail', icon: 'pi pi-envelope' },
+  { value: 'meetings', label: 'Meetings', icon: 'pi pi-microphone' },
+  { value: 'tasks', label: 'Tasks', icon: 'pi pi-check-square' },
+  { value: 'time', label: 'Time', icon: 'pi pi-clock' },
+  { value: 'projects', label: 'Projects', icon: 'pi pi-briefcase' },
+  { value: 'tags', label: 'Tags', icon: 'pi pi-tags' },
+  { value: 'files', label: 'Files', icon: 'pi pi-paperclip' },
+];
 
 /** People: searchable list and detail (photo, links, notes, files). */
 @Component({
@@ -68,6 +93,8 @@ const NOTE_ROWS = 10;
     TagChipComponent,
     MarkdownViewComponent,
     ContactMailsComponent,
+    PersonLinksComponent,
+    TaskDialogComponent,
   ],
   templateUrl: './people.page.html',
   styleUrl: './people.page.scss',
@@ -76,6 +103,7 @@ const NOTE_ROWS = 10;
 export class PeoplePage {
   private readonly contacts = inject(ContactsApi);
   private readonly timelines = inject(TimelineApi);
+  private readonly work = inject(WorkApi);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
   private readonly confirm = inject(ConfirmationService);
@@ -104,6 +132,8 @@ export class PeoplePage {
   protected readonly tab = signal<string>('about');
   protected readonly avatarSize = AVATAR_SIZE;
   protected readonly noteRows = NOTE_ROWS;
+  protected readonly tabs = TABS;
+  protected readonly openTask = signal<TaskDetail | null>(null);
 
   protected readonly list = resource({
     params: () => ({ query: this.debouncedQuery(), version: this.sync.version('contacts')() }),
@@ -132,6 +162,26 @@ export class PeoplePage {
           };
     },
     loader: ({ params }) => this.timelines.contact(params.id),
+  });
+  /** Tasks, time entries and meetings of the person (counted in the tabs). */
+  protected readonly links = resource({
+    params: () => {
+      const id = this.id();
+      return id === undefined
+        ? undefined
+        : {
+            id,
+            version:
+              this.sync.version('tasks')() +
+              this.sync.version('calendar')() +
+              this.sync.version('contacts')(),
+          };
+    },
+    loader: ({ params }) => this.contacts.links(params.id),
+  });
+  protected readonly allTasks = resource({
+    params: () => (this.openTask() === null ? undefined : this.sync.version('tasks')()),
+    loader: () => this.work.tasks(),
   });
   protected readonly projectOptions = computed(() =>
     this.catalog.projectList().map((project) => project.name),
@@ -257,9 +307,33 @@ export class PeoplePage {
     this.tab.set(String(value ?? 'about'));
   }
 
-  /** Open the boards from a timeline task (People has no task dialog). */
-  protected openBoards(): void {
-    void this.router.navigate(['/work']);
+  /**
+   * Number shown next to a tab label.
+   *
+   * @param tab - Tab value.
+   * @param person - Open person.
+   * @returns Count, 0 to hide it.
+   */
+  protected countOf(tab: string, person: ContactDetail): number {
+    const links = this.links.value();
+    const counts: Readonly<Record<string, number | undefined>> = {
+      files: person.files.length,
+      projects: person.projects.length,
+      tags: person.tags.length,
+      tasks: links?.tasks.length,
+      time: links?.records.length,
+      meetings: links?.meetings.length,
+    };
+    return counts[tab] ?? 0;
+  }
+
+  /**
+   * Open a task in its dialog.
+   *
+   * @param id - Task id.
+   */
+  protected async openTaskById(id: string): Promise<void> {
+    this.openTask.set(await this.work.task(id));
   }
 
   /**
@@ -281,6 +355,21 @@ export class PeoplePage {
    */
   protected select(id: string): void {
     void this.router.navigate(['/people', id]);
+  }
+
+  /** Confirm, then forget the person's voice samples. */
+  protected forgetVoice(): void {
+    const contact = this.contact.value();
+    if (contact === undefined) {
+      return;
+    }
+    this.confirm.confirm({
+      header: 'Forget voice',
+      message: `Forget the voice of ${contact.name}? New meetings stop recognizing them until a speaker is linked to them again.`,
+      acceptButtonProps: { label: 'Forget', severity: 'danger' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => void this.contacts.forgetVoice(contact.id).then(() => this.links.reload()),
+    });
   }
 
   /** Confirm and delete. */

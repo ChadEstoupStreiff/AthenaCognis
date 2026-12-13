@@ -15,7 +15,12 @@ from controllers.assistant.registry import (
     always_taints,
     paged_text,
 )
-from controllers.meetings import store
+from controllers.assistant.scratch_tools import (
+    TEMP_FILE_DAYS,
+    USAGE_HINT,
+    new_temp_path,
+)
+from controllers.meetings import pdf, store
 from controllers.meetings.notes import NOTE_KINDS, sections_of
 from controllers.meetings.tagged import tagged_media
 from controllers.meetings.transcript import (
@@ -166,7 +171,7 @@ def meeting_row(meeting: Meeting, lines: Sequence[Line], source: str, words: Seq
     Returns:
         JsonRow: id, title, date, duration, speakers, notes available, summary preview and matching quotes
     """
-    notes = store.load_notes(meeting.notes)
+    notes = store.resolved_notes(meeting)
     row: JsonRow = {
         "id": meeting.id,
         "title": meeting.title,
@@ -199,7 +204,7 @@ def matches_meeting(meeting: Meeting, lines: Sequence[Line], words: Sequence[str
     if speaker and not any(speaker.lower() in line.speaker.lower() for line in lines):
         return False
     haystack = " ".join(
-        [meeting.title, *store.load_notes(meeting.notes).values(), *(line.text for line in lines)]
+        [meeting.title, *store.resolved_notes(meeting).values(), *(line.text for line in lines)]
     )
     return hit_count(haystack, words) == len(words)
 
@@ -236,7 +241,7 @@ def find_meetings(query: MeetingQuery, limit: int) -> List[Found]:
     found: List[Found] = []
     for meeting in visible_meetings(query.first, query.last):
         segments, source = transcript_of(meeting)
-        lines = lines_of(segments, store.load_names(meeting.speakers))
+        lines = lines_of(segments, store.speaker_names(meeting))
         if matches_meeting(meeting, lines, query.words, query.speaker):
             found.append(Found(meeting, lines, source))
         if len(found) >= limit:
@@ -306,7 +311,7 @@ def read_meeting_notes(args: ToolArgs) -> str:
         ToolError: when the kind is unknown or the meeting has no such notes
     """
     meeting = find_meeting(args.required_text("id"))
-    notes = store.load_notes(meeting.notes)
+    notes = store.resolved_notes(meeting)
     kind = args.text("kind")
     if kind is not None and kind not in NOTE_KEYS:
         raise ToolError(f"Unknown kind '{kind}'. Kinds: {', '.join(NOTE_KEYS)}.")
@@ -391,7 +396,7 @@ def read_meeting_transcript(args: ToolArgs) -> str:
     segments, source = transcript_of(meeting)
     if not segments:
         raise ToolError("This meeting has no transcript yet.")
-    names = store.load_names(meeting.speakers)
+    names = store.speaker_names(meeting)
     window = (parse_clock(args.text("from_time"), "from_time"), parse_clock(args.text("to_time"), "to_time"))
     speaker = (args.text("speaker") or "").lower()
     kept = [line for line in lines_of(window_segments(segments, *window), names) if speaker in line.speaker.lower()]
@@ -415,15 +420,44 @@ def meeting_document(meeting_id: str) -> str:
     """
     meeting = store.get_meeting(meeting_id)
     segments, source = transcript_of(meeting)
-    lines = lines_of(segments, store.load_names(meeting.speakers))
+    lines = lines_of(segments, store.speaker_names(meeting))
     speakers = sorted({line.speaker for line in lines if line.speaker})
     parts = [f"{meeting_header(meeting)}\nMeeting id: {meeting.id}"]
     if speakers:
         parts.append(f"Speakers: {', '.join(speakers)}")
-    parts += [f"## {label}\n\n{markdown}" for label, markdown in sections_of(store.load_notes(meeting.notes))]
+    parts += [f"## {label}\n\n{markdown}" for label, markdown in sections_of(store.resolved_notes(meeting))]
     transcript = "\n".join(format_line(line) for line in lines) or NO_TRANSCRIPT
     parts.append(f"## Transcript{LIVE_NOTE if source == 'live' else ''}\n\n{transcript}")
     return "\n\n".join(parts)
+
+
+def make_meeting_pdf(args: ToolArgs) -> JsonRow:
+    """
+    Make the PDF of a meeting as a temporary file (to attach to a mail or save to the library)
+
+    Args:
+        args (ToolArgs): id, notes, transcript, timestamps, overview, speakers
+    Returns:
+        JsonRow: path, size and how to use it
+    Raises:
+        ToolError: when the meeting or a note kind is unknown
+    """
+    meeting = find_meeting(args.required_text("id"))
+    kinds = args.strings("notes") if args.has("notes") else pdf.note_choices(meeting)
+    unknown = [kind for kind in kinds if kind not in NOTE_KEYS]
+    if unknown:
+        raise ToolError(f"Unknown note kinds {', '.join(unknown)}. Kinds: {', '.join(NOTE_KEYS)}.")
+    options = pdf.PdfOptions(
+        overview=args.flag("overview", True),
+        speakers=args.flag("speakers", True),
+        notes=tuple(kinds),
+        transcript=args.flag("transcript", False),
+        timestamps=args.flag("timestamps", True),
+    )
+    name, document = pdf.meeting_pdf(meeting.id, options)
+    path = new_temp_path(name)
+    path.write_bytes(document)
+    return {"path": str(path), "bytes": len(document), "kept_days": TEMP_FILE_DAYS, "use": USAGE_HINT}
 
 
 MEETING_ID_PARAM = ToolParam("id", "string", "meeting id from search_meetings", required=True)
@@ -469,6 +503,23 @@ MEETING_TOOLS = (
             ToolParam("from_time", "string", "start of the window: HH:MM:SS, MM:SS or seconds"),
             ToolParam("to_time", "string", "end of the window: HH:MM:SS, MM:SS or seconds"),
             START_PARAM,
+        ),
+        group="meetings",
+        taints=always_taints,
+    ),
+    Tool(
+        "make_meeting_pdf",
+        "Make a PDF of a meeting (title, date, people, speaking times, chosen AI notes, optional transcript) "
+        "as a temporary file. Attach its path with draft_mail / update_mail_draft, or keep it with "
+        f"save_temp_file_to_library. Deleted after {TEMP_FILE_DAYS} days.",
+        make_meeting_pdf,
+        (
+            MEETING_ID_PARAM,
+            ToolParam("notes", "string[]", f"AI note kinds to include, among {', '.join(NOTE_KEYS)} (default: all written)"),
+            ToolParam("transcript", "boolean", "include the full transcript (default false)"),
+            ToolParam("timestamps", "boolean", "show times in the transcript (default true)"),
+            ToolParam("overview", "boolean", "include date, length and people (default true)"),
+            ToolParam("speakers", "boolean", "include the speaking time table (default true)"),
         ),
         group="meetings",
         taints=always_taints,

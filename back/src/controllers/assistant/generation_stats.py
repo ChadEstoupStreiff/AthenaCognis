@@ -1,4 +1,4 @@
-"""Speed and duration of one answer: generated tokens, streaming time and full time."""
+"""Speed, duration and token use of one answer: generated tokens, streaming time and full time."""
 
 import threading
 import time
@@ -11,12 +11,42 @@ Clock = Callable[[], float]
 
 
 @dataclass(frozen=True)
+class AnswerTokens:
+    """Tokens one answer used over its model rounds: prompt, and output split by kind."""
+
+    input: int = 0
+    thinking: int = 0
+    actions: int = 0
+    text: int = 0
+    # Output total: the provider count when reported (at least the sum of the parts).
+    output: int = 0
+
+    def __add__(self, other: "AnswerTokens") -> "AnswerTokens":
+        """
+        Add the counts of another round
+
+        Args:
+            other (AnswerTokens): counts to add
+        Returns:
+            AnswerTokens: sums
+        """
+        return AnswerTokens(
+            self.input + other.input,
+            self.thinking + other.thinking,
+            self.actions + other.actions,
+            self.text + other.text,
+            self.output + other.output,
+        )
+
+
+@dataclass(frozen=True)
 class GenerationStats:
-    """Tokens the model wrote, seconds it spent writing them, and seconds the whole answer took."""
+    """Tokens the model wrote, seconds it spent writing them, seconds the whole answer took, and token use."""
 
     output_tokens: int
     generation_seconds: float
     total_seconds: float
+    tokens: AnswerTokens = AnswerTokens()
 
 
 class GenerationMeter:
@@ -35,6 +65,7 @@ class GenerationMeter:
         self._started = clock()
         self._lock = threading.Lock()
         self._tokens = 0
+        self._usage = AnswerTokens()
         self._writing_seconds = 0.0
         self._round_start: float | None = None
         self._first_chunk: float | None = None
@@ -78,18 +109,66 @@ class GenerationMeter:
             self._round_start = None
             self._first_chunk = None
 
+    def add_usage(self, usage: AnswerTokens) -> None:
+        """
+        Add the token use of a finished model call
+
+        Args:
+            usage (AnswerTokens): tokens the call used
+        Returns:
+            None
+        """
+        with self._lock:
+            self._usage += usage
+
     def stats(self) -> GenerationStats:
         """
         Read the totals so far
 
         Returns:
-            GenerationStats: tokens, writing time and full time
+            GenerationStats: tokens, writing time, full time and token use
         """
         with self._lock:
-            return GenerationStats(self._tokens, self._writing_seconds, self._clock() - self._started)
+            return GenerationStats(self._tokens, self._writing_seconds, self._clock() - self._started, self._usage)
 
 
 SECONDS_PER_MINUTE = 60
+StatsColumns = dict[str, int | float | None]
+# ChatMessage columns holding the stats of an answer.
+STATS_COLUMN_NAMES = (
+    "output_tokens",
+    "generation_seconds",
+    "total_seconds",
+    "input_tokens",
+    "thinking_tokens",
+    "action_tokens",
+    "text_tokens",
+    "generated_tokens",
+)
+
+
+def stats_columns(stats: GenerationStats | None) -> StatsColumns:
+    """
+    Map the stats of an answer to its ChatMessage columns
+
+    Args:
+        stats (GenerationStats | None): stats, None for messages that are not answers
+    Returns:
+        StatsColumns: column values (all None without stats)
+    """
+    if stats is None:
+        return dict.fromkeys(STATS_COLUMN_NAMES)
+    tokens = stats.tokens
+    return {
+        "output_tokens": stats.output_tokens,
+        "generation_seconds": stats.generation_seconds,
+        "total_seconds": stats.total_seconds,
+        "input_tokens": tokens.input,
+        "thinking_tokens": tokens.thinking,
+        "action_tokens": tokens.actions,
+        "text_tokens": tokens.text,
+        "generated_tokens": tokens.output,
+    }
 
 
 def budget_check(meter: GenerationMeter, token_budget: int, minutes: float) -> Callable[[], str | None]:

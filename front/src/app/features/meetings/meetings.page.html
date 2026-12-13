@@ -9,15 +9,24 @@
       [disabled]="busy()"
       (onClick)="record('mic')"
     />
-    @if (canShareTab) {
+    <span [pTooltip]="tabUnsupported ?? undefined" tooltipPosition="bottom">
       <p-button
         label="Record mic + tab"
         icon="pi pi-desktop"
         severity="secondary"
-        [disabled]="busy()"
+        [disabled]="busy() || tabUnsupported !== null"
         (onClick)="record('mic-tab')"
       />
-    }
+    </span>
+    <span [pTooltip]="deviceUnsupported ?? undefined" tooltipPosition="bottom">
+      <p-button
+        label="Record mic + computer audio"
+        icon="pi pi-volume-up"
+        severity="secondary"
+        [disabled]="busy() || deviceUnsupported !== null"
+        (onClick)="pickingDevice.set(true)"
+      />
+    </span>
   }
   <label
     class="p-button p-button-secondary p-button-outlined upload"
@@ -40,12 +49,11 @@
     reason
   }}</p-message>
 }
-@if (canShareTab) {
-  <p class="ac-muted hint">
-    “Mic + tab” records your microphone mixed with a meeting tab: pick the tab and tick “Share tab
-    audio” (Chrome and Edge).
-  </p>
-}
+<p class="ac-muted hint">
+  “Mic + tab” records your microphone mixed with a meeting tab: pick the tab and tick “Share tab
+  audio” (Chrome and Edge). “Mic + computer audio” mixes your microphone with a loopback device
+  carrying the computer audio (BlackHole, Loopback, VB-Cable), in any desktop browser.
+</p>
 
 <div class="linked">
   <p-select
@@ -105,3 +113,5 @@
     }
   }
 </section>
+
+<ac-audio-device-dialog [(visible)]="pickingDevice" (picked)="record('mic-device', $event)" />

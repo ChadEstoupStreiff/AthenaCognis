@@ -29,6 +29,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import type {
   ChatAnswerStats,
+  ChatAnswerTokens,
   ChatAttachment,
   ChatCalendar,
   ChatRouting,
@@ -68,6 +69,7 @@ import { ThinkingBoxComponent } from './thinking-box.component';
 import { ChatModelPickerComponent, EFFORT_OPTIONS } from './chat-model-picker.component';
 import { routingOf } from './chat-routing';
 import { contextGauge } from './context-gauge';
+import { chatTokensSummary, formatAnswerTokens } from './answer-tokens';
 import { ToolChoices } from '../../core/chat/tool-choices';
 
 const TITLE_LENGTH = 60;
@@ -253,6 +255,8 @@ export class AssistantPage {
   protected readonly gauge = computed(() =>
     this.contextSize.hasValue() ? contextGauge(this.contextSize.value(), this.draft()) : null,
   );
+  /** Tokens all answers of the conversation used. */
+  protected readonly chatTokens = computed(() => chatTokensSummary(this.history()));
   /** Plan mode: the assistant proposes a plan, reviewed before it acts (kept until switched off). */
   protected readonly planMode = signal(false);
   /** Thinking effort of the next messages (saved as the Assistant setting). */
@@ -434,6 +438,16 @@ export class AssistantPage {
    */
   protected statsOf(stats: ChatAnswerStats): string {
     return formatAnswerStats(stats);
+  }
+
+  /**
+   * Caption of an answer's token use.
+   *
+   * @param tokens - Token use.
+   * @returns Label (`12.4k tokens (10k in · 2.4k out: 1.2k thinking, 300 actions, 900 text)`).
+   */
+  protected tokensOf(tokens: ChatAnswerTokens): string {
+    return formatAnswerTokens(tokens);
   }
 
   /**

@@ -17,6 +17,8 @@ python-docx
 pillow
 pillow-heif
 PyMuPDF
+# Markdown → HTML (meeting PDFs)
+markdown
 
 # TRANSCRIPTION
 faster_whisper

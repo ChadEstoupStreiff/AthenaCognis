@@ -195,15 +195,16 @@ def test_parse_clock_formats() -> None:
 
 def test_meeting_tools_are_offered_in_their_group() -> None:
     """
-    Offer the three read-only meeting tools in the Meetings section, marked as bringing outside text
+    Offer the read-only meeting tools (PDF maker included) in the Meetings section, marked as bringing outside text
 
     Returns:
         None
     """
     tools = {tool.name: tool for tool in ALL_TOOLS if tool.group == "meetings"}
-    assert set(tools) == {"search_meetings", "read_meeting_notes", "read_meeting_transcript"}
+    assert set(tools) == {"search_meetings", "read_meeting_notes", "read_meeting_transcript", "make_meeting_pdf"}
     assert all(not tool.writes and tool.taints({}) for tool in tools.values())
     assert json.dumps(tools["read_meeting_transcript"].schema())
+    assert json.dumps(tools["make_meeting_pdf"].schema())
 
 
 def test_meetings_are_attachable_items(meetings: dict[str, str]) -> None:

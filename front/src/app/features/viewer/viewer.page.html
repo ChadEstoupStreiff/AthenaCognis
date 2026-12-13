@@ -60,6 +60,15 @@
         ariaLabel="Chat about this file"
         (onClick)="chatAbout()"
       />
+      @if (meetingId.value(); as meeting) {
+        <p-button
+          icon="pi pi-users"
+          label="Open in meeting"
+          size="small"
+          [outlined]="true"
+          [routerLink]="['/meetings', meeting]"
+        />
+      }
       @if (kind() === 'markdown') {
         <p-button
           icon="pi pi-pen-to-square"

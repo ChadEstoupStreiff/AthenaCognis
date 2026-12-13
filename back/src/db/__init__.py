@@ -38,6 +38,7 @@ from db.models import (
     Link,
     PreviewTask,
     Contact,
+    VoicePrint,
     ContactEmail,
     ContactFile,
     ContactTag,

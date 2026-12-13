@@ -20,6 +20,7 @@ from controllers.meetings.transcript import (
     segment_from_dict,
     turn_from_dict,
 )
+from controllers.meetings.voiceprints import Vector, load_vector
 
 SCRIPT = Path("/app/meeting_process.py")
 PYTHON_EXECUTABLE = "python3"
@@ -56,6 +57,8 @@ class FinalResult:
     warnings: List[str]
     # Speaker turns (speakers-only runs).
     turns: List[Turn] = field(default_factory=list)
+    # Voice vector per speaker label.
+    voices: Dict[str, Vector] = field(default_factory=dict)
 
 
 def text_of(get_setting: SettingReader, key: str) -> str:
@@ -96,6 +99,21 @@ def config_from(get_setting: SettingReader, prefix: str, diarize: bool = True) -
     )
 
 
+def voices_from(raw: object) -> Dict[str, Vector]:
+    """
+    Read the voice vectors printed by the final pass script
+
+    Args:
+        raw (object): {label: [floats]}
+    Returns:
+        Dict[str, Vector]: vector per label (bad entries dropped)
+    """
+    if not isinstance(raw, dict):
+        return {}
+    voices = {str(label): load_vector(vector) for label, vector in raw.items()}
+    return {label: vector for label, vector in voices.items() if vector is not None}
+
+
 def parse_result(stdout: str) -> FinalResult:
     """
     Read the JSON printed on the last line by the final pass script
@@ -124,6 +142,7 @@ def parse_result(stdout: str) -> FinalResult:
         segments=[segment_from_dict(item) for item in data["segments"]],
         warnings=[str(item) for item in data.get("warnings") or []],
         turns=[turn_from_dict(item) for item in data.get("turns") or []],
+        voices=voices_from(data.get("voices")),
     )
 
 

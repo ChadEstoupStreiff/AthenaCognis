@@ -28,6 +28,17 @@
           (onClick)="chatAbout(current)"
         />
       }
+      @if (segments().length > 0) {
+        <p-button
+          size="small"
+          label="Generate PDF"
+          icon="pi pi-file-pdf"
+          severity="secondary"
+          [outlined]="true"
+          pTooltip="Choose what to include, then download or save to the library"
+          (onClick)="pdfOpen.set(true)"
+        />
+      }
       @if (libraryPath(); as path) {
         <p-button
           size="small"
@@ -46,17 +57,26 @@
           [loading]="working()"
           (onClick)="resume('mic')"
         />
-        @if (canShareTab) {
+        <span [pTooltip]="tabUnsupported ?? undefined" tooltipPosition="bottom">
           <p-button
-            size="small"
             size="small"
             label="Resume mic + tab"
             icon="pi pi-desktop"
             severity="secondary"
-            [disabled]="working()"
+            [disabled]="working() || tabUnsupported !== null"
             (onClick)="resume('mic-tab')"
           />
-        }
+        </span>
+        <span [pTooltip]="deviceUnsupported ?? undefined" tooltipPosition="bottom">
+          <p-button
+            size="small"
+            label="Resume mic + computer audio"
+            icon="pi pi-volume-up"
+            severity="secondary"
+            [disabled]="working() || deviceUnsupported !== null"
+            (onClick)="pickingDevice.set(true)"
+          />
+        </span>
         <p-button
           size="small"
           label="Stop and process"
@@ -149,7 +169,17 @@
     </p>
   }
 
-  @if (playable()) {
+  @if (playable() && current.media === 'video') {
+    <ac-meeting-video
+      [src]="api.audioUrl(current.id)"
+      [title]="current.title"
+      [segments]="current.segments"
+      [names]="names()"
+      [labels]="labels()"
+      (timeChange)="onTime($event)"
+      (playingChange)="paused.set(!$event)"
+    />
+  } @else if (playable()) {
     <audio
       #player
       class="player"
@@ -174,6 +204,70 @@
     </p-message>
   }
 
+  <ng-template #speakersPanel>
+    @if (labels().length > 0) {
+      <aside class="speakers" aria-label="Speakers">
+        <h2>Speakers</h2>
+        @for (label of labels(); track label) {
+          <div class="speaker" [attr.data-color]="colorOf(label)">
+            <span class="swatch" aria-hidden="true"></span>
+            <ac-speaker-person
+              [name]="current.speakers[label] ?? ''"
+              [placeholder]="name(label)"
+              [contactId]="current.speaker_contacts[label] ?? null"
+              (chosen)="linkPerson(label, $event)"
+              (createPerson)="createPerson($event)"
+            />
+            @if (current.speaker_matches[label]; as score) {
+              <p-button
+                icon="pi pi-check"
+                size="small"
+                [text]="true"
+                [rounded]="true"
+                severity="success"
+                [pTooltip]="'Recognized by voice (' + score.toFixed(2) + '): confirm'"
+                [ariaLabel]="'Confirm voice match'"
+                (onClick)="confirmVoice(label)"
+              />
+            }
+            @if (current.speaker_guesses[label]; as guess) {
+              <p-button
+                icon="pi pi-check"
+                size="small"
+                [text]="true"
+                [rounded]="true"
+                severity="success"
+                [pTooltip]="
+                  'Confirm “' +
+                  guess.name +
+                  '”' +
+                  (guess.evidence ? ': “' + guess.evidence + '”' : '')
+                "
+                [ariaLabel]="'Confirm ' + guess.name"
+                (onClick)="answerGuess(label, true)"
+              />
+              <p-button
+                icon="pi pi-times"
+                size="small"
+                [text]="true"
+                [rounded]="true"
+                severity="secondary"
+                [pTooltip]="'Not ' + guess.name"
+                [ariaLabel]="'Reject ' + guess.name"
+                (onClick)="answerGuess(label, false)"
+              />
+            }
+          </div>
+        }
+        @if (current.live) {
+          <small class="ac-muted"
+            >Live speakers are approximate. The final pass detects them again (names reset).</small
+          >
+        }
+      </aside>
+    }
+  </ng-template>
+
   <p-tabs [value]="activeTab()" (valueChange)="tab.set($any($event))" class="tabs">
     <p-tablist>
       <p-tab value="transcript"><i class="pi pi-comment" aria-hidden="true"></i> Transcript</p-tab>
@@ -186,31 +280,7 @@
     <p-tabpanels>
       <p-tabpanel value="transcript">
         <div class="body">
-          @if (labels().length > 0) {
-            <aside class="speakers" aria-label="Speakers">
-              <h2>Speakers</h2>
-              @for (label of labels(); track label) {
-                <label class="speaker" [attr.data-color]="colorOf(label)">
-                  <span class="swatch" aria-hidden="true"></span>
-                  <input
-                    pInputText
-                    [placeholder]="name(label)"
-                    [ngModel]="draftNames()[label] ?? ''"
-                    (ngModelChange)="editName(label, $event)"
-                    (blur)="saveName(label)"
-                    (keydown.enter)="$any($event.target).blur()"
-                    [attr.aria-label]="'Name of ' + name(label)"
-                  />
-                </label>
-              }
-              @if (current.live) {
-                <small class="ac-muted"
-                  >Live speakers are approximate. The final pass detects them again (names
-                  reset).</small
-                >
-              }
-            </aside>
-          }
+          <ng-container [ngTemplateOutlet]="speakersPanel" />
 
           <section class="transcript" #transcript aria-label="Transcript" aria-live="polite">
             <div class="transcript-head">
@@ -237,7 +307,7 @@
               [meetingId]="current.id"
               [duration]="current.duration"
               [segments]="segments()"
-              [names]="current.speakers"
+              [names]="names()"
               [tentative]="current.tentative"
               [mode]="mode()"
               [playable]="playable()"
@@ -266,7 +336,15 @@
       </p-tabpanel>
       @for (kind of noteTabs(); track kind.key) {
         <p-tabpanel [value]="kind.key">
-          <ac-note-view [kind]="kind" [text]="current.notes[kind.key] ?? ''" />
+          <div class="body">
+            <ng-container [ngTemplateOutlet]="speakersPanel" />
+            <ac-note-view
+              class="note-column"
+              [kind]="kind"
+              [text]="notes()[kind.key] ?? ''"
+              [display]="shownNotes()[kind.key] ?? null"
+            />
+          </div>
         </p-tabpanel>
       }
     </p-tabpanels>
@@ -280,9 +358,19 @@
       (saved)="saved($event)"
     />
   }
+  @defer (when pdfOpen()) {
+    <ac-meeting-pdf-dialog
+      [meeting]="current"
+      [visible]="pdfOpen()"
+      (closed)="pdfOpen.set(false)"
+      (saved)="pdfSaved($event)"
+    />
+  }
   <ac-process-dialog
     [visible]="processOpen()"
     (closed)="processOpen.set(false)"
     (run)="runSteps($event)"
   />
 }
+
+<ac-audio-device-dialog [(visible)]="pickingDevice" (picked)="resume('mic-device', $event)" />

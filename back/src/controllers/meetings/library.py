@@ -195,8 +195,8 @@ def save(meeting_id: str, request: SaveRequest, after_audio: FileHook, after_tex
         request.title,
         meeting.created,
         segments,
-        store.load_names(meeting.speakers),
-        sections_of(store.load_notes(meeting.notes)),
+        store.speaker_names(meeting),
+        sections_of(store.resolved_notes(meeting)),
     )
     write_audio(meeting, audio)
     text.write_text(markdown, encoding="utf-8")

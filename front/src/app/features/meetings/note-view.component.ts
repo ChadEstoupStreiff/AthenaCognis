@@ -18,7 +18,7 @@ const WORDS_PER_MINUTE = 230;
           <i class="pi pi-copy" aria-hidden="true"></i> Copy
         </button>
       </header>
-      <ac-markdown-view class="doc" [source]="text()" />
+      <ac-markdown-view class="doc" [source]="display() ?? text()" />
     </article>
   `,
   styleUrl: './note-view.component.scss',
@@ -29,8 +29,10 @@ export class NoteViewComponent {
 
   /** Note kind (title, icon). */
   readonly kind = input.required<NoteKind>();
-  /** Markdown text. */
+  /** Markdown text (copied, counted). */
   readonly text = input.required<string>();
+  /** Markdown shown instead, with highlighted speakers; null shows the text. */
+  readonly display = input<string | null>(null);
 
   protected readonly words = computed(() => this.text().split(/\s+/).filter(Boolean).length);
   protected readonly readMinutes = computed(() =>

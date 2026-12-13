@@ -88,15 +88,16 @@
         </div>
       </header>
 
-      <p-tabs [value]="tab()" (valueChange)="selectTab($event)">
+      <p-tabs [value]="tab()" (valueChange)="selectTab($event)" [scrollable]="true">
         <p-tablist>
-          <p-tab value="about">About</p-tab>
-          <p-tab value="timeline">Timeline</p-tab>
-          <p-tab value="notes">Notes</p-tab>
-          <p-tab value="mail"><i class="pi pi-envelope"></i> Mail</p-tab>
-          <p-tab value="files"
-            >Files <span class="count">{{ person.files.length }}</span></p-tab
-          >
+          @for (item of tabs; track item.value) {
+            <p-tab [value]="item.value"
+              ><i [class]="item.icon" aria-hidden="true"></i> {{ item.label }}
+              @if (countOf(item.value, person); as count) {
+                <span class="count">{{ count }}</span>
+              }
+            </p-tab>
+          }
         </p-tablist>
         <p-tabpanels>
           <p-tabpanel value="about">
@@ -109,40 +110,6 @@
                   <p class="ac-muted">No description.</p>
                 }
               </section>
-              <section class="ac-panel block">
-                <h2>Projects</h2>
-                <p-multiselect
-                  [options]="projectOptions()"
-                  [ngModel]="person.projects"
-                  (ngModelChange)="setLinks('project', $event)"
-                  [filter]="true"
-                  [autofocusFilter]="true"
-                  display="chip"
-                  placeholder="None"
-                  [fluid]="true"
-                  appendTo="body"
-                  ariaLabel="Projects"
-                >
-                  <ng-template #item let-name
-                    ><ac-tag-chip [name]="name" kind="project"
-                  /></ng-template>
-                </p-multiselect>
-                <h2>Tags</h2>
-                <p-multiselect
-                  [options]="tagOptions()"
-                  [ngModel]="person.tags"
-                  (ngModelChange)="setLinks('tag', $event)"
-                  [filter]="true"
-                  [autofocusFilter]="true"
-                  display="chip"
-                  placeholder="None"
-                  [fluid]="true"
-                  appendTo="body"
-                  ariaLabel="Tags"
-                >
-                  <ng-template #item let-name><ac-tag-chip [name]="name" /></ng-template>
-                </p-multiselect>
-              </section>
             </div>
           </p-tabpanel>
           <p-tabpanel value="timeline">
@@ -150,7 +117,7 @@
               <ac-timeline
                 [events]="timeline.value() ?? []"
                 [loading]="timeline.isLoading()"
-                (taskOpen)="openBoards()"
+                (taskOpen)="openTaskById($event)"
               />
             </section>
           </p-tabpanel>
@@ -188,6 +155,91 @@
               emptyTitle="No linked files"
             />
           </p-tabpanel>
+          <p-tabpanel value="projects">
+            <section class="ac-panel block">
+              <p-multiselect
+                [options]="projectOptions()"
+                [ngModel]="person.projects"
+                (ngModelChange)="setLinks('project', $event)"
+                [filter]="true"
+                [autofocusFilter]="true"
+                display="chip"
+                placeholder="None"
+                [fluid]="true"
+                appendTo="body"
+                ariaLabel="Projects"
+              >
+                <ng-template #item let-name
+                  ><ac-tag-chip [name]="name" kind="project"
+                /></ng-template>
+              </p-multiselect>
+              @for (name of person.projects; track name) {
+                <a class="link-row" [routerLink]="['/projects', name]">
+                  <i class="pi pi-briefcase" aria-hidden="true"></i>
+                  <ac-tag-chip [name]="name" kind="project" />
+                </a>
+              } @empty {
+                <p class="ac-muted">No project linked.</p>
+              }
+            </section>
+          </p-tabpanel>
+          <p-tabpanel value="tags">
+            <section class="ac-panel block">
+              <p-multiselect
+                [options]="tagOptions()"
+                [ngModel]="person.tags"
+                (ngModelChange)="setLinks('tag', $event)"
+                [filter]="true"
+                [autofocusFilter]="true"
+                display="chip"
+                placeholder="None"
+                [fluid]="true"
+                appendTo="body"
+                ariaLabel="Tags"
+              >
+                <ng-template #item let-name><ac-tag-chip [name]="name" /></ng-template>
+              </p-multiselect>
+            </section>
+          </p-tabpanel>
+          <p-tabpanel value="tasks">
+            <ac-person-links
+              kind="tasks"
+              [tasks]="links.value()?.tasks ?? []"
+              [loading]="links.isLoading()"
+              (taskOpen)="openTaskById($event)"
+            />
+          </p-tabpanel>
+          <p-tabpanel value="time">
+            <ac-person-links
+              kind="time"
+              [records]="links.value()?.records ?? []"
+              [loading]="links.isLoading()"
+            />
+          </p-tabpanel>
+          <p-tabpanel value="meetings">
+            @if (links.value()?.voice_samples; as samples) {
+              <div class="tab-actions voice">
+                <span class="ac-muted"
+                  ><i class="pi pi-wave-pulse" aria-hidden="true"></i> Voice known from
+                  {{ samples }} meeting speaker{{ samples === 1 ? '' : 's' }}: new meetings
+                  recognize {{ person.name }}.</span
+                >
+                <p-button
+                  label="Forget voice"
+                  icon="pi pi-trash"
+                  size="small"
+                  severity="secondary"
+                  [text]="true"
+                  (onClick)="forgetVoice()"
+                />
+              </div>
+            }
+            <ac-person-links
+              kind="meetings"
+              [meetings]="links.value()?.meetings ?? []"
+              [loading]="links.isLoading()"
+            />
+          </p-tabpanel>
         </p-tabpanels>
       </p-tabs>
 
@@ -195,6 +247,12 @@
         [visible]="dialog() === 'edit'"
         (visibleChange)="$event ? null : dialog.set(null)"
         [contact]="person"
+      />
+      <ac-task-dialog
+        [visible]="openTask() !== null"
+        (visibleChange)="$event ? null : openTask.set(null)"
+        [task]="openTask()"
+        [allTasks]="allTasks.value() ?? []"
       />
       <ac-file-picker-dialog
         [(visible)]="picking"

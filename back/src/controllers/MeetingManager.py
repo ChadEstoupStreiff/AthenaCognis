@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from controllers.JobManager import JobAlreadyQueuedError, JobManager
 from controllers.MeetingNotesManager import MeetingNotesManager
-from controllers.meetings import store
+from controllers.meetings import speaker_contacts, store
 from controllers.meetings.final_pass import (
     SPEAKERS_ONLY,
     FinalResult,
@@ -78,7 +78,7 @@ def queue_notes(meeting_id: str, notes: object) -> None:
     """
     if notes is None:
         MeetingNotesManager.after_final_pass(meeting_id)
-    elif isinstance(notes, list) and notes:
+    elif isinstance(notes, list):
         MeetingNotesManager.request(meeting_id, [str(kind) for kind in notes])
 
 
@@ -150,7 +150,8 @@ class MeetingManager(JobManager):
             store.set_status(file, store.STATUS_FAILED, str(error))
             raise RuntimeError(str(error)) from error
         language = result.language or meeting.language
-        store.store_result(file, segments, language, max(result.duration, meeting.duration))
+        store.store_result(file, segments, language, max(result.duration, meeting.duration), result.voices)
+        speaker_contacts.link_by_voice(file)
         if meeting.library_file:
             store_library_transcription(db, meeting.library_file, segments)
         queue_notes(file, params.get("notes"))

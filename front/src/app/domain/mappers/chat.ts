@@ -2,6 +2,7 @@ import type {
   ChatPlanStep,
   BackendChatMessage,
   ChatAnswerStats,
+  ChatAnswerTokens,
   ChatCalendar,
   ChatFile,
   ChatMessage,
@@ -176,6 +177,32 @@ export function parseAnswerStats(message: BackendChatMessage): ChatAnswerStats |
 }
 
 /**
+ * Read the stored token use of an answer.
+ *
+ * @param message - Raw message.
+ * @returns Tokens, `null` when any count is missing.
+ */
+export function parseAnswerTokens(message: BackendChatMessage): ChatAnswerTokens | null {
+  const { input_tokens, thinking_tokens, action_tokens, text_tokens, generated_tokens } = message;
+  if (
+    typeof input_tokens !== 'number' ||
+    typeof thinking_tokens !== 'number' ||
+    typeof action_tokens !== 'number' ||
+    typeof text_tokens !== 'number' ||
+    typeof generated_tokens !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    input: input_tokens,
+    thinking: thinking_tokens,
+    actions: action_tokens,
+    text: text_tokens,
+    output: generated_tokens,
+  };
+}
+
+/**
  * Format a duration (`8.4 s`, `2 min 05 s`).
  *
  * @param seconds - Duration in seconds.
@@ -236,6 +263,7 @@ export function toChatMessage(message: BackendChatMessage): ChatMessage {
     tools: parseToolCalls(message.tools),
     attachments: parseAttachments(message.attachments),
     stats: role === 'assistant' ? parseAnswerStats(message) : null,
+    tokens: role === 'assistant' || role === 'cancelled' ? parseAnswerTokens(message) : null,
     roundsExhausted: message.rounds_exhausted === true,
     plan: parsePlan(message.plan),
     thinking: message.thinking ?? '',

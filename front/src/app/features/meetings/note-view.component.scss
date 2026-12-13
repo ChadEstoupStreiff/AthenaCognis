@@ -1,3 +1,5 @@
+@use 'speaker-colors';
+
 :host {
   display: block;
   padding: 16px 0 8px;
@@ -93,6 +95,13 @@
     margin: 0 0 1em;
   }
 
+  // Justified sentences, hyphenated so wide gaps stay rare.
+  p,
+  li {
+    text-align: justify;
+    hyphens: auto;
+  }
+
   ul,
   ol {
     margin: 0 0 1.2em;
@@ -148,4 +157,14 @@
     border-radius: 0 8px 8px 0;
     background: var(--ac-app-background);
   }
+}
+
+// Speaker references of the notes: bold, in the speaker's transcript color (beats `strong` above).
+:host ::ng-deep {
+  @include speaker-colors.slots('.speaker-ref');
+}
+
+.doc ::ng-deep .ac-markdown strong.speaker-ref {
+  color: var(--speaker-color, inherit);
+  font-weight: 700;
 }

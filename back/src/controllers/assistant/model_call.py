@@ -5,19 +5,21 @@ A model that refuses tool definitions is remembered and asked with ```tool block
 system prompt is switched to the text protocol for that answer.
 """
 
-from collections.abc import Callable, Collection
+import json
+from collections.abc import Callable, Collection, Sequence
 from datetime import date
 from threading import Event
 from typing import Optional
 
 from controllers.assistant.catalog import tools_prompt
-from controllers.assistant.generation_stats import GenerationMeter
+from controllers.assistant.generation_stats import AnswerTokens, GenerationMeter
 from controllers.assistant.loop import Message
-from controllers.assistant.protocol import ModelReply, ToolCall
+from controllers.assistant.protocol import ModelReply, ToolCall, strip_tool_blocks
 from controllers.assistant.registry import Tool
 from tools.ai import provider_label, read_routing
 from tools.chat_turn import (
     ChatTurn,
+    NativeCall,
     ToolSpec,
     ToolsUnsupportedError,
     remember_text_protocol,
@@ -25,6 +27,7 @@ from tools.chat_turn import (
     uses_text_protocol,
 )
 from tools.reasoning_effort import DEFAULT_EFFORT, ThinkingEffort
+from tools.token_count import count_tokens
 from views.settings import get_setting
 
 CHAT_PREFIX = "chat"
@@ -72,6 +75,52 @@ def as_reply(turn: ChatTurn) -> str | ModelReply:
         return turn.text
     calls = [ToolCall(call.name, call.arguments, call.error, call.id, call.meta) for call in turn.calls]
     return ModelReply(turn.text, calls, turn.provider_content)
+
+
+def native_call_tokens(calls: Sequence[NativeCall]) -> int:
+    """
+    Count the tokens of the native tool calls of a model call
+
+    Args:
+        calls (Sequence[NativeCall]): calls the model made
+    Returns:
+        int: tokens of their names and arguments
+    """
+    return sum(count_tokens(call.name + json.dumps(call.arguments)) for call in calls)
+
+
+def text_split(turn: ChatTurn) -> tuple[int, int]:
+    """
+    Split the written text of a model call into tool calls and answer
+
+    Args:
+        turn (ChatTurn): provider answer
+    Returns:
+        tuple[int, int]: action tokens and answer text tokens
+    """
+    written = count_tokens(turn.text) if turn.text else 0
+    if turn.calls is not None:
+        return native_call_tokens(turn.calls), written
+    shown = count_tokens(strip_tool_blocks(turn.text)) if turn.text.strip() else 0
+    return max(0, written - shown), min(written, shown)
+
+
+def round_tokens(turn: ChatTurn) -> AnswerTokens:
+    """
+    Count the tokens of one model call by kind (hidden reasoning taken from the provider total)
+
+    Args:
+        turn (ChatTurn): provider answer
+    Returns:
+        AnswerTokens: prompt, thinking, action, text and output tokens
+    """
+    actions, text = text_split(turn)
+    thinking = count_tokens(turn.thinking) if turn.thinking else 0
+    if turn.output_tokens is not None:
+        thinking = max(thinking, turn.output_tokens - actions - text)
+    written = thinking + actions + text
+    output = written if turn.output_tokens is None else max(written, turn.output_tokens)
+    return AnswerTokens(turn.input_tokens, thinking, actions, text, output)
 
 
 class ModelCaller:
@@ -147,6 +196,7 @@ class ModelCaller:
             conversation[0] = self.prepare([self._base_system(conversation)])[0]
             turn = self._request(conversation)
         self._meter.end_round(turn.text)
+        self._meter.add_usage(round_tokens(turn))
         self.sender = f"{provider_label(turn.ai_type)} - {turn.model}"
         return as_reply(turn)
 

@@ -1,7 +1,10 @@
 import type { MeetingSegment } from '../../core/meetings/meetings.api';
 import {
+  displayNames,
   formatClock,
+  highlightRefs,
   isMeetingProject,
+  resolveRefs,
   speakerIndex,
   speakerLabels,
   speakerName,
@@ -69,5 +72,34 @@ describe('meeting view helpers', () => {
     expect(timeLeft(42)).toBe('less than a minute left');
     expect(timeLeft(185)).toBe('about 3 min left');
     expect(timeLeft(3900)).toBe('about 1 h 05 min left');
+  });
+});
+
+describe('speaker references', () => {
+  it('shows given names over guesses, guesses with a question mark', () => {
+    const guesses = {
+      SPEAKER_00: { name: 'Ada', evidence: "I'm Ada" },
+      SPEAKER_01: { name: 'Bob', evidence: '' },
+    };
+    expect(displayNames({ SPEAKER_01: 'Robert', SPEAKER_02: ' ' }, guesses)).toEqual({
+      SPEAKER_00: 'Ada?',
+      SPEAKER_01: 'Robert',
+    });
+  });
+
+  it('replaces references with current names or defaults', () => {
+    const text = '- [ ] **{{SPEAKER_00}}**: call {{SPEAKER_01}}';
+    expect(resolveRefs(text, { SPEAKER_00: 'Ada?' })).toBe('- [ ] **Ada?**: call Speaker 2');
+  });
+
+  it('highlights references as bold names in the speaker color, escaped', () => {
+    const html = highlightRefs('{{SPEAKER_01}} and {{SPEAKER_05}}', { SPEAKER_01: 'A<b>' }, [
+      'SPEAKER_00',
+      'SPEAKER_01',
+    ]);
+    expect(html).toBe(
+      '<strong class="speaker-ref" data-color="1">A&lt;b&gt;</strong> and ' +
+        '<strong class="speaker-ref" data-color="-1">Speaker 6</strong>',
+    );
   });
 });

@@ -4,6 +4,19 @@ import { firstValueFrom } from 'rxjs';
 import { ApiClient, backendUrl } from '../api/api-client';
 import { SILENT_ERRORS } from '../api/api-error';
 
+/** Parts of a meeting put in its PDF. */
+export interface MeetingPdfParts {
+  /** Title, date, length, people. */
+  readonly overview: boolean;
+  /** Speaking time table. */
+  readonly speakers: boolean;
+  /** AI note kinds. */
+  readonly notes: readonly string[];
+  readonly transcript: boolean;
+  /** Times in the transcript. */
+  readonly timestamps: boolean;
+}
+
 /** Meeting state as stored or derived by the backend. */
 export type MeetingStatus = 'new' | 'recording' | 'interrupted' | 'processing' | 'ready' | 'failed';
 
@@ -16,6 +29,13 @@ export interface MeetingSegment {
   readonly end: number;
   readonly text: string;
   readonly speaker: string | null;
+}
+
+/** Speaker name guessed from what was said. */
+export interface SpeakerGuess {
+  readonly name: string;
+  /** Quote proving it. */
+  readonly evidence: string;
 }
 
 /** Meeting as listed. */
@@ -35,6 +55,8 @@ export interface MeetingSummary {
 export interface MeetingDetail extends Omit<MeetingSummary, 'saved'> {
   readonly language: string | null;
   readonly original_name: string | null;
+  /** `video` when the uploaded or library file carries a picture. */
+  readonly media: 'audio' | 'video';
   readonly next_chunk: number;
   /** Lines come from live transcription (final pass not done yet). */
   readonly live: boolean;
@@ -42,6 +64,12 @@ export interface MeetingDetail extends Omit<MeetingSummary, 'saved'> {
   /** Words heard but not confirmed yet. */
   readonly tentative: string;
   readonly speakers: Readonly<Record<string, string>>;
+  /** Names guessed from the transcript, shown "Ada?" until the user names the speaker. */
+  readonly speaker_guesses: Readonly<Record<string, SpeakerGuess>>;
+  /** People linked to speakers (`speakers` then holds their current names). */
+  readonly speaker_contacts: Readonly<Record<string, string>>;
+  /** People linked because the voice matched, not confirmed yet: similarity per label. */
+  readonly speaker_matches: Readonly<Record<string, number>>;
   readonly saved_files: readonly string[];
   readonly error: string | null;
   readonly task_running: boolean;
@@ -153,6 +181,18 @@ export class MeetingsApi {
   }
 
   /**
+   * Meeting of a library file carrying the meeting tag (created when missing).
+   *
+   * @param path - Library path.
+   * @returns Meeting id, null when the file lacks the tag or is no audio or video.
+   */
+  async forFile(path: string): Promise<string | null> {
+    const url = `${backendUrl('/meetings/by-file')}?path=${encodeURIComponent(path)}`;
+    const answer = await this.api.get<{ id: string | null }>(url, { silent: true });
+    return answer.id;
+  }
+
+  /**
    * Get a meeting.
    *
    * @param id - Meeting id.
@@ -254,17 +294,24 @@ export class MeetingsApi {
   }
 
   /**
-   * Name speakers (empty name = default).
+   * Link a speaker to a person of People, or name it without one (a typed name nobody has).
    *
    * @param id - Meeting id.
-   * @param names - Names by label.
-   * @returns Stored names.
+   * @param label - Speaker label.
+   * @param person - Person picked (`contact_id`) or name typed; both empty unlinks.
+   * @param person.contact_id - Person picked.
+   * @param person.name - Name typed.
+   * @returns Meeting.
    */
-  renameSpeakers(
+  linkPerson(
     id: string,
-    names: Readonly<Record<string, string>>,
-  ): Promise<Record<string, string>> {
-    return this.api.put<Record<string, string>>(meetingUrl(id, '/speakers'), { names });
+    label: string,
+    person: { readonly contact_id: string | null; readonly name: string },
+  ): Promise<MeetingDetail> {
+    return this.api.put<MeetingDetail>(
+      meetingUrl(id, `/speakers/${encodeURIComponent(label)}/person`),
+      person,
+    );
   }
 
   /**
@@ -308,6 +355,31 @@ export class MeetingsApi {
     return this.api.get<{ per_second: number; peaks: number[] }>(meetingUrl(id, '/peaks'), {
       silent: true,
     });
+  }
+
+  /**
+   * PDF of a meeting with the parts chosen.
+   *
+   * @param id - Meeting id.
+   * @param parts - Parts to include.
+   * @returns PDF file.
+   */
+  pdf(id: string, parts: MeetingPdfParts): Promise<Blob> {
+    return firstValueFrom(this.http.post(meetingUrl(id, '/pdf'), parts, { responseType: 'blob' }));
+  }
+
+  /**
+   * Write the PDF of a meeting to the library.
+   *
+   * @param id - Meeting id.
+   * @param parts - Parts to include, day and folder.
+   * @returns Library path.
+   */
+  savePdf(
+    id: string,
+    parts: MeetingPdfParts & { readonly date: string; readonly folder: string },
+  ): Promise<{ path: string }> {
+    return this.api.post<{ path: string }>(meetingUrl(id, '/pdf/save'), parts);
   }
 
   /**

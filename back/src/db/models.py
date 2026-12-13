@@ -187,6 +187,16 @@ class Meeting(Base):
     )
     # JSON {speaker label: name}.
     speakers: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # JSON {speaker label: {name, evidence}} guessed from the transcript, shown "Ada?".
+    speaker_guesses: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # JSON {speaker label: contact id}: the speaker shows the contact's current name.
+    speaker_contacts: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+    # JSON {speaker label: [floats]}: voice vector of each speaker, from the final pass.
+    speaker_voices: Mapped[str | None] = mapped_column(
+        TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
+    )
+    # JSON {speaker label: score}: people linked because the voice matched (not confirmed yet).
+    speaker_matches: Mapped[str | None] = mapped_column(TEXT, nullable=True)
     # JSON {kind: markdown} of the AI notes (summary, notes, todos...).
     notes: Mapped[str | None] = mapped_column(
         TEXT().with_variant(MEDIUMTEXT(), "mysql"), nullable=True
@@ -353,6 +363,12 @@ class ChatMessage(Base):
     output_tokens = Column(Integer, nullable=True)
     generation_seconds = Column(Float, nullable=True)
     total_seconds = Column(Float, nullable=True)
+    # Token use of an answer over its model rounds: prompt, output split by kind, output total.
+    input_tokens = Column(Integer, nullable=True)
+    thinking_tokens = Column(Integer, nullable=True)
+    action_tokens = Column(Integer, nullable=True)
+    text_tokens = Column(Integer, nullable=True)
+    generated_tokens = Column(Integer, nullable=True)
     # True when the tool round limit stopped the answer before it was complete (the user can continue).
     rounds_exhausted = Column(Boolean, nullable=True)
     # Plan of an answer made in plan mode: JSON [{text, status, note}], None otherwise.
@@ -534,6 +550,23 @@ class Contact(Base):
     role = Column(String(255), nullable=True)
     description = Column(TEXT, nullable=True)
     notes = Column(TEXT, default="")
+
+
+class VoicePrint(Base):
+    """Voice sample of a person, learned when a meeting speaker is linked to them."""
+
+    __tablename__ = "VoicePrint"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contact_id: Mapped[str] = mapped_column(
+        ForeignKey("Contact.id", ondelete="CASCADE", onupdate="CASCADE"), index=True
+    )
+    # Meeting and speaker it was learned from (None once the meeting's speakers were redetected).
+    meeting_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # JSON list of floats.
+    vector: Mapped[str] = mapped_column(TEXT, nullable=False)
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
 class ContactEmail(Base):

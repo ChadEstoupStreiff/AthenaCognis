@@ -1,4 +1,4 @@
-"""Temporary Markdown files: written by the assistant, then read, attached to mail, kept in context or saved to the library."""
+"""Temporary files (Markdown written by the assistant, PDFs it made): read, attached to mail, kept in context or saved to the library."""
 
 import logging
 import shutil
@@ -93,6 +93,41 @@ def temp_file(raw_path: str) -> Path:
     return path
 
 
+def new_temp_path(file_name: str) -> Path:
+    """
+    Reserve a temporary file path in a folder of its own (old temporary files purged first)
+
+    Args:
+        file_name (str): safe file name
+    Returns:
+        Path: path to write
+    """
+    purge_old_temp_files()
+    folder = temp_root() / uuid.uuid4().hex
+    folder.mkdir(parents=True)
+    return folder / file_name
+
+
+def library_name(name: str | None, source: Path) -> str:
+    """
+    Name a temporary file in the library, keeping its type
+
+    Args:
+        name (str | None): wanted name, None for the temporary file's name
+        source (Path): temporary file
+    Returns:
+        str: file name
+    Raises:
+        ToolError: when the name is unusable
+    """
+    if not name:
+        return source.name
+    if source.suffix.lower() == MARKDOWN_SUFFIX:
+        return markdown_name(name)
+    stem = name[: -len(source.suffix)] if name.lower().endswith(source.suffix.lower()) else name
+    return f"{safe_name(stem)}{source.suffix}"
+
+
 def create_temp_file(args: ToolArgs) -> JsonRow:
     """
     Write a temporary Markdown file and return its path
@@ -107,11 +142,7 @@ def create_temp_file(args: ToolArgs) -> JsonRow:
     content = args.required_text("content")
     if len(content) > MAX_TEMP_FILE_CHARS:
         raise ToolError(f"Content above {MAX_TEMP_FILE_CHARS} characters; split it into several files.")
-    file_name = markdown_name(args.required_text("name"))
-    purge_old_temp_files()
-    folder = temp_root() / uuid.uuid4().hex
-    folder.mkdir(parents=True)
-    path = folder / file_name
+    path = new_temp_path(markdown_name(args.required_text("name")))
     path.write_text(f"{content}\n", encoding="utf-8")
     return {"path": str(path), "bytes": path.stat().st_size, "kept_days": TEMP_FILE_DAYS, "use": USAGE_HINT}
 
@@ -130,7 +161,7 @@ def save_temp_file_to_library(args: ToolArgs) -> JsonRow:
     source = temp_file(args.required_text("path"))
     name = args.text("name")
     folder = SHARED_ROOT / date.today().isoformat() / safe_name(args.text("folder") or LIBRARY_FOLDER)
-    target = folder / (markdown_name(name) if name else source.name)
+    target = folder / library_name(name, source)
     if target.exists():
         raise ToolError(f"'{target}' already exists; pick another name.")
     folder.mkdir(parents=True, exist_ok=True)
@@ -154,11 +185,11 @@ SCRATCH_TOOLS = (
     ),
     Tool(
         "save_temp_file_to_library",
-        "Keep a temporary file made with create_temp_file: copy it into the user's library, where it is "
+        "Keep a temporary file made with create_temp_file or make_meeting_pdf: copy it into the user's library, where it is "
         "summarized and becomes searchable.",
         save_temp_file_to_library,
         (
-            ToolParam("path", "string", "path returned by create_temp_file", required=True),
+            ToolParam("path", "string", "path returned by create_temp_file or make_meeting_pdf", required=True),
             ToolParam("name", "string", "file name (default: the temporary file's name)"),
             ToolParam("folder", "string", f"library folder under today's date (default: {LIBRARY_FOLDER})"),
         ),

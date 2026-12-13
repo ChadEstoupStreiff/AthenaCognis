@@ -7,10 +7,11 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import BinaryIO, Collection, Dict, List, Mapping, Optional
+from typing import BinaryIO, Collection, Dict, List, Mapping, Optional, Tuple, cast
 
 from sqlalchemy.orm import Session, load_only
 
+from controllers.meetings import voice_store
 from controllers.meetings.audio_store import (
     LIVE_AUDIO_NAME,
     SAMPLE_WIDTH,
@@ -21,8 +22,17 @@ from controllers.meetings.audio_store import (
     store_pending,
 )
 from controllers.meetings.progress import PROGRESS_FILE_NAME
+from controllers.meetings.speaker_refs import (
+    NameGuess,
+    display_names,
+    resolve_refs,
+    speaker_labels,
+    tokenize_names,
+)
 from controllers.meetings.transcript import Segment, segment_from_dict
-from db import Meeting, get_db
+from controllers.meetings.voiceprints import Vector, dump_json, load_scores
+from db import Contact, Meeting, get_db
+from utils import guess_mime
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +48,9 @@ STATUS_INTERRUPTED = "interrupted"
 STATUS_PROCESSING = "processing"
 STATUS_READY = "ready"
 STATUS_FAILED = "failed"
+MEDIA_AUDIO = "audio"
+MEDIA_VIDEO = "video"
+VIDEO_MIME_PREFIX = "video/"
 # A recording without new audio for this long was cut off (tab closed, crash, network).
 INTERRUPTED_AFTER = timedelta(seconds=20)
 # Largest accepted chunk: 10 s of 16 kHz mono 16-bit audio.
@@ -102,12 +115,20 @@ class MeetingView:
     language: Optional[str]
     original_name: Optional[str]
     library_file: Optional[str]
+    # "video" when the file carries a picture (upload or library), else "audio".
+    media: str
     next_chunk: int
     # True while the lines come from live transcription (final pass not done).
     live: bool
     segments: List[Dict[str, object]]
     tentative: str
     speakers: Dict[str, str]
+    # Names guessed from the transcript: {label: {name, evidence}}.
+    speaker_guesses: Dict[str, Dict[str, str]]
+    # People linked to speakers: {label: contact id}.
+    speaker_contacts: Dict[str, str]
+    # People linked by voice, not confirmed yet: {label: similarity}.
+    speaker_matches: Dict[str, float]
     saved_files: List[str]
     error: Optional[str]
     task_running: bool = False
@@ -173,6 +194,21 @@ def audio_path(meeting: Meeting) -> Path:
     if meeting.library_file:
         return Path(meeting.library_file)
     return folder_of(meeting.id) / meeting.audio_name
+
+
+def media_of(meeting: Meeting) -> str:
+    """
+    Tell whether a meeting's file is a video or audio only
+
+    Args:
+        meeting (Meeting): meeting row
+    Returns:
+        str: MEDIA_VIDEO for a video file, else MEDIA_AUDIO (live recordings are audio)
+    """
+    if meeting.source == SOURCE_LIVE:
+        return MEDIA_AUDIO
+    is_video = guess_mime(audio_path(meeting).name).startswith(VIDEO_MIME_PREFIX)
+    return MEDIA_VIDEO if is_video else MEDIA_AUDIO
 
 
 def require(db: Session, meeting_id: str) -> Meeting:
@@ -445,22 +481,62 @@ def rename_speakers(meeting_id: str, names: Mapping[str, str]) -> Dict[str, str]
                 stored[label] = cleaned
             else:
                 stored.pop(label, None)
+        guesses = load_guesses(meeting.speaker_guesses)
+        links = load_names(meeting.speaker_contacts)
         meeting.speakers = json.dumps(stored)
+        meeting.speaker_guesses = dump_guesses({key: value for key, value in guesses.items() if key not in names})
+        meeting.speaker_contacts = json.dumps({key: value for key, value in links.items() if key not in names})
+        scores = load_scores(meeting.speaker_matches)
+        meeting.speaker_matches = dump_json({key: value for key, value in scores.items() if key not in names})
+        for label in names:
+            voice_store.drop_print(db, meeting_id, label)
         db.commit()
         return stored
 
 
+def save_guesses(meeting_id: str, guesses: Mapping[str, NameGuess]) -> None:
+    """
+    Replace the guessed speaker names of a meeting
+
+    Args:
+        meeting_id (str): meeting id
+        guesses (Mapping[str, NameGuess]): guess per label
+    Returns:
+        None
+    """
+    with get_db() as db:
+        require(db, meeting_id).speaker_guesses = dump_guesses(guesses)
+        db.commit()
+
+
+def dump_guesses(guesses: Mapping[str, NameGuess]) -> Optional[str]:
+    """
+    Serialize guessed names
+
+    Args:
+        guesses (Mapping[str, NameGuess]): guess per label
+    Returns:
+        Optional[str]: JSON, None when empty
+    """
+    return json.dumps({label: guess.to_dict() for label, guess in guesses.items()}) if guesses else None
+
+
 def store_result(
-    meeting_id: str, segments: List[Segment], language: Optional[str], duration: float
+    meeting_id: str,
+    segments: List[Segment],
+    language: Optional[str],
+    duration: float,
+    voices: Optional[Mapping[str, Vector]] = None,
 ) -> None:
     """
-    Store the final transcript; speaker names reset as labels are recomputed
+    Store the final transcript; speaker names, links and guesses reset as labels are recomputed
 
     Args:
         meeting_id (str): meeting id
         segments (List[Segment]): final lines
         language (Optional[str]): detected language
         duration (float): audio length in seconds
+        voices (Optional[Mapping[str, Vector]]): voice vector per new label, None for none
     Returns:
         None
     """
@@ -470,6 +546,11 @@ def store_result(
         meeting.language = language
         meeting.duration = duration
         meeting.speakers = None
+        meeting.speaker_contacts = None
+        meeting.speaker_guesses = None
+        meeting.speaker_matches = None
+        meeting.speaker_voices = dump_json(voices or {})
+        voice_store.detach_prints(db, meeting_id)
         meeting.status = STATUS_READY
         meeting.error = None
         db.commit()
@@ -543,6 +624,91 @@ def load_names(raw: Optional[str]) -> Dict[str, str]:
     if not isinstance(data, dict):
         return {}
     return {str(key): str(value) for key, value in data.items()}
+
+
+def load_guesses(raw: Optional[str]) -> Dict[str, NameGuess]:
+    """
+    Read stored guessed speaker names
+
+    Args:
+        raw (Optional[str]): JSON {label: {name, evidence}}
+    Returns:
+        Dict[str, NameGuess]: guesses (empty when unset or unreadable)
+    """
+    try:
+        data = json.loads(raw) if raw else {}
+    except json.JSONDecodeError:
+        logger.warning("Unreadable speaker guesses: %s", raw)
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(label): NameGuess(str(item.get("name", "")), str(item.get("evidence", "")))
+        for label, item in data.items()
+        if isinstance(item, dict) and item.get("name")
+    }
+
+
+def speaker_names(meeting: Meeting) -> Dict[str, str]:
+    """
+    Get the shown name of each speaker: given by the user, else guessed ("Ada?")
+
+    Args:
+        meeting (Meeting): meeting row
+    Returns:
+        Dict[str, str]: name per label
+    """
+    return display_names(given_names(meeting), load_guesses(meeting.speaker_guesses))
+
+
+def given_names(meeting: Meeting) -> Dict[str, str]:
+    """
+    Get the names given to speakers: the linked person's current name, else the typed name
+
+    Args:
+        meeting (Meeting): meeting row
+    Returns:
+        Dict[str, str]: name per label (a deleted person keeps their last known name)
+    """
+    names = load_names(meeting.speakers)
+    links = load_names(meeting.speaker_contacts)
+    if not links:
+        return names
+    with get_db() as db:
+        rows = cast(
+            List[Tuple[str, Optional[str]]],
+            db.query(Contact.id, Contact.name).filter(Contact.id.in_(set(links.values()))).all(),
+        )
+    current = {str(contact_id): name for contact_id, name in rows if name}
+    names.update({label: current[contact] for label, contact in links.items() if contact in current})
+    return names
+
+
+def referenced_notes(meeting: Meeting) -> Dict[str, str]:
+    """
+    Get the AI notes with speaker references, also in notes written before references existed
+
+    Args:
+        meeting (Meeting): meeting row
+    Returns:
+        Dict[str, str]: {kind: markdown with {{SPEAKER_00}} references}
+    """
+    labels = speaker_labels(load_segments(meeting.segments) or load_segments(meeting.live_segments))
+    names = speaker_names(meeting)
+    return {kind: tokenize_names(text, labels, names) for kind, text in load_notes(meeting.notes).items()}
+
+
+def resolved_notes(meeting: Meeting) -> Dict[str, str]:
+    """
+    Get the AI notes with the current speaker names in place of their references
+
+    Args:
+        meeting (Meeting): meeting row
+    Returns:
+        Dict[str, str]: {kind: markdown}
+    """
+    names = speaker_names(meeting)
+    return {kind: resolve_refs(text, names) for kind, text in referenced_notes(meeting).items()}
 
 
 def load_segments(raw: Optional[str]) -> List[Segment]:
@@ -658,14 +824,18 @@ def view_of(meeting: Meeting, tentative: str, now: datetime) -> MeetingView:
         language=meeting.language,
         original_name=meeting.original_name,
         library_file=meeting.library_file,
+        media=media_of(meeting),
         next_chunk=meeting.next_chunk,
         live=not final,
         segments=[segment.to_dict() for segment in lines],
         tentative=tentative if not final else "",
-        speakers=load_names(meeting.speakers),
+        speakers=given_names(meeting),
+        speaker_contacts=load_names(meeting.speaker_contacts),
+        speaker_matches=load_scores(meeting.speaker_matches),
+        speaker_guesses={label: guess.to_dict() for label, guess in load_guesses(meeting.speaker_guesses).items()},
         saved_files=load_paths(meeting.saved_files),
         error=meeting.error,
-        notes=load_notes(meeting.notes),
+        notes=referenced_notes(meeting),
     )
 
 
@@ -696,6 +866,23 @@ def get_meeting(meeting_id: str) -> Meeting:
         meeting = require(db, meeting_id)
         db.expunge(meeting)
         return meeting
+
+
+def find_by_file(path: str) -> Optional[str]:
+    """
+    Find the meeting of a library file: transcribed in place, else saved there
+
+    Args:
+        path (str): library path
+    Returns:
+        Optional[str]: meeting id, None when no meeting has the file
+    """
+    with get_db() as db:
+        linked = db.query(Meeting.id).filter(Meeting.library_file == path).first()
+        if linked is not None:
+            return linked.id
+        rows = db.query(Meeting.id, Meeting.saved_files).filter(Meeting.saved_files.isnot(None)).all()
+    return next((row.id for row in rows if path in load_paths(row.saved_files)), None)
 
 
 def titles_of(meeting_ids: Collection[str]) -> Dict[str, str]:

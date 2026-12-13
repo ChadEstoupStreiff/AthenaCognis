@@ -125,6 +125,21 @@ def test_uploaded_meetings_take_no_chunks(session_factory: SessionFactory, meeti
         store.receive_chunk(meeting_id, 0, CHUNK)
 
 
+@pytest.mark.parametrize(
+    ("filename", "media"),
+    [("Call.MP4", store.MEDIA_VIDEO), ("call.webm", store.MEDIA_VIDEO), ("call.mp3", store.MEDIA_AUDIO)],
+)
+def test_uploads_tell_video_from_audio(
+    session_factory: SessionFactory, meetings_root: Path, filename: str, media: str
+) -> None:
+    meeting_id = store.create_upload(filename, io.BytesIO(b"data"))
+    assert store.get_view(meeting_id).media == media
+
+
+def test_live_recordings_are_audio(session_factory: SessionFactory, meetings_root: Path) -> None:
+    assert store.get_view(store.create_live()).media == store.MEDIA_AUDIO
+
+
 def test_silent_recording_shows_as_interrupted(session_factory: SessionFactory, meetings_root: Path) -> None:
     meeting_id = store.create_live()
     meeting = store.get_meeting(meeting_id)

@@ -6,6 +6,46 @@ import { DataSync } from '../state/data-sync.service';
 /** Contact link kinds and their query parameter. */
 export type ContactLink = 'file' | 'tag' | 'project';
 
+/** Task a person takes part in. */
+export interface LinkedTask {
+  readonly id: string;
+  readonly title: string;
+  readonly end_date: string | null;
+  readonly completed: string | null;
+  readonly priority: number;
+}
+
+/** Time entry a person took part in. */
+export interface LinkedRecord {
+  readonly id: string;
+  readonly title: string;
+  /** `YYYY-MM-DD`. */
+  readonly date: string;
+  /** `HH:MM`, null when unknown. */
+  readonly start_time: string | null;
+  readonly hours: number;
+  readonly projects: readonly string[];
+}
+
+/** Meeting where a person is one of the speakers. */
+export interface LinkedMeeting {
+  readonly id: string;
+  readonly title: string;
+  readonly created: string;
+  readonly status: string;
+  /** Speaker labels linked to the person. */
+  readonly speakers: readonly string[];
+}
+
+/** Items linked to a person besides files, projects and tags. */
+export interface ContactLinks {
+  readonly tasks: readonly LinkedTask[];
+  readonly records: readonly LinkedRecord[];
+  readonly meetings: readonly LinkedMeeting[];
+  /** Voice samples learned from meetings (speaker recognition). */
+  readonly voice_samples: number;
+}
+
 /** People. */
 @Injectable({ providedIn: 'root' })
 export class ContactsApi {
@@ -90,6 +130,28 @@ export class ContactsApi {
     const form = new FormData();
     form.append('photo', photo, photo.name);
     await this.api.post(backendUrl(`/contact/${encodeURIComponent(id)}/photo`), form);
+  }
+
+  /**
+   * Tasks, time entries and meetings linked to a person.
+   *
+   * @param id - Contact id.
+   * @returns Linked items.
+   */
+  links(id: string): Promise<ContactLinks> {
+    return this.api.get<ContactLinks>(backendUrl(`/contacts/${encodeURIComponent(id)}/links`));
+  }
+
+  /**
+   * Forget the voice samples of a person.
+   *
+   * @param id - Contact id.
+   * @returns Samples deleted.
+   */
+  forgetVoice(id: string): Promise<{ deleted: number }> {
+    return this.api.delete<{ deleted: number }>(
+      backendUrl(`/contacts/${encodeURIComponent(id)}/voice`),
+    );
   }
 
   /**

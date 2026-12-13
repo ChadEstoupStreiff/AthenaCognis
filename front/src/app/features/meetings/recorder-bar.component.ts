@@ -18,6 +18,8 @@ import { formatClock } from './meeting-view';
         <span class="clock">{{ clock(recorder.elapsed()) }}</span>
         @if (recorder.mode() === 'mic-tab') {
           <span class="ac-muted">Mic + tab</span>
+        } @else if (recorder.mode() === 'mic-device') {
+          <span class="ac-muted">Mic + computer audio</span>
         }
         @if (sender.unsent() > 1) {
           <span class="ac-muted" [class.warn]="sender.failures() > 0">

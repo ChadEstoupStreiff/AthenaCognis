@@ -111,6 +111,8 @@ def test_answer_runs_tools_and_stores_the_trace(
     assert "list_projects" in system_text and "```tool" in system_text
     assert answer.output_tokens > 0
     assert answer.total_seconds >= answer.generation_seconds >= 0
+    assert answer.action_tokens > 0 and answer.text_tokens > 0
+    assert answer.generated_tokens == answer.thinking_tokens + answer.action_tokens + answer.text_tokens
 
 
 def test_tools_off_means_one_plain_generation(

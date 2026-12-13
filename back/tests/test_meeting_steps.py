@@ -54,6 +54,7 @@ def test_no_steps_means_everything() -> None:
         (["notes"], StepPlan(None, ["summary", "todos"])),
         (["notes:decisions", "notes:summary"], StepPlan(None, ["summary", "decisions"])),
         (["speakers", "notes:todos"], StepPlan(MODE_SPEAKERS, ["todos"])),
+        (["names"], StepPlan(None, [])),
     ],
 )
 def test_steps_become_a_plan(steps: list[str], plan: StepPlan) -> None:

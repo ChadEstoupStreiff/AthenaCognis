@@ -1,5 +1,12 @@
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
-import { type AudioCapture, type CaptureMode, startCapture } from './audio-capture';
+import {
+  type AudioCapture,
+  type CaptureMode,
+  type CaptureSources,
+  closeSources,
+  openSources,
+  startCapture,
+} from './audio-capture';
 import { ChunkSender } from './chunk-sender';
 import { MeetingsApi } from './meetings.api';
 import { ChunkFramer } from './pcm';
@@ -53,17 +60,20 @@ export class MeetingRecorder {
   /**
    * Start a new meeting.
    *
-   * @param mode - Microphone only, or microphone plus a shared tab.
+   * @param mode - Microphone only, or with a shared tab or an audio device.
+   * @param deviceId - Input carrying the computer audio ('mic-device' only).
    * @returns Meeting id.
    */
-  async start(mode: CaptureMode): Promise<string> {
+  async start(mode: CaptureMode, deviceId: string | null = null): Promise<string> {
     this.ensureIdle();
     this.state.set('starting');
+    const sources = await this.open(mode, deviceId);
     try {
       const meeting = await this.api.create();
-      await this.begin(meeting.id, 0, mode);
+      await this.begin(meeting.id, 0, mode, sources);
       return meeting.id;
     } catch (error) {
+      closeSources(sources);
       this.reset();
       throw error;
     }
@@ -74,15 +84,22 @@ export class MeetingRecorder {
    *
    * @param meetingId - Meeting id.
    * @param mode - Sources.
+   * @param deviceId - Input carrying the computer audio ('mic-device' only).
    */
-  async resume(meetingId: string, mode: CaptureMode): Promise<void> {
+  async resume(
+    meetingId: string,
+    mode: CaptureMode,
+    deviceId: string | null = null,
+  ): Promise<void> {
     this.ensureIdle();
     this.state.set('starting');
+    const sources = await this.open(mode, deviceId);
     try {
       const highest = await this.sender.highestUnsent(meetingId);
       const meeting = await this.api.resume(meetingId);
-      await this.begin(meetingId, Math.max(meeting.next_chunk, highest + 1), mode);
+      await this.begin(meetingId, Math.max(meeting.next_chunk, highest + 1), mode, sources);
     } catch (error) {
+      closeSources(sources);
       this.reset();
       throw error;
     }
@@ -120,26 +137,50 @@ export class MeetingRecorder {
   }
 
   /**
-   * Open the sources and start cutting chunks.
+   * Open the sources before any other await, while the click still counts as a user gesture.
+   *
+   * @param mode - Sources.
+   * @param deviceId - Input carrying the computer audio ('mic-device' only).
+   * @returns Opened sources.
+   */
+  private async open(mode: CaptureMode, deviceId: string | null): Promise<CaptureSources> {
+    try {
+      return await openSources(mode, deviceId);
+    } catch (error) {
+      this.reset();
+      throw error;
+    }
+  }
+
+  /**
+   * Wire the opened sources and start cutting chunks.
    *
    * @param meetingId - Meeting id.
    * @param firstSequence - Number of the first chunk.
    * @param mode - Sources.
+   * @param sources - Opened sources.
    */
-  private async begin(meetingId: string, firstSequence: number, mode: CaptureMode): Promise<void> {
+  private async begin(
+    meetingId: string,
+    firstSequence: number,
+    mode: CaptureMode,
+    sources: CaptureSources,
+  ): Promise<void> {
     this.framer = new ChunkFramer();
     this.sequence = firstSequence;
     this.meetingId.set(meetingId);
     this.mode.set(mode);
     this.notice.set(null);
-    this.capture = await startCapture(mode, {
+    this.capture = await startCapture(sources, {
       onSamples: (samples) => {
         for (const chunk of this.framer.push(samples)) {
           void this.save(meetingId, chunk);
         }
       },
-      onTabEnded: () => {
-        this.notice.set('Tab sharing stopped: recording continues with the microphone only.');
+      onExtraEnded: () => {
+        this.notice.set(
+          `${mode === 'mic-tab' ? 'Tab sharing' : 'Audio device'} stopped: recording continues with the microphone only.`,
+        );
       },
     });
     this.state.set('recording');
