@@ -390,13 +390,30 @@
       font-size: 0.9em;
       overflow-wrap: anywhere;
     }
-    a[href^='/people/'],
-    a[href^='/projects/'],
-    a[href^='/library?tags='] {
-      padding: 0 0.3em;
-      border-radius: 5px;
-      background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+    /* In-app links (people, post-its, tasks, mail…): chips like task attachments. */
+    .app-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 100%;
+      padding: 0 8px;
+      border: 1px solid var(--ac-panel-border);
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--p-primary-color) 8%, transparent);
+      font-size: 0.92em;
+      line-height: 1.6;
       text-decoration: none;
+      vertical-align: baseline;
+      overflow-wrap: anywhere;
+
+      i {
+        color: var(--ac-muted);
+        font-size: 0.85em;
+      }
+
+      &:hover {
+        border-color: var(--p-primary-color);
+      }
     }
     &.interactive input[type='checkbox'] {
       cursor: pointer;

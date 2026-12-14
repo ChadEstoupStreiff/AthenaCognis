@@ -14,6 +14,6 @@ export * from './sources';
 export * from './tei';
 export * from './text';
 export * from './archive';
-export * from './ai-search';
 export * from './semantic-map';
 export * from './semantic-layout';
+export * from './live-search';

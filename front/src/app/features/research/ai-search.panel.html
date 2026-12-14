@@ -1,0 +1,380 @@
+<form class="setup ac-panel" (ngSubmit)="start()">
+  <p class="ac-muted hint">
+    <ac-brain-icon /> The AI configured in Settings → AI (Paper search) searches OpenAlex and arXiv
+    @if (store.useWeb()) {
+      and the web
+    }
+    live, until you stop it. Watch its reasoning on the left; each paper it finds pops up on the
+    right.
+  </p>
+  <div class="row filters">
+    <label class="field">
+      <span class="ac-muted">Based on</span>
+      <p-select
+        name="scope"
+        [options]="scopes"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="store.request().scope"
+        (ngModelChange)="store.setRequest({ scope: $event })"
+        [disabled]="store.locked()"
+        appendTo="body"
+        ariaLabel="Based on"
+      />
+    </label>
+    <label class="field">
+      <span class="ac-muted">Published</span>
+      <p-select
+        name="period"
+        [options]="periods"
+        optionLabel="label"
+        optionValue="value"
+        [ngModel]="store.request().period"
+        (ngModelChange)="store.setRequest({ period: $event })"
+        [disabled]="store.locked()"
+        appendTo="body"
+        ariaLabel="Published"
+      />
+    </label>
+    @if (store.request().period === 'custom') {
+      <label class="field">
+        <span class="ac-muted">From</span>
+        <input
+          pInputText
+          type="date"
+          name="from"
+          class="date"
+          [max]="today"
+          [ngModel]="store.request().from"
+          (ngModelChange)="store.setRequest({ from: $event || null })"
+          [disabled]="store.locked()"
+          aria-label="Published from"
+        />
+        <span class="ac-muted">to</span>
+        <input
+          pInputText
+          type="date"
+          name="to"
+          class="date"
+          [max]="today"
+          [ngModel]="store.request().to"
+          (ngModelChange)="store.setRequest({ to: $event || null })"
+          [disabled]="store.locked()"
+          aria-label="Published to"
+        />
+      </label>
+    }
+    <label
+      class="field"
+      pTooltip="Also search the whole internet (SearXNG): theses, workshops, lab pages…"
+    >
+      <p-toggleswitch
+        name="web"
+        [ngModel]="store.useWeb()"
+        (ngModelChange)="store.useWeb.set($event)"
+        [disabled]="store.locked()"
+        ariaLabel="Search the web too"
+      />
+      <span>Web</span>
+    </label>
+    <span class="grow-fill"></span>
+    @if (store.running()) {
+      <p-button
+        type="button"
+        label="Stop"
+        icon="pi pi-stop-circle"
+        severity="danger"
+        [outlined]="true"
+        [disabled]="store.starting()"
+        (onClick)="store.stop()"
+      />
+    } @else {
+      @if (store.state()) {
+        <p-button
+          type="button"
+          label="Clear"
+          icon="pi pi-times"
+          severity="secondary"
+          [text]="true"
+          (onClick)="confirmClear()"
+        />
+      }
+      @if (store.canContinue()) {
+        <p-button
+          type="submit"
+          label="Continue"
+          icon="pi pi-play"
+          severity="help"
+          pTooltip="Pick the search up where it stopped, keeping what it found. Clear to start from scratch."
+        />
+      } @else {
+        <p-button type="submit" label="Start AI search" severity="help">
+          <ac-brain-icon class="p-button-icon p-button-icon-left" />
+        </p-button>
+      }
+    }
+  </div>
+  @if (store.request().scope === 'custom') {
+    <textarea
+      pTextarea
+      name="custom"
+      class="custom"
+      [rows]="2"
+      [autoResize]="true"
+      placeholder="Describe what to look for: question, method, material, application…"
+      [ngModel]="store.request().custom"
+      (ngModelChange)="store.setRequest({ custom: $event })"
+      [disabled]="store.locked()"
+      aria-label="What to look for"
+    ></textarea>
+  }
+  @if (store.request().scope === 'subject') {
+    <p class="subject">
+      <i class="pi pi-bookmark"></i>
+      @if (store.subject()) {
+        <span class="ac-muted">My subject:</span> <em>{{ store.subject() }}</em>
+      } @else {
+        <span class="ac-muted">No subject written yet.</span>
+      }
+      <a routerLink="/settings" fragment="research">Edit “My subject” in Settings</a>
+    </p>
+  }
+  @if (store.startError(); as error) {
+    <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ error }}</p>
+  }
+</form>
+
+@if (store.state() || store.starting()) {
+  <div class="live" [style.--ac-ai-width.px]="aiWidth()">
+    <section class="column ac-panel" aria-label="AI reasoning">
+      <header class="column-head">
+        <ac-brain-icon />
+        <strong>AI</strong>
+        <span class="ac-muted">
+          @switch (store.state()?.phase) {
+            @case ('stopped') {
+              stopped
+            }
+            @case ('failed') {
+              failed
+            }
+            @default {
+              searching…
+            }
+          }
+        </span>
+        @if (tokens(); as used) {
+          <span
+            class="tokens ac-muted"
+            pTooltip="Tokens used by this search so far (prompt in, written out)"
+            ><i class="pi pi-chart-bar"></i>{{ used }} tokens</span
+          >
+        }
+      </header>
+      <div class="stream" #column (scroll)="onScroll($event)">
+        @for (step of steps(); track step.id) {
+          @switch (step.kind) {
+            @case ('thought') {
+              @if (step.text) {
+                <p class="thought">{{ step.text }}</p>
+              }
+            }
+            @case ('tool') {
+              <div class="tool" [class]="step.status">
+                <i [class]="toolIcon(step)"></i>
+                <div class="tool-body">
+                  <span class="tool-label">{{ toolLabel(step) }}</span>
+                  @if (step.detail) {
+                    <code>{{ step.detail }}</code>
+                  }
+                  @if (step.text && step.status !== 'running') {
+                    <span class="tool-outcome">{{ step.text }}</span>
+                  }
+                </div>
+                @if (step.status === 'running') {
+                  <i class="pi pi-spin pi-spinner state"></i>
+                } @else if (step.status === 'failed') {
+                  <i class="pi pi-times-circle state"></i>
+                } @else {
+                  <i class="pi pi-check state"></i>
+                }
+              </div>
+            }
+            @default {
+              <p class="note">{{ step.text }}</p>
+            }
+          }
+        }
+        @if (thinking()) {
+          <p class="ac-muted pending"><i class="pi pi-spin pi-spinner"></i> Thinking…</p>
+        }
+        @if (store.state(); as state) {
+          @if (state.error) {
+            <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ state.error }}</p>
+          }
+        }
+      </div>
+    </section>
+
+    <ac-resize-handle
+      class="splitter"
+      panel="before"
+      [(width)]="aiWidth"
+      [min]="aiMinWidth"
+      [reserve]="proposalsMinWidth"
+      label="Resize the AI column"
+      (restore)="resetAiWidth()"
+    />
+
+    <section class="column ac-panel" aria-label="Proposed papers" aria-live="polite">
+      <header class="column-head">
+        <i class="pi pi-star"></i>
+        <strong>Proposals</strong>
+        <span class="ac-muted">{{ progress() }}</span>
+      </header>
+      <div class="proposals">
+        @for (item of store.proposals(); track item.id) {
+          @let hit = item.hit;
+          @let state = store.imports().get(hit.key);
+          <article
+            class="proposal"
+            [class.owned]="item.paper !== null"
+            [class.visited]="store.visited().has(hit.key)"
+          >
+            <div class="proposal-head">
+              @if (hit.info.url) {
+                <a
+                  class="title"
+                  [href]="hit.info.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  (click)="store.markVisited(hit.key)"
+                  >{{ hit.info.title }}</a
+                >
+              } @else {
+                <span class="title">{{ hit.info.title }}</span>
+              }
+              @if (item.relevance > 0) {
+                <span
+                  class="relevance"
+                  [attr.aria-label]="'Relevance ' + item.relevance + ' of 5'"
+                  [pTooltip]="'Relevance ' + item.relevance + ' / 5, as judged by the AI'"
+                >
+                  @for (level of levels; track level) {
+                    <i [class.on]="level <= item.relevance"></i>
+                  }
+                </span>
+              }
+            </div>
+            <p class="details ac-muted">{{ details(hit) || 'No author information' }}</p>
+            @for (reason of hit.reasons; track $index) {
+              <p class="why"><ac-brain-icon />{{ reason }}</p>
+            }
+            @if (hit.abstract) {
+              <p class="abstract" [class.open]="expanded().has(hit.key)">{{ hit.abstract }}</p>
+              <button
+                type="button"
+                class="more"
+                (click)="toggleAbstract(hit.key); store.markVisited(hit.key)"
+              >
+                {{ expanded().has(hit.key) ? 'Show less' : 'Show abstract' }}
+              </button>
+            }
+            <div class="meta">
+              @if (foundWithLabel(item.foundWith); as found) {
+                <span class="ac-muted"><i class="pi pi-search"></i>{{ found }}</span>
+              }
+              @if (hit.pdfUrls.length > 0) {
+                <a
+                  [href]="hit.pdfUrls[0]"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="pdf"
+                  (click)="store.markVisited(hit.key)"
+                  ><i class="pi pi-file-pdf"></i>PDF</a
+                >
+              }
+              @if (hit.info.doi) {
+                <a
+                  [href]="'https://doi.org/' + hit.info.doi"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  (click)="store.markVisited(hit.key)"
+                  ><i class="pi pi-link"></i>DOI</a
+                >
+              }
+            </div>
+            @if (state?.status === 'failed') {
+              <p class="failure">
+                <i class="pi pi-times-circle"></i>{{ state?.message }} — download the PDF from the
+                publisher page, then use “Attach PDF”.
+              </p>
+            }
+            <div class="actions">
+              @if (item.paper; as paper) {
+                <span class="owned-badge"><i class="pi pi-check"></i>In library</span>
+                <p-button
+                  label="Open"
+                  icon="pi pi-external-link"
+                  size="small"
+                  [text]="true"
+                  (onClick)="open.emit(paper); store.markVisited(hit.key)"
+                />
+              } @else if (state?.status === 'done') {
+                <span class="owned-badge"><i class="pi pi-check"></i>Imported</span>
+              } @else {
+                <p-button
+                  [label]="state?.status === 'running' ? (state?.message ?? '') : 'Import'"
+                  icon="pi pi-download"
+                  size="small"
+                  [loading]="state?.status === 'running'"
+                  [outlined]="hit.pdfUrls.length === 0"
+                  tooltipPosition="left"
+                  [pTooltip]="
+                    hit.pdfUrls.length > 0
+                      ? 'Download the PDF and add it to the library'
+                      : 'Try the publisher page (works when it offers the PDF freely)'
+                  "
+                  (onClick)="store.importHit(hit); store.markVisited(hit.key)"
+                />
+                <label
+                  class="attach p-button p-button-sm p-button-text p-button-secondary"
+                  [class.p-disabled]="state?.status === 'running'"
+                  tooltipPosition="left"
+                  pTooltip="Import a PDF you downloaded yourself, with this reference"
+                >
+                  <i class="pi pi-paperclip"></i> Attach PDF
+                  <input
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    [disabled]="state?.status === 'running'"
+                    (change)="attach(hit, $event)"
+                    (click)="store.markVisited(hit.key)"
+                  />
+                </label>
+              }
+            </div>
+          </article>
+        } @empty {
+          @if (store.running()) {
+            <p class="ac-muted waiting">
+              <i class="pi pi-spin pi-spinner"></i> Papers appear here as soon as the AI finds them.
+            </p>
+          } @else {
+            <ac-empty-state
+              icon="pi pi-inbox"
+              title="No paper proposed"
+              message="Try a wider period, another selection, or turn the web search on."
+            />
+          }
+        }
+      </div>
+    </section>
+  </div>
+} @else {
+  <ac-empty-state
+    icon="pi pi-sparkles"
+    title="Let the AI look for papers"
+    message="Pick what to base the search on, then start: the AI searches OpenAlex, arXiv and the web, explains what it does, and proposes papers one by one until you press Stop. Imported PDFs get the SOTA tag and land under “To review”."
+  />
+}

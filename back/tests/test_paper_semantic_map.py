@@ -7,12 +7,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from controllers import PaperSemanticMap
-from controllers.PaperQueryWriter import QueryError
 from controllers.PaperSemanticMap import (
     MAX_SUMMARY_CHARS,
     MAX_THEMES,
     MAX_THEMES_PER_PAPER,
     MIN_THEMES,
+    MapError,
     MapPaper,
     SemanticMap,
     build_map_prompt,
@@ -169,14 +169,14 @@ def test_parse_map_keeps_parent_of_used_sub_theme() -> None:
 )
 def test_parse_map_rejects_maps_without_assignment(answer: str) -> None:
     """
-    Fail with QueryError when no paper lands in a known theme
+    Fail with MapError when no paper lands in a known theme
 
     Args:
         answer (str): LLM answer
     Returns:
         None
     """
-    with pytest.raises(QueryError):
+    with pytest.raises(MapError):
         parse_map(answer, PAPERS)
 
 
@@ -221,7 +221,7 @@ def test_generate_map_rejects_bad_paper_lists(papers: List[MapPaper]) -> None:
         calls.append(prompt)
         return ""
 
-    with pytest.raises(QueryError):
+    with pytest.raises(MapError):
         generate_map(papers, llm, no_summary)
     assert calls == []
 
@@ -243,7 +243,7 @@ def test_map_round_trips_and_bad_storage_reads_as_none() -> None:
 
 def test_serialize_map_refuses_oversized_maps(monkeypatch: pytest.MonkeyPatch) -> None:
     """
-    Fail with QueryError when the map exceeds the storage limit
+    Fail with MapError when the map exceeds the storage limit
 
     Args:
         monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
@@ -252,7 +252,7 @@ def test_serialize_map_refuses_oversized_maps(monkeypatch: pytest.MonkeyPatch) -
     """
     monkeypatch.setattr(PaperSemanticMap, "MAX_STORED_BYTES", 10)
     semantic_map = SemanticMap(generated_at="2026-01-01", paths=[], themes=[], papers=[])
-    with pytest.raises(QueryError):
+    with pytest.raises(MapError):
         serialize_map(semantic_map)
 
 

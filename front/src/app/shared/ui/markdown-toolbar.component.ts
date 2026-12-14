@@ -67,6 +67,8 @@ export class MarkdownToolbarComponent {
   readonly files = input(false);
   /** Show app links (people, tags, projects, files, agenda). */
   readonly appLinks = input(false);
+  /** Asks the host to pick items to link (tasks, mail, post-its, files, people…). */
+  readonly pickLink = output();
   /** Asks the host to pick a file to embed as a preview card. */
   readonly embedFile = output();
   /** Asks the host to insert today's agenda. */
@@ -167,6 +169,13 @@ export class MarkdownToolbarComponent {
     },
   ];
   protected readonly linkItems: MenuItem[] = [
+    {
+      label: 'Task, mail, meeting…',
+      icon: 'pi pi-link',
+      command: (): void => {
+        this.pickLink.emit();
+      },
+    },
     {
       label: 'Person (@)',
       icon: 'pi pi-user',

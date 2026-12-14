@@ -3,6 +3,7 @@ import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { markedHighlight } from 'marked-highlight';
 import { buildSharedPath, encodeFileSegment, guessMime } from '@domain/files';
 import { backendUrl } from '../../core/api/api-client';
+import { appLinkIcon } from './app-links';
 import { highlightCode } from './highlight';
 
 /** Code languages rendered after the fact (diagrams), so left unhighlighted. */
@@ -127,6 +128,26 @@ function fileEmbed(href: string, label: string): string | false {
   );
 }
 
+/**
+ * Chip of an in-app link (person, post-it, task, mail…), with its kind's icon.
+ *
+ * @param token - Link token.
+ * @param label - Rendered label.
+ * @returns HTML, or `false` to render a plain link.
+ */
+function appLinkChip(token: Tokens.Link, label: string): string | false {
+  const icon = appLinkIcon(token.href);
+  if (icon === null) {
+    return false;
+  }
+  const title =
+    token.title === null || token.title === undefined ? '' : ` title="${escapeHtml(token.title)}"`;
+  return (
+    `<a class="app-link" href="${escapeHtml(token.href)}"${title}>` +
+    `<i class="${icon}" aria-hidden="true"></i>${label}</a>`
+  );
+}
+
 const marked = new Marked(
   markedHighlight({
     emptyLangClass: 'hljs',
@@ -142,6 +163,9 @@ const marked = new Marked(
     extensions: [BLOCK_MATH_EXTENSION, INLINE_MATH_EXTENSION],
     renderer: {
       image: (token) => fileEmbed(token.href, token.text),
+      link(token) {
+        return appLinkChip(token, this.parser.parseInline(token.tokens));
+      },
     },
   },
 );

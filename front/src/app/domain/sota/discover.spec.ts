@@ -1,6 +1,5 @@
 import {
   aiPaperContext,
-  aiQueryHits,
   defaultDiscoverRequest,
   discoverRange,
   isTextScope,
@@ -8,6 +7,7 @@ import {
   parseCandidate,
   parseSeedWork,
   periodStart,
+  rangeFilter,
   rankDiscoveries,
   seedPapers,
   subjectHits,
@@ -158,22 +158,9 @@ describe('discovery of related papers', () => {
     expect(aiPaperContext(many).split('\n')).toHaveLength(MAX_AI_SEED_PAPERS);
   });
 
-  it('tags AI query hits, merges duplicates across queries and drops library papers', () => {
-    const shared = parseCandidate(makeWork('W1', 'Shared work', [], [])).hit;
-    const only = parseCandidate(makeWork('W2', 'Second only', [], [])).hit;
-    const owned = parseCandidate(makeWork('W3', 'Owned work', [], [])).hit;
-    const library = [
-      { ...makePaper('2026-01-01', 'x'), info: { ...EMPTY_INFO, title: 'Owned work' } },
-    ];
-    const hits = aiQueryHits(
-      [
-        [shared, owned],
-        [only, shared],
-      ],
-      library,
+  it('filters OpenAlex works by publication period', () => {
+    expect(rangeFilter({ from: '2026-01-01', to: '2026-12-13' })).toBe(
+      'from_publication_date:2026-01-01,to_publication_date:2026-12-13',
     );
-    expect(hits.map((hit) => hit.info.title)).toEqual(['Shared work', 'Second only']);
-    expect(hits[0]?.reasons).toEqual(['AI query 1', 'AI query 2']);
-    expect(hits[1]?.reasons).toEqual(['AI query 2']);
   });
 });

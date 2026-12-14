@@ -241,6 +241,7 @@
                 [editor]="editor()"
                 [files]="true"
                 [appLinks]="true"
+                (pickLink)="showSmartLink.set(true)"
                 (embedFile)="showEmbedPicker.set(true)"
                 (insertAgenda)="insertAgenda()"
               />

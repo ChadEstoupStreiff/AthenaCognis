@@ -1,10 +1,7 @@
 import { computed, inject, Injectable, linkedSignal, signal } from '@angular/core';
 import {
-  aiPaperContext,
-  type AiQueryRun,
   applyResultFilters,
   combineHits,
-  type DiscoverRange,
   type DiscoverRequest,
   defaultDiscoverRequest,
   discoverRange,
@@ -30,12 +27,7 @@ import { FilesApi } from '../../core/files/files.api';
 import { JobsStore } from '../../core/jobs/jobs.store';
 import { NotifyService } from '../../core/notify/notify.service';
 import { SettingsStore } from '../../core/settings/settings.store';
-import { SotaAiSearch } from '../../core/sota/sota-ai-search';
-import {
-  type AiContextKind,
-  type DiscoverOutcome,
-  SotaDiscover,
-} from '../../core/sota/sota-discover';
+import { type DiscoverOutcome, SotaDiscover } from '../../core/sota/sota-discover';
 import { type SourceFailure, SotaSearch } from '../../core/sota/sota-search';
 import { SotaStorage } from '../../core/sota/sota-storage';
 import { TelemetryService } from '../../core/telemetry/telemetry.service';
@@ -68,20 +60,11 @@ export type ResultsOrigin =
       readonly seeds: number;
       readonly resolved: number;
       readonly topics: readonly SeedTopic[];
-      /** Run by the AI search. */
-      readonly ai: boolean;
-      /** Queries run by the AI, across rounds. */
-      readonly queries: readonly AiQueryRun[];
-      /** Markdown feedback of the AI on its search. */
-      readonly report: string | null;
-      /** Warnings of AI steps that failed without stopping the search. */
-      readonly notes: readonly string[];
     };
 
 /** One discovery to run. */
 interface DiscoveryRun {
   readonly request: DiscoverRequest;
-  readonly ai: boolean;
   /** Number of seed papers (0 for text scopes). */
   readonly seeds: number;
   /** Reason not to run, or null. */
@@ -106,27 +89,19 @@ const TEXT_REASONS: Readonly<Record<TextScope, string>> = {
  *
  * @param scope - Scope.
  * @param seeds - Number of seed papers.
- * @param untitled - The AI would get no title.
  * @returns Message, or null to run.
  */
-function seedBlocker(scope: PaperScope, seeds: number, untitled: boolean): string | null {
-  if (seeds === 0) {
-    return scope === 'recent'
-      ? 'No paper was added to the library in the last month.'
-      : 'The library is empty.';
+function seedBlocker(scope: PaperScope, seeds: number): string | null {
+  if (seeds > 0) {
+    return null;
   }
-  return untitled ? 'None of these papers has a title yet (Library → Find info).' : null;
+  return scope === 'recent'
+    ? 'No paper was added to the library in the last month.'
+    : 'The library is empty.';
 }
 
 /** Outcome shown while a discovery runs. */
-const EMPTY_OUTCOME: DiscoverOutcome = {
-  hits: [],
-  resolved: 0,
-  topics: [],
-  queries: [],
-  report: null,
-  notes: [],
-};
+const EMPTY_OUTCOME: DiscoverOutcome = { hits: [], resolved: 0, topics: [] };
 
 /**
  * Origin of the results of a discovery.
@@ -136,18 +111,8 @@ const EMPTY_OUTCOME: DiscoverOutcome = {
  * @returns Origin.
  */
 function discoverOrigin(run: DiscoveryRun, outcome: DiscoverOutcome): ResultsOrigin {
-  const { resolved, topics, queries, report, notes } = outcome;
-  return {
-    kind: 'discover',
-    request: run.request,
-    seeds: run.seeds,
-    ai: run.ai,
-    resolved,
-    topics,
-    queries,
-    report,
-    notes,
-  };
+  const { resolved, topics } = outcome;
+  return { kind: 'discover', request: run.request, seeds: run.seeds, resolved, topics };
 }
 
 const DEFAULT_FILTERS: SearchFilters = {
@@ -162,7 +127,6 @@ const DEFAULT_FILTERS: SearchFilters = {
 export class SearchStore {
   private readonly search = inject(SotaSearch);
   private readonly discoverer = inject(SotaDiscover);
-  private readonly aiSearch = inject(SotaAiSearch);
   private readonly settings = inject(SettingsStore);
   private readonly research = inject(ResearchStore);
   private readonly storage = inject(SotaStorage);
@@ -204,8 +168,6 @@ export class SearchStore {
   /** Combined hits of every loaded page. */
   private readonly hits = signal<readonly SearchHit[]>([]);
   readonly loading = signal(false);
-  /** Step of the running AI search (null when idle). */
-  readonly aiStatus = signal<string | null>(null);
   readonly failures = signal<readonly SourceFailure[]>([]);
   readonly exhausted = signal(true);
   /** Import state per hit key. */
@@ -277,12 +239,7 @@ export class SearchStore {
 
   /** Find papers related to the library, the papers added last month, the subject or a custom text. */
   async discover(): Promise<void> {
-    await this.runDiscovery(this.discoveryRun(false));
-  }
-
-  /** Let the paper-search AI write OpenAlex queries from the "Based on" selection, then run them. */
-  async discoverWithAi(): Promise<void> {
-    await this.runDiscovery(this.discoveryRun(true));
+    await this.runDiscovery(this.discoveryRun());
   }
 
   /** Load the next page of the current search. */
@@ -343,10 +300,9 @@ export class SearchStore {
   /**
    * Discovery of the current "Based on" selection.
    *
-   * @param ai - Let the AI write the queries.
    * @returns Run.
    */
-  private discoveryRun(ai: boolean): DiscoveryRun {
+  private discoveryRun(): DiscoveryRun {
     const request = this.discoverRequest();
     const library = this.research.papers();
     const range = discoverRange(request, new Date());
@@ -355,24 +311,17 @@ export class SearchStore {
       const text = scope === 'subject' ? this.subject() : request.custom.trim();
       return {
         request,
-        ai,
         seeds: 0,
         blocker: text === '' ? TEXT_BLOCKERS[scope] : null,
-        task: ai
-          ? () => this.runAiSearch(text, 'description', library, range)
-          : () => this.discoverer.bySubject(text, library, range, TEXT_REASONS[scope]),
+        task: () => this.discoverer.bySubject(text, library, range, TEXT_REASONS[scope]),
       };
     }
     const seeds = seedPapers(library, request.scope, new Date());
-    const context = aiPaperContext(seeds);
     return {
       request,
-      ai,
       seeds: seeds.length,
-      blocker: seedBlocker(request.scope, seeds.length, ai && context === ''),
-      task: ai
-        ? () => this.runAiSearch(context, 'papers', library, range)
-        : () => this.discoverer.discover(seeds, library, range),
+      blocker: seedBlocker(request.scope, seeds.length),
+      task: () => this.discoverer.discover(seeds, library, range),
     };
   }
 
@@ -400,28 +349,7 @@ export class SearchStore {
       this.error.set(error instanceof Error ? error.message : String(error));
     } finally {
       this.loading.set(false);
-      this.aiStatus.set(null);
     }
-  }
-
-  /**
-   * Run the iterative AI search, showing its steps.
-   *
-   * @param context - Description, or library paper list.
-   * @param kind - What the context is.
-   * @param library - Whole library (excluded from results).
-   * @param range - Publication days.
-   * @returns Outcome.
-   */
-  private runAiSearch(
-    context: string,
-    kind: AiContextKind,
-    library: readonly Paper[],
-    range: DiscoverRange,
-  ): Promise<DiscoverOutcome> {
-    return this.aiSearch.run({ context, kind }, library, range, (status) => {
-      this.aiStatus.set(status);
-    });
   }
 
   /**

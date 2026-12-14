@@ -1,6 +1,5 @@
 import { inject, Injectable } from '@angular/core';
 import {
-  type AiQueryRun,
   asArray,
   asJson,
   type Candidate,
@@ -27,22 +26,8 @@ export interface DiscoverOutcome {
   readonly resolved: number;
   /** Library topics used. */
   readonly topics: readonly SeedTopic[];
-  /** Queries run by the AI (AI search only). */
-  readonly queries: readonly AiQueryRun[];
-  /** Markdown feedback of the AI on its search (AI search only). */
-  readonly report: string | null;
-  /** Warnings of the AI steps that failed without stopping the search. */
-  readonly notes: readonly string[];
 }
 
-/** What the AI search context is: a free description, or a list of library papers. */
-export type AiContextKind = 'description' | 'papers';
-
-/** AI fields of a discovery run without the AI. */
-const NO_AI = { queries: [], report: null, notes: [] } as const satisfies Pick<
-  DiscoverOutcome,
-  'queries' | 'report' | 'notes'
->;
 /** OpenAlex OR-filters accept up to 100 values; keep URLs short. */
 const FILTER_BATCH = 50;
 const CANDIDATES_PER_QUERY = 50;
@@ -113,7 +98,6 @@ export class SotaDiscover {
       hits: rankDiscoveries(candidates, works, topics, library),
       resolved: works.length,
       topics,
-      ...NO_AI,
     };
   }
 
@@ -137,7 +121,6 @@ export class SotaDiscover {
       hits: subjectHits(candidates, library, reason),
       resolved: 0,
       topics: [],
-      ...NO_AI,
     };
   }
 

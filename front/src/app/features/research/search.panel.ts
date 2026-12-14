@@ -20,7 +20,6 @@ import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { TooltipModule } from 'primeng/tooltip';
 import {
   activeFilterCount,
-  type AiQueryRun,
   DISCOVER_PERIODS,
   DISCOVER_SCOPES,
   type DiscoverRequest,
@@ -34,9 +33,7 @@ import {
   SOURCE_LABELS,
 } from '@domain/sota';
 import { formatLocalDate } from '@domain/time';
-import { BrainIconComponent } from '../../shared/ui/brain-icon.component';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
-import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
 import { type SearchMode, SearchStore } from './search.store';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
 
@@ -59,9 +56,7 @@ const MIN_YEAR = 1900;
     TextareaModule,
     ToggleSwitchModule,
     TooltipModule,
-    BrainIconComponent,
     EmptyStateComponent,
-    MarkdownViewComponent,
   ],
   templateUrl: './search.panel.html',
   styleUrl: './search.panel.scss',
@@ -110,37 +105,6 @@ export class SearchPanelComponent {
   }
 
   /**
-   * Number of AI queries kept (not discarded).
-   *
-   * @param runs - AI queries run.
-   * @returns Count.
-   */
-  protected keptCount(runs: readonly AiQueryRun[]): number {
-    return runs.filter((run) => !run.discarded).length;
-  }
-
-  /**
-   * Number of AI search rounds run.
-   *
-   * @param runs - AI queries run.
-   * @returns Count.
-   */
-  protected roundCount(runs: readonly AiQueryRun[]): number {
-    return Math.max(0, ...runs.map((run) => run.round));
-  }
-
-  /**
-   * Outcome of an AI query: hit count, rejection, discard.
-   *
-   * @param run - AI query run.
-   * @returns Label.
-   */
-  protected runLabel(run: AiQueryRun): string {
-    const hits = run.total === null ? 'rejected by OpenAlex' : `${run.total.toLocaleString()} hits`;
-    return run.discarded ? `${hits} · discarded as off-topic` : hits;
-  }
-
-  /**
    * Show or hide the full abstract of a hit.
    *
    * @param key - Hit key.
@@ -174,14 +138,12 @@ export class SearchPanelComponent {
   }
 
   /**
-   * Whether a discovery of a kind is running.
+   * Whether a discovery is running.
    *
-   * @param ai - AI search (true) or OpenAlex search (false).
    * @returns Running.
    */
-  protected discoverLoading(ai: boolean): boolean {
-    const origin = this.store.origin();
-    return this.store.loading() && origin?.kind === 'discover' && origin.ai === ai;
+  protected discoverLoading(): boolean {
+    return this.store.loading() && this.store.origin()?.kind === 'discover';
   }
 
   /** Clear every result filter. */

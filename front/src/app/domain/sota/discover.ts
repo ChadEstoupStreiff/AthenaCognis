@@ -1,6 +1,6 @@
 import { shortOpenalexId } from './citations';
 import { type Paper, paperUploadDate } from './paper';
-import { combineHits, findInLibrary, openalexToHit, type SearchHit } from './search';
+import { findInLibrary, openalexToHit, type SearchHit } from './search';
 import { asArray, asJson, asText } from './sources';
 
 /** What the discovery is based on: library papers, the subject of the settings, or a typed text. */
@@ -315,18 +315,11 @@ export function aiPaperContext(papers: readonly Paper[]): string {
 }
 
 /**
- * Tag each query's hits with the query number, then interleave and merge duplicates.
+ * OpenAlex filter of a publication period.
  *
- * @param lists - Hits of each AI query, in query order.
- * @param papers - Library (excluded).
- * @returns Hits, reasons `AI query N` (several when found by several queries).
+ * @param range - Publication days.
+ * @returns Filter.
  */
-export function aiQueryHits(
-  lists: readonly (readonly SearchHit[])[],
-  papers: readonly Paper[],
-): SearchHit[] {
-  const tagged = lists.map((list, index) =>
-    list.map((hit) => ({ ...hit, reasons: [`AI query ${String(index + 1)}`] })),
-  );
-  return combineHits(tagged).filter((hit) => findInLibrary(hit, papers) === null);
+export function rangeFilter(range: DiscoverRange): string {
+  return `from_publication_date:${range.from},to_publication_date:${range.to}`;
 }

@@ -98,11 +98,6 @@
           related first.
         }
       }
-      <span class="ai-hint">
-        <ac-brain-icon /> AI search: the AI configured in Settings → AI (Paper search) reads the
-        same selection, writes OpenAlex queries, judges their results and refines them over a few
-        rounds, then writes a feedback of its search.
-      </span>
     </p>
     <div class="row filters">
       <label class="years">
@@ -162,22 +157,9 @@
         type="submit"
         label="Find related papers"
         icon="pi pi-search"
-        [loading]="discoverLoading(false)"
+        [loading]="discoverLoading()"
         [disabled]="store.loading()"
       />
-      <p-button
-        type="button"
-        label="AI search"
-        severity="help"
-        [loading]="discoverLoading(true)"
-        [disabled]="store.loading()"
-        pTooltip="Let the AI search OpenAlex from the “Based on” selection, refine its queries, then explain what it found."
-        (onClick)="store.discoverWithAi()"
-      >
-        @if (!discoverLoading(true)) {
-          <ac-brain-icon class="p-button-icon p-button-icon-left" />
-        }
-      </p-button>
     </div>
     @if (store.discoverRequest().scope === 'custom') {
       <textarea
@@ -186,7 +168,7 @@
         class="custom"
         [rows]="2"
         [autoResize]="true"
-        placeholder="Keywords or Boolean query (Find related papers), or a description of what to find (AI search)"
+        placeholder="Keywords or Boolean query"
         [ngModel]="store.discoverRequest().custom"
         (ngModelChange)="setDiscover({ custom: $event })"
         aria-label="Custom search text"
@@ -212,8 +194,6 @@
       <strong>{{ store.results().length }}</strong>
       @if (origin.kind === 'search') {
         result(s) for “{{ origin.query.text }}”
-      } @else if (origin.ai) {
-        paper(s) found by the AI search
       } @else if (origin.request.scope === 'subject') {
         paper(s) matching your subject
       } @else if (origin.request.scope === 'custom') {
@@ -363,38 +343,6 @@
         {{ topic.name }} ({{ topic.count }}){{ last ? '' : ' · ' }}
       }
     </p>
-  }
-  @if (store.aiStatus(); as status) {
-    <p class="ac-muted ai-status"><i class="pi pi-spin pi-spinner"></i>{{ status }}</p>
-  }
-  @if (origin.kind === 'discover' && origin.queries.length > 0) {
-    <details class="ai-recap" open>
-      <summary>
-        <ac-brain-icon /> AI search recap
-        <span class="ac-muted">
-          · {{ keptCount(origin.queries) }} / {{ origin.queries.length }} queries kept ·
-          {{ roundCount(origin.queries) }} round(s)
-        </span>
-      </summary>
-      @if (origin.report) {
-        <ac-markdown-view class="ai-report" [source]="origin.report" />
-      }
-      <ol class="ac-muted ai-queries">
-        @for (run of origin.queries; track run.number) {
-          <li [class.discarded]="run.discarded">
-            <span class="reason">AI query {{ run.number }}</span>
-            <span class="round">round {{ run.round }}</span>
-            <code>{{ run.query }}</code>
-            <span class="hits-count">{{ runLabel(run) }}</span>
-          </li>
-        }
-      </ol>
-    </details>
-  }
-  @if (origin.kind === 'discover') {
-    @for (note of origin.notes; track $index) {
-      <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ note }}</p>
-    }
   }
   @if (store.error(); as error) {
     <p class="failure"><i class="pi pi-exclamation-triangle"></i>{{ error }}</p>

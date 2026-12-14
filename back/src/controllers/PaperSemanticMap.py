@@ -2,14 +2,13 @@
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
-from controllers.PaperQueryWriter import LlmCall, QueryError
-from controllers.PaperSearchReview import parse_json_object
 from controllers.SummarizeManager import SummaryRecord
 from db import StockPile, get_db
 from tools.prompts import render
@@ -36,8 +35,37 @@ MAX_STORED_BYTES = 60_000
 NO_SUMMARY = "(no summary)"
 
 SummaryLookup = Callable[[str], Optional[SummaryRecord]]
+LlmCall = Callable[[str], str]
+JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
 
 logger = logging.getLogger(__name__)
+
+
+class MapError(Exception):
+    """The papers or the AI answer cannot make a semantic map."""
+
+
+def parse_json_object(answer: str) -> Dict[str, object]:
+    """
+    Extract the first JSON object of an LLM answer
+
+    Args:
+        answer (str): raw LLM answer
+    Returns:
+        Dict[str, object]: decoded object
+    Raises:
+        MapError: when the answer holds no JSON object
+    """
+    match = JSON_OBJECT.search(answer)
+    if match is None:
+        raise MapError("The AI answer holds no JSON object.")
+    try:
+        value = json.loads(match.group(0))
+    except json.JSONDecodeError as error:
+        raise MapError("The AI answer is not valid JSON.") from error
+    if not isinstance(value, dict):
+        raise MapError("The AI answer is not a JSON object.")
+    return value
 
 
 class MapPaper(BaseModel):
@@ -272,7 +300,7 @@ def parse_map(answer: str, papers: List[MapPaper]) -> Tuple[List[MapTheme], List
     Returns:
         Tuple[List[MapTheme], List[MapAssignment]]: themes, assignments
     Raises:
-        QueryError: when the answer holds no usable theme or assignment
+        MapError: when the answer holds no usable theme or assignment
     """
     decoded = parse_json_object(answer)
     themes = nest_themes(raw_themes(decoded.get("themes")))
@@ -280,7 +308,7 @@ def parse_map(answer: str, papers: List[MapPaper]) -> Tuple[List[MapTheme], List
         decoded.get("papers"), papers, {theme.id for theme in themes}
     )
     if not assignments:
-        raise QueryError("The AI put no paper in any theme.")
+        raise MapError("The AI put no paper in any theme.")
     return used_themes(themes, assignments), assignments
 
 
@@ -293,14 +321,14 @@ def check_papers(papers: List[MapPaper]) -> None:
     Returns:
         None
     Raises:
-        QueryError: when the paper list cannot make a map
+        MapError: when the paper list cannot make a map
     """
     if len(papers) < MIN_MAP_PAPERS:
-        raise QueryError(f"A map needs at least {MIN_MAP_PAPERS} papers.")
+        raise MapError(f"A map needs at least {MIN_MAP_PAPERS} papers.")
     if len(papers) > MAX_MAP_PAPERS:
-        raise QueryError(f"A map holds at most {MAX_MAP_PAPERS} papers.")
+        raise MapError(f"A map holds at most {MAX_MAP_PAPERS} papers.")
     if len({paper.path for paper in papers}) != len(papers):
-        raise QueryError("The same paper is listed twice.")
+        raise MapError("The same paper is listed twice.")
 
 
 def generate_map(
@@ -316,7 +344,7 @@ def generate_map(
     Returns:
         SemanticMap: map, dated now
     Raises:
-        QueryError: when the papers or the answer are unusable, or the map too large to store
+        MapError: when the papers or the answer are unusable, or the map too large to store
     """
     check_papers(papers)
     answer = llm(build_map_prompt(papers, summaries))
@@ -341,11 +369,11 @@ def serialize_map(semantic_map: SemanticMap) -> str:
     Returns:
         str: compact JSON
     Raises:
-        QueryError: when the map is too large to store
+        MapError: when the map is too large to store
     """
     encoded = semantic_map.json(separators=(",", ":"))
     if len(encoded.encode("utf-8")) > MAX_STORED_BYTES:
-        raise QueryError("The map is too large to store: use fewer papers.")
+        raise MapError("The map is too large to store: use fewer papers.")
     return encoded
 
 
@@ -358,7 +386,7 @@ def save_map(semantic_map: SemanticMap) -> None:
     Returns:
         None
     Raises:
-        QueryError: when the map is too large to store
+        MapError: when the map is too large to store
     """
     encoded = serialize_map(semantic_map)
     db = get_db()

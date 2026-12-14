@@ -50,9 +50,23 @@ describe('renderMarkdown extensions', () => {
 
   it('opens only external links in a new tab', () => {
     const html = renderMarkdown('[in](/people/1) [out](https://example.com)');
-    expect(html).toContain('<a href="/people/1">in</a>');
+    expect(html).toContain('href="/people/1"');
+    expect(html).not.toMatch(/href="\/people\/1"[^>]*target/);
     expect(html).toContain('target="_blank"');
     expect(isInternalLink('/raw/x.png')).toBe(false);
+  });
+
+  it('renders in-app links as chips with their kind icon', () => {
+    const html = renderMarkdown('[@Ann](/people/1) [Plan](/f/2026-11-24/notes/plan.md "Plan")');
+    expect(html).toContain(
+      '<a class="app-link" href="/people/1"><i class="pi pi-users" aria-hidden="true"></i>@Ann</a>',
+    );
+    expect(html).toContain('<i class="pi pi-pen-to-square" aria-hidden="true"></i>Plan</a>');
+    expect(html).toContain('title="Plan"');
+  });
+
+  it('keeps external links plain', () => {
+    expect(renderMarkdown('[out](https://example.com)')).not.toContain('app-link');
   });
 
   it('keeps sized images and captions', () => {

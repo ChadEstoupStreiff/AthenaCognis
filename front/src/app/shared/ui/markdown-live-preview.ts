@@ -9,6 +9,7 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import type { SyntaxNodeRef } from '@lezer/common';
+import { appLinkIcon } from '../text/app-links';
 import { imageSource } from '../text/markdown';
 
 const HEADING_NODE = /^(?:ATX|Setext)Heading([1-6])$/;
@@ -129,6 +130,38 @@ class RuleWidget extends WidgetType {
    */
   override eq(): boolean {
     return true;
+  }
+}
+
+/** Kind icon shown in place of the `[` of an in-app link. */
+class AppLinkIconWidget extends WidgetType {
+  /**
+   * @param icon - PrimeIcons class.
+   */
+  constructor(private readonly icon: string) {
+    super();
+  }
+
+  /**
+   * Same icon renders the same element.
+   *
+   * @param other - Other widget.
+   * @returns Whether both are equal.
+   */
+  override eq(other: AppLinkIconWidget): boolean {
+    return other.icon === this.icon;
+  }
+
+  /**
+   * Render the icon.
+   *
+   * @returns Element.
+   */
+  toDOM(): HTMLElement {
+    const icon = document.createElement('i');
+    icon.className = `${this.icon} cm-lp-applink-icon`;
+    icon.setAttribute('aria-hidden', 'true');
+    return icon;
   }
 }
 
@@ -313,6 +346,37 @@ function renderListMark(collector: DecorationCollector, node: SyntaxNodeRef): vo
   }
 }
 
+/**
+ * Icon of a `Link` node pointing into the app.
+ *
+ * @param collector - Collector.
+ * @param link - `Link` node.
+ * @returns PrimeIcons class, or `null` for other links.
+ */
+function linkIcon(collector: DecorationCollector, link: SyntaxNodeRef): string | null {
+  const url = link.node.getChild('URL');
+  return url === null ? null : appLinkIcon(collector.text(url.from, url.to));
+}
+
+/**
+ * Hide a link mark; the opening `[` of an in-app link becomes its kind icon.
+ *
+ * @param collector - Collector.
+ * @param node - `LinkMark` node.
+ */
+function renderLinkMark(collector: DecorationCollector, node: SyntaxNodeRef): void {
+  const link = node.node.parent;
+  if (link?.name !== 'Link') {
+    return;
+  }
+  const icon = node.from === link.from ? linkIcon(collector, link) : null;
+  if (icon === null) {
+    collector.hide(node.from, node.to);
+    return;
+  }
+  collector.widget(node.from, node.to, new AppLinkIconWidget(icon));
+}
+
 /** Renders the syntax of one node type. */
 type SyntaxRenderer = (collector: DecorationCollector, node: SyntaxNodeRef) => void;
 
@@ -337,7 +401,7 @@ const SYNTAX_RENDERERS: Readonly<Record<string, SyntaxRenderer>> = {
   EmphasisMark: hideMark(false),
   StrikethroughMark: hideMark(false),
   CodeMark: hideMark(false),
-  LinkMark: hideMark(false, 'Link'),
+  LinkMark: renderLinkMark,
   URL: hideMark(false, 'Link'),
   LinkTitle: hideMark(false, 'Link'),
   Image: renderImage,
@@ -387,7 +451,8 @@ function renderStyle(collector: DecorationCollector, node: SyntaxNodeRef): void 
   if (inline !== undefined) {
     collector.mark(node.from, node.to, inline);
   } else if (node.name === 'Link') {
-    collector.mark(node.from, node.to, 'cm-lp-link');
+    const isAppLink = linkIcon(collector, node) !== null;
+    collector.mark(node.from, node.to, isAppLink ? 'cm-lp-link cm-lp-applink' : 'cm-lp-link');
   } else if (node.name === 'CodeInfo') {
     collector.mark(node.from, node.to, 'cm-lp-codeinfo');
   }
@@ -493,6 +558,18 @@ const LIVE_PREVIEW_THEME = EditorView.theme({
   '.cm-lp-link, .cm-lp-link *': {
     color: 'var(--p-primary-color, #3b82f6)',
     textDecoration: 'underline',
+  },
+  '.cm-lp-applink, .cm-lp-applink *': { textDecoration: 'none' },
+  '.cm-lp-applink': {
+    padding: '1px 8px',
+    border: '1px solid var(--ac-panel-border, rgba(127, 127, 127, 0.3))',
+    borderRadius: '999px',
+    backgroundColor: 'color-mix(in srgb, var(--p-primary-color, #3b82f6) 8%, transparent)',
+  },
+  '.cm-lp-applink-icon': {
+    marginRight: '4px',
+    fontSize: '0.8em',
+    color: 'var(--ac-muted, currentColor)',
   },
   '.cm-lp-quote': {
     borderLeft: '3px solid color-mix(in srgb, currentColor 30%, transparent)',

@@ -49,8 +49,9 @@
         ><i class="pi pi-book"></i> Library
         <span class="count">{{ store.papers().length }}</span></p-tab
       >
-      <p-tab value="map"><i class="pi pi-share-alt"></i> Citation &amp; relation map</p-tab>
-      <p-tab value="search"><i class="pi pi-globe"></i> Search papers</p-tab>
+      <p-tab value="map"><i class="pi pi-share-alt"></i> Relations</p-tab>
+      <p-tab value="search"><i class="pi pi-globe"></i> Discover</p-tab>
+      <p-tab value="ai"><i class="pi pi-sparkles"></i> AI search</p-tab>
     </p-tablist>
     <p-tabpanels>
       <p-tabpanel value="library">
@@ -67,6 +68,11 @@
       </p-tabpanel>
       <p-tabpanel value="search">
         <ac-research-search (open)="openPaper($event)" />
+      </p-tabpanel>
+      <p-tabpanel value="ai">
+        @if (activeTab() === 'ai') {
+          <ac-research-ai-search (open)="openPaper($event)" />
+        }
       </p-tabpanel>
     </p-tabpanels>
   </p-tabs>

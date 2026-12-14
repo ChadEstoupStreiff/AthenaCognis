@@ -246,12 +246,21 @@
   @if (appLinks()) {
     <button
       type="button"
-      class="tool wide"
-      pTooltip="Link a person, tag, project, file or agenda"
-      aria-label="Link into the app"
+      class="tool"
+      pTooltip="Link a task, mail, post-it, file, person, project, meeting or time entry"
+      aria-label="Link an item"
+      (click)="pickLink.emit()"
+    >
+      <i class="pi pi-at" aria-hidden="true"></i>
+    </button>
+    <button
+      type="button"
+      class="tool"
+      pTooltip="More links: person, tag, project, file, embed, agenda"
+      aria-label="More links"
       (click)="linkMenu.toggle($event)"
     >
-      <i class="pi pi-at" aria-hidden="true"></i><i class="pi pi-angle-down caret"></i>
+      <i class="pi pi-angle-down caret" aria-hidden="true"></i>
     </button>
     <p-menu #linkMenu [model]="linkItems" [popup]="true" appendTo="body" />
   }

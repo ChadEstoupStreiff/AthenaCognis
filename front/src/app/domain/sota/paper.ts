@@ -60,8 +60,8 @@ export type StatusFilter = 'All' | PaperStatus;
 /** Status filters in display order. */
 export const STATUS_FILTERS: readonly StatusFilter[] = [
   'All',
-  'To review',
   'Validated',
+  'To review',
   'Missing info',
 ];
 

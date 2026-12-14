@@ -136,6 +136,7 @@ class ModelCaller:
         cancel_event: Event,
         thinking_callback: Optional[Callable[[str], None]] = None,
         effort: ThinkingEffort = DEFAULT_EFFORT,
+        setting_prefix: str = CHAT_PREFIX,
     ) -> None:
         """
         Pick the protocol for this answer
@@ -149,12 +150,14 @@ class ModelCaller:
             cancel_event (Event): stops the stream when set
             thinking_callback (Optional[Callable[[str], None]]): receives the model's reasoning
             effort (ThinkingEffort): thinking effort of this answer
+            setting_prefix (str): task prefix of the routing settings (chat by default)
         Returns:
             None
         """
         self.tools = tools
+        self.setting_prefix = setting_prefix
         self.ask = ask
-        self.routing: Routing = routing or read_routing(CHAT_PREFIX)
+        self.routing: Routing = routing or read_routing(setting_prefix)
         self.native = (
             bool(tools) and bool(get_setting(NATIVE_TOOLS_SETTING, True)) and not uses_text_protocol(*self.routing)
         )
@@ -210,7 +213,7 @@ class ModelCaller:
             ChatTurn: provider answer
         """
         return request_chat_turn(
-            CHAT_PREFIX,
+            self.setting_prefix,
             conversation,
             tool_specs(self.tools) if self.native else None,
             stream_callback=self._stream_callback,

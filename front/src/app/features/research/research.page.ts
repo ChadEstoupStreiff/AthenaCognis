@@ -8,6 +8,7 @@ import { TabsModule } from 'primeng/tabs';
 import type { Paper } from '@domain/sota';
 import { CatalogStore } from '../../core/catalog/catalog.store';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
+import { AiSearchPanelComponent } from './ai-search.panel';
 import { CiteDialogComponent } from './cite-dialog.component';
 import { ExportDialogComponent } from './export-dialog.component';
 import { ImportDialogComponent } from './import-dialog.component';
@@ -20,9 +21,9 @@ import { ResearchStore } from './research.store';
 import { SearchPanelComponent } from './search.panel';
 
 /** Tab of the page. */
-type ResearchTab = 'library' | 'map' | 'search';
+type ResearchTab = 'library' | 'map' | 'search' | 'ai';
 
-const TABS: readonly ResearchTab[] = ['library', 'map', 'search'];
+const TABS: readonly ResearchTab[] = ['library', 'map', 'search', 'ai'];
 
 /**
  * Tab named by a query parameter.
@@ -44,6 +45,7 @@ function toTab(value: unknown): ResearchTab {
     SelectModule,
     TabsModule,
     EmptyStateComponent,
+    AiSearchPanelComponent,
     CiteDialogComponent,
     ExportDialogComponent,
     ImportDialogComponent,
