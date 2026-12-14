@@ -30,15 +30,24 @@
   gap: 5px;
 }
 
-// Phone and tablet: a bare wrench icon, no caption, counts or frame.
+// AI pill: thinking effort and plan mode after the model.
+.badge {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  padding-left: 6px;
+  border-left: 1px solid currentColor;
+}
+
+// Phone and tablet: bare icons (wrench, AI chip and its badges), no caption, counts or frame; width fits the icons.
 @include r.handheld {
   .toggle {
     justify-content: center;
-    width: 32px;
+    min-width: 32px;
     height: 32px;
-    padding: 0;
+    padding: 0 6px;
     border-color: transparent;
-    border-radius: 50%;
+    border-radius: 999px;
     font-size: 1rem;
   }
 

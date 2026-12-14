@@ -70,11 +70,13 @@ import { AGENDA_SOURCE, agendaMarkdown } from './note-agenda';
 import { NoteCompletions } from './note-completions';
 import { type ExportFormat, NoteExport } from './note-export';
 import { NoteHistoryDialogComponent } from './note-history-dialog.component';
-import { filterNotes, groupNotesByDay, splitPinned } from './note-list';
+import { NoteFeed } from './note-feed';
+import { filterPinnedNotes, groupNotesByDay } from './note-list';
 import { fileMarkdown, smartLinkMarkdown } from './note-references';
 import { NoteRelations } from './note-relations';
 import { NoteScrollSync } from './note-scroll-sync';
 import { SearchHistoryDirective } from '../../shared/search/search-history.directive';
+import { InViewDirective } from '../../shared/directives/in-view.directive';
 import { readPref, writePref } from '../../core/device/device-prefs';
 
 /** Editor layouts. */
@@ -97,6 +99,8 @@ const MAX_NOTE_BYTES = 5_242_880;
 const DAY_MS = 86_400_000;
 const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 const OUTLINE_INDENT_PX = 12;
+/** Wait after the last keystroke before searching post-its on the server. */
+const SEARCH_DEBOUNCE_MS = 250;
 const AI_CONTEXT =
   'This is a markdown note: keep markdown formatting, use bullet points and emojis when useful.';
 const LAYOUTS = [
@@ -143,6 +147,7 @@ function messageOf(error: unknown): string | undefined {
   selector: 'ac-notes-page',
   imports: [
     SearchHistoryDirective,
+    InViewDirective,
     NgTemplateOutlet,
     FormsModule,
     ButtonModule,
@@ -268,12 +273,10 @@ export class NotesPage {
     },
   ];
 
-  /** Every note (assets in `notes/<note>/assets` are skipped). */
-  protected readonly notes = resource({
-    params: () => ({ version: this.sync.version('notes')() }),
-    loader: async () =>
-      (await this.files.folderFiles(NOTES_FOLDER)).filter((path) => isSharedFilePath(path)),
-  });
+  /** Unpinned Markdown files (any folder) matching the search, newest first, loaded page by page. */
+  protected readonly feed = new NoteFeed((query, offset, limit) =>
+    this.files.notePage(query, offset, limit),
+  );
   /** Pinned files (all kinds; intersected with notes). */
   private readonly pinnedResource = resource({
     params: () => ({ version: this.sync.version('pinned')() }),
@@ -282,17 +285,12 @@ export class NotesPage {
   protected readonly pinnedSet = computed<ReadonlySet<string>>(
     () => new Set(this.pinnedResource.hasValue() ? this.pinnedResource.value() : []),
   );
-  /** Notes matching the search, split into pinned and the rest. */
-  private readonly matchingNotes = computed(() =>
-    splitPinned(
-      filterNotes(this.notes.hasValue() ? this.notes.value() : [], this.query()),
-      this.pinnedSet(),
-    ),
+  /** Pinned post-its matching the search, by name. */
+  protected readonly pinnedNotes = computed(() =>
+    filterPinnedNotes(this.pinnedSet(), this.query()),
   );
-  /** Pinned notes matching the search, by name. */
-  protected readonly pinnedNotes = computed(() => this.matchingNotes().pinned);
-  /** Unpinned notes matching the search, grouped by day, newest first. */
-  protected readonly noteDays = computed(() => groupNotesByDay(this.matchingNotes().others));
+  /** Loaded unpinned post-its, grouped by day, newest first. */
+  protected readonly noteDays = computed(() => groupNotesByDay(this.feed.paths()));
 
   /**
    * Store a pasted, dropped or picked file in `notes/<note name>/assets` of the current note.
@@ -342,6 +340,18 @@ export class NotesPage {
       const path = this.notePath();
       untracked(() => void this.load(path));
     });
+    effect((onCleanup) => {
+      const query = this.query().trim();
+      this.sync.version('notes')();
+      this.sync.version('pinned')();
+      const timer = setTimeout(
+        () => void this.reloadNotes(query),
+        query === '' ? 0 : SEARCH_DEBOUNCE_MS,
+      );
+      onCleanup(() => {
+        clearTimeout(timer);
+      });
+    });
     effect(() => {
       if (this.create() === '1') {
         untracked(() => void this.createNote());
@@ -355,6 +365,28 @@ export class NotesPage {
     inject(DestroyRef).onDestroy(() => {
       this.scrollSync.detach();
     });
+  }
+
+  /**
+   * Load the post-it list again for a search.
+   *
+   * @param query - Search text.
+   */
+  private async reloadNotes(query: string): Promise<void> {
+    try {
+      await this.feed.reload(query);
+    } catch (error) {
+      this.notify.error('Post-its not loaded.', messageOf(error));
+    }
+  }
+
+  /** Load the next page of post-its (list scrolled to its end). */
+  protected async loadMoreNotes(): Promise<void> {
+    try {
+      await this.feed.loadMore();
+    } catch (error) {
+      this.notify.error('More post-its not loaded.', messageOf(error));
+    }
   }
 
   /** Restore the even editor / preview split. */

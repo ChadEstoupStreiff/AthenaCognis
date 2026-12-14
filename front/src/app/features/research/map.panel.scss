@@ -53,6 +53,15 @@
   font-size: calc(12px * var(--ac-font-scale));
 }
 
+.warning {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  color: var(--p-orange-500);
+  font-size: calc(12px * var(--ac-font-scale));
+}
+
 /* Height set by acFillHeight: graph and details fill the page below the controls. */
 .stage {
   display: grid;
@@ -152,6 +161,12 @@
   &[data-relation='ai'] {
     background: color-mix(in srgb, var(--p-orange-400) 18%, transparent);
     color: var(--p-orange-600);
+  }
+
+  &[data-relation='theme'],
+  &[data-relation='paper'] {
+    background: color-mix(in srgb, var(--p-primary-color) 15%, transparent);
+    color: var(--p-primary-color);
   }
 }
 

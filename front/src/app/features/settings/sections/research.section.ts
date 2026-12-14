@@ -14,10 +14,10 @@ import { SettingsSection } from './settings-section';
     <section
       class="group"
       id="research"
-      data-keywords="papers articles openalex discover subject query science literature"
+      data-keywords="papers articles openalex discover subject query science literature semantic map themes mind"
     >
       <h2>Research</h2>
-      <ac-ai-routing [tasks]="['research']" />
+      <ac-ai-routing [tasks]="['research', 'research_map']" />
       <div class="row stacked" data-keywords="topic query keywords boolean openalex">
         <div class="label">
           <strong>My subject</strong

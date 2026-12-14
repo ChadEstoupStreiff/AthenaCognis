@@ -60,6 +60,7 @@ describe('answer tokens', () => {
     expect(chatTokensSummary([message(null)])).toBeNull();
     const summary = chatTokensSummary([message(USED)]);
     expect(summary?.label).toBe('12.4k tokens used');
+    expect(summary?.short).toBe('12.4k tokens');
     expect(summary?.detail).toContain('Thinking: 1.2k');
   });
 });

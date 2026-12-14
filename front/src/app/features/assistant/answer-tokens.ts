@@ -5,8 +5,10 @@ const NO_TOKENS: ChatAnswerTokens = { input: 0, thinking: 0, actions: 0, text: 0
 
 /** Total tokens of a conversation, shown under the context gauge. */
 export interface ChatTokensSummary {
-  /** Short label, e.g. `152k tokens used`. */
+  /** Label, e.g. `152k tokens used`. */
   readonly label: string;
+  /** Compact label for phones and tablets, e.g. `152k tokens`. */
+  readonly short: string;
   /** Breakdown shown on hover. */
   readonly detail: string;
 }
@@ -92,5 +94,6 @@ export function chatTokensSummary(messages: readonly ChatMessage[]): ChatTokensS
     `Actions: ${formatTokens(sum.actions)}`,
     `Text: ${formatTokens(sum.text)}`,
   ].join('\n');
-  return { label: `${formatTokens(total)} tokens used`, detail };
+  const tokens = `${formatTokens(total)} tokens`;
+  return { label: `${tokens} used`, short: tokens, detail };
 }

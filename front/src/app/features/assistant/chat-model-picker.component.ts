@@ -139,13 +139,6 @@ export function effortLabelOf(effort: ThinkingEffort): string {
       gap: 2px;
       max-width: 220px;
     }
-    .badge {
-      display: inline-flex;
-      gap: 3px;
-      align-items: center;
-      padding-left: 6px;
-      border-left: 1px solid currentColor;
-    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

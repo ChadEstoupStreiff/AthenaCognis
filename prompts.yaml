@@ -291,6 +291,29 @@ research:
     2 to 4 queries or keywords worth trying in Search, each in `backticks`.
 
     Under 300 words. Base every claim on the results above: invent no paper. Answer with the Markdown only.
+  # Semantic map of the research library (Research → Map → Semantic).
+  # Placeholders: {papers} one block per paper ("[n] title (year)", keywords, summary excerpt),
+  # {count} number of papers, {min_themes} / {max_themes} theme count range, {max_per_paper} themes per paper.
+  semantic_map: |-
+    <papers>
+    {papers}
+    </papers>
+
+    These {count} papers form a researcher's library. Build a semantic mind map of their content: the themes they share (research questions, methods, materials, applications, findings), so the researcher sees at a glance how the library is organized.
+
+    - Write between {min_themes} and {max_themes} themes. A theme has a short label (2-5 words, the field's own terms), a one-sentence description, and an optional parent theme: use a parent only to nest a sub-theme under a broader theme, one level deep at most.
+    - Assign each paper to the 1 to {max_per_paper} themes it really contributes to, most relevant first, by its number [n]. Every paper gets at least one theme.
+    - Prefer themes shared by several papers; a theme with one paper only is worth it for an outlier.
+    - Base everything on the titles, keywords and summaries above: invent nothing.
+
+    Answer with a JSON object only. Example:
+    {"themes": [{"id": "T1", "label": "Ex vivo MRI", "parent": null, "description": "Imaging of fixed brain tissue."}, {"id": "T2", "label": "Diffusion tractography", "parent": "T1", "description": "Fiber tracking from diffusion MRI."}], "papers": [{"paper": 1, "themes": ["T2", "T1"]}]}
+  # One paper of semantic_map. Placeholders: {number} paper number, {title}, {year} " (year)" or empty,
+  # {keywords}, {summary} summary excerpt ("(no summary)" when none).
+  map_paper: |-
+    [{number}] {title}{year}
+    Keywords: {keywords}
+    Summary: {summary}
   intro_description: |-
     The researcher describes their research
   intro_papers: |-

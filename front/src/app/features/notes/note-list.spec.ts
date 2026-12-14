@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterNotes, groupNotesByDay, splitPinned } from './note-list';
+import { filterNotes, groupNotesByDay, filterPinnedNotes } from './note-list';
 
 const OLD = '/shared/2026-10-01/notes/meeting.md';
 const NEW_A = '/shared/2026-11-25/notes/2026-11-25_09-00-00.md';
@@ -34,15 +34,19 @@ describe('groupNotesByDay', () => {
   });
 });
 
-describe('splitPinned', () => {
-  it('moves pinned notes out, sorted by name', () => {
-    expect(splitPinned([OLD, NEW_A, IDEAS, NEW_B], new Set([OLD, IDEAS, '/shared/x.md']))).toEqual({
-      pinned: [OLD, IDEAS],
-      others: [NEW_A, NEW_B],
-    });
+describe('filterPinnedNotes', () => {
+  it('keeps Markdown files of any folder, sorted by name', () => {
+    const upload = '/shared/2026-11-03/uploads/a.md';
+    const image = '/shared/2026-11-03/notes/b.png';
+    expect(filterPinnedNotes([OLD, NEW_A, IDEAS, upload, image, '/shared/x.md'], '')).toEqual([
+      NEW_A,
+      upload,
+      OLD,
+      IDEAS,
+    ]);
   });
 
-  it('keeps everything unpinned without pins', () => {
-    expect(splitPinned([OLD, IDEAS], new Set())).toEqual({ pinned: [], others: [OLD, IDEAS] });
+  it('applies the search', () => {
+    expect(filterPinnedNotes(new Set([OLD, IDEAS]), 'ideas')).toEqual([IDEAS]);
   });
 });

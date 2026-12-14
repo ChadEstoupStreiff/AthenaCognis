@@ -1,13 +1,5 @@
 import { fileNameOf, parseSharedPath } from '@domain/files';
 
-/** Notes split into pinned ones and the rest. */
-export interface PinnedSplit {
-  /** Pinned note paths, by name. */
-  readonly pinned: readonly string[];
-  /** Unpinned note paths, in input order. */
-  readonly others: readonly string[];
-}
-
 /** Notes of one day. */
 export interface NoteDay {
   /** Day `YYYY-MM-DD`. */
@@ -17,6 +9,7 @@ export interface NoteDay {
 }
 
 const TOKEN_SEPARATOR = /\s+/;
+const NOTE_EXTENSION = '.md';
 
 /**
  * Day of a note path.
@@ -67,17 +60,17 @@ export function groupNotesByDay(paths: readonly string[]): NoteDay[] {
 }
 
 /**
- * Split notes into pinned ones (sorted by name) and the rest.
+ * Pinned Markdown files (any folder) matching the search, sorted by name.
  *
- * @param paths - Note paths.
- * @param pinned - Pinned file paths.
- * @returns Pinned and unpinned notes.
+ * @param pinned - Pinned file paths (all kinds).
+ * @param query - Search text.
+ * @returns Pinned post-it paths.
  */
-export function splitPinned(paths: readonly string[], pinned: ReadonlySet<string>): PinnedSplit {
-  return {
-    pinned: paths
-      .filter((path) => pinned.has(path))
-      .sort((left, right) => fileNameOf(left).localeCompare(fileNameOf(right))),
-    others: paths.filter((path) => !pinned.has(path)),
-  };
+export function filterPinnedNotes(pinned: Iterable<string>, query: string): string[] {
+  const notes = [...pinned].filter((path) => {
+    return parseSharedPath(path)?.name.toLowerCase().endsWith(NOTE_EXTENSION) === true;
+  });
+  return filterNotes(notes, query).sort((left, right) =>
+    fileNameOf(left).localeCompare(fileNameOf(right)),
+  );
 }

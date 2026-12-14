@@ -38,14 +38,16 @@
             ariaLabel="Hops"
         /></label>
       }
-      <label class="inline"
-        ><p-toggleswitch
-          [ngModel]="timeline()"
-          (ngModelChange)="timeline.set($event)"
-          ariaLabel="Timeline layout"
-        />
-        Timeline</label
-      >
+      @if (mode() !== 'semantic') {
+        <label class="inline"
+          ><p-toggleswitch
+            [ngModel]="timeline()"
+            (ngModelChange)="timeline.set($event)"
+            ariaLabel="Timeline layout"
+          />
+          Timeline</label
+        >
+      }
       <label class="inline"
         ><p-toggleswitch
           [ngModel]="hideUnconnected()"
@@ -103,6 +105,47 @@
           >
         }
       </div>
+    } @else if (mode() === 'semantic') {
+      <div class="row">
+        <span class="ac-muted grow">
+          @if (semanticMap(); as map) {
+            Generated {{ map.generatedAt | date: 'medium' }} from {{ map.paths.length }} paper(s) ·
+            {{ map.themes.length }} theme(s)
+          } @else if (semantic.map.isLoading()) {
+            <i class="pi pi-spin pi-spinner"></i> Loading the semantic map…
+          } @else {
+            No semantic map yet: the AI groups the papers by theme from their summaries.
+          }
+        </span>
+        <p-button
+          [label]="semanticMap() ? 'Regenerate' : 'Generate map'"
+          icon="pi pi-sitemap"
+          size="small"
+          [disabled]="
+            store.papers().length < minMapPapers ||
+            store.papers().length > maxMapPapers ||
+            semantic.running()
+          "
+          [loading]="semantic.running()"
+          (onClick)="confirmGenerate()"
+        />
+      </div>
+      @if (missingFromMap().length > 0) {
+        <p class="warning">
+          <i class="pi pi-exclamation-triangle"></i>Missing papers since last generation:
+          {{ missingFromMap().length }} paper(s) are not on the map. Regenerate to include them.
+        </p>
+      }
+      @if (store.papers().length > maxMapPapers) {
+        <p class="warning">
+          <i class="pi pi-exclamation-triangle"></i>The semantic map holds at most
+          {{ maxMapPapers }} papers; the library has {{ store.papers().length }}.
+        </p>
+      }
+      <p class="ac-muted hint">
+        Reads the summaries of every paper (AI routing: Settings → Research → Semantic map). The map
+        is kept as is until you regenerate it.
+      </p>
     } @else {
       <div class="row">
         <label class="inline slider grow"
@@ -137,6 +180,7 @@
         [nodes]="nodes()"
         [edges]="edges()"
         [options]="options()"
+        [halos]="halos()"
         [height]="null"
         (nodeClick)="clicked.set($event)"
       />
@@ -192,6 +236,22 @@
               (onClick)="focusPath.set(item.paper.path)"
             />
           </div>
+        } @else if (item.kind === 'theme') {
+          <h3><i class="pi pi-sitemap"></i> {{ item.theme.label }}</h3>
+          @if (item.theme.description) {
+            <p class="ac-muted">{{ item.theme.description }}</p>
+          }
+          <div class="buttons">
+            <p-button
+              label="Focus"
+              icon="pi pi-bullseye"
+              size="small"
+              severity="secondary"
+              [outlined]="true"
+              [disabled]="focus() === themeId(item.theme.id)"
+              (onClick)="focusPath.set(themeId(item.theme.id))"
+            />
+          </div>
         } @else {
           <h3>{{ item.work.title }}</h3>
           <p class="ac-muted">
@@ -220,13 +280,7 @@
           @for (connection of item.connections; track $index) {
             <li>
               <span class="relation" [attr.data-relation]="connection.relation">
-                {{
-                  connection.relation === 'cites'
-                    ? 'Cites'
-                    : connection.relation === 'cited-by'
-                      ? 'Cited by'
-                      : 'AI · ' + connection.force.toFixed(1)
-                }}
+                {{ relationLabel(connection) }}
               </span>
               <button type="button" class="link" (click)="clicked.set(connection.other)">
                 {{ connection.title }}

@@ -6,6 +6,7 @@ import {
   resource,
   signal,
 } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -25,13 +26,23 @@ import {
   degreesOf,
   displayTitle,
   type ExternalWork,
+  type GraphLink,
   MAX_AI_FORCE,
+  MAX_MAP_PAPERS,
   type MapMode,
   type MapView,
+  MIN_MAP_PAPERS,
   mapNodes,
   type Paper,
   paperLabel,
+  papersMissingFromMap,
+  type SemanticTheme,
+  semanticLayout,
+  semanticLinks,
   sharedReferences,
+  themeNodeId,
+  themeNodes,
+  visibleClusters,
   visibleNodes,
 } from '@domain/sota';
 import { SotaOnline } from '../../core/sota/sota-online';
@@ -39,8 +50,9 @@ import { SotaStorage } from '../../core/sota/sota-storage';
 import { ThemeService } from '../../core/theme/theme.service';
 import { FillHeightDirective } from '../../shared/ui/fill-height.directive';
 import { GraphComponent } from '../../shared/ui/graph.component';
-import { toGraphEdges, toGraphNodes } from './map-model';
+import { toGraphEdges, toGraphNodes, toHalos, toSemanticNodes } from './map-model';
 import { MapRelations } from './map-relations';
+import { MapSemantic } from './map-semantic';
 import { PeekService } from '../../core/files/peek.service';
 import { ResearchStore } from './research.store';
 import { MarkdownViewComponent } from '../../shared/ui/markdown-view.component';
@@ -57,6 +69,11 @@ export type DetailsView =
       readonly kind: 'external';
       readonly work: ExternalWork;
       readonly connections: readonly Connection[];
+    }
+  | {
+      readonly kind: 'theme';
+      readonly theme: SemanticTheme;
+      readonly connections: readonly Connection[];
     };
 
 const MAX_SHARED_REFERENCES = 40;
@@ -66,11 +83,19 @@ const NODE_SPACING = 110;
 const GRAVITATIONAL_CONSTANT = -9000;
 const SPRING_LENGTH = 220;
 const AVOID_OVERLAP = 0.6;
+/** Settling: hidden iterations before showing, high damping + stop speed = no lingering wiggle. */
+const STABILIZATION_ITERATIONS = 1000;
+const DAMPING = 0.4;
+const MIN_VELOCITY = 1.5;
+/** Label colors (text, graph background) per theme. */
+const DARK_LABELS = { color: '#e5e5e5', outline: '#27272a' };
+const LIGHT_LABELS = { color: '#1f2937', outline: '#f4f4f5' };
 
 /** Citation & relation map of the library. */
 @Component({
   selector: 'ac-research-map',
   imports: [
+    DatePipe,
     FormsModule,
     ButtonModule,
     InputNumberModule,
@@ -93,19 +118,29 @@ export class MapPanelComponent {
   protected readonly store = inject(ResearchStore);
   protected readonly peek = inject(PeekService);
   protected readonly relations = inject(MapRelations);
+  protected readonly semantic = inject(MapSemantic);
   private readonly confirm = inject(ConfirmationService);
 
   protected readonly modes: { value: MapMode; label: string }[] = [
     { value: 'citations', label: 'Citations' },
     { value: 'ai', label: 'AI relations' },
+    { value: 'semantic', label: 'Semantic' },
   ];
+  protected readonly minMapPapers = MIN_MAP_PAPERS;
+  protected readonly maxMapPapers = MAX_MAP_PAPERS;
   protected readonly mode = signal<MapMode>('citations');
   /** Chosen focus paper (ignored once it leaves the library). */
   protected readonly focusPath = signal<string | null>(null);
   protected readonly focus = computed(() => {
     const path = this.focusPath();
-    return path !== null && this.store.papers().some((paper) => paper.path === path) ? path : null;
+    if (path === null) {
+      return null;
+    }
+    const known =
+      this.store.papers().some((paper) => paper.path === path) || this.extraIds().includes(path);
+    return known ? path : null;
   });
+  protected readonly themeId = themeNodeId;
   protected readonly depth = signal(1);
   protected readonly timeline = signal(false);
   protected readonly hideUnconnected = signal(false);
@@ -125,7 +160,7 @@ export class MapPanelComponent {
     mode: this.mode(),
     focus: this.focus(),
     depth: this.depth(),
-    timeline: this.timeline(),
+    timeline: this.mode() !== 'semantic' && this.timeline(),
     hideUnconnected: this.hideUnconnected(),
   }));
   protected readonly missing = computed(() =>
@@ -174,37 +209,102 @@ export class MapPanelComponent {
       this.minForce(),
     ),
   );
+  /** Stored semantic map (null when never generated). */
+  protected readonly semanticMap = computed(() => this.semantic.map.value() ?? null);
+  /** Library papers added since the semantic map was generated. */
+  protected readonly missingFromMap = computed(() => {
+    const map = this.semanticMap();
+    return map === null ? [] : papersMissingFromMap(map, this.store.papers());
+  });
+  private readonly semanticGraph = computed(() => {
+    const map = this.semanticMap();
+    return map === null
+      ? []
+      : semanticLinks(map, new Set(this.store.papers().map((paper) => paper.path)));
+  });
+  /** Links of the current mode. */
+  private readonly drawable = computed((): GraphLink[] => {
+    switch (this.mode()) {
+      case 'citations':
+        return this.citeLinks();
+      case 'ai':
+        return this.aiGraph();
+      case 'semantic':
+        return this.semanticGraph();
+    }
+  });
+  /** Node ids that are not library papers: shared references, or themes. */
+  private readonly extraIds = computed(() => {
+    if (this.mode() === 'citations') {
+      return (this.externals.value() ?? []).map((work) => work.openalexId);
+    }
+    const map = this.semanticMap();
+    return this.mode() === 'semantic' && map !== null
+      ? map.themes.map((theme) => themeNodeId(theme.id))
+      : [];
+  });
   private readonly layout = computed(() => {
-    const drawable = this.mode() === 'citations' ? this.citeLinks() : this.aiGraph();
+    const drawable = this.drawable();
     const externals = this.mode() === 'citations' ? (this.externals.value() ?? []) : [];
     const visible = visibleNodes(
-      [
-        ...this.store.papers().map((paper) => paper.path),
-        ...externals.map((work) => work.openalexId),
-      ],
+      [...this.store.papers().map((paper) => paper.path), ...this.extraIds()],
       drawable,
       this.view(),
     );
     const links = drawable.filter((link) => visible.has(link.source) && visible.has(link.target));
-    const nodes = mapNodes(
-      this.store.papers().filter((paper) => visible.has(paper.path)),
-      externals.filter((work) => visible.has(work.openalexId)),
-      degreesOf(links),
-      this.view(),
-    );
+    const degrees = degreesOf(links);
+    const map = this.semanticMap();
+    const nodes = [
+      ...mapNodes(
+        this.store.papers().filter((paper) => visible.has(paper.path)),
+        externals.filter((work) => visible.has(work.openalexId)),
+        degrees,
+        this.view(),
+      ),
+      ...(this.mode() === 'semantic' && map !== null ? themeNodes(map, degrees, visible) : []),
+    ];
     return { visible, links, nodes, externals };
   });
-  protected readonly nodes = computed(() =>
-    toGraphNodes(this.layout().nodes, this.theme.dark() ? '#e5e5e5' : '#1f2937'),
+  /** Cluster layout of the semantic map (null outside semantic mode or without a map). */
+  private readonly placement = computed(() => {
+    const map = this.semanticMap();
+    return this.mode() === 'semantic' && map !== null
+      ? semanticLayout(
+          map,
+          this.store.papers().map((paper) => paper.path),
+        )
+      : null;
+  });
+  private readonly clusters = computed(() => {
+    const placement = this.placement();
+    return placement === null ? [] : visibleClusters(placement, this.layout().visible);
+  });
+  protected readonly nodes = computed(() => {
+    const labels = this.theme.dark() ? DARK_LABELS : LIGHT_LABELS;
+    const placement = this.placement();
+    if (placement === null) {
+      return toGraphNodes(this.layout().nodes, labels.color);
+    }
+    const papers = this.layout().nodes.filter((node) => node.kind !== 'theme');
+    return toSemanticNodes(papers, this.clusters(), placement, labels);
+  });
+  /** Semantic mode draws no line: place and color tell the theme. */
+  protected readonly edges = computed(() =>
+    this.placement() === null ? toGraphEdges(this.layout().links) : [],
   );
-  protected readonly edges = computed(() => toGraphEdges(this.layout().links));
+  protected readonly halos = computed(() => toHalos(this.clusters()));
   protected readonly caption = computed(() => {
     const { nodes, links } = this.layout();
-    const papers = nodes.filter((node) => node.kind !== 'external').length;
-    const shared = nodes.length - papers;
-    return this.mode() === 'citations'
-      ? `${String(papers)} papers · ${String(shared)} shared reference(s) outside the library (grey) · ${String(links.length)} citation(s) · arrow = cites`
-      : `${String(papers)} papers · ${String(links.length)} AI relation(s) · line width = strength · hover a line for the reason`;
+    const papers = nodes.filter((node) => node.kind === 'library' || node.kind === 'focus').length;
+    const others = nodes.length - papers;
+    switch (this.mode()) {
+      case 'citations':
+        return `${String(papers)} papers · ${String(others)} shared reference(s) outside the library (grey) · ${String(links.length)} citation(s) · arrow = cites`;
+      case 'ai':
+        return `${String(papers)} papers · ${String(links.length)} AI relation(s) · line width = strength · hover a line for the reason`;
+      case 'semantic':
+        return `${String(papers)} papers · ${String(others)} theme(s) · color = main theme · papers between clusters share both themes`;
+    }
   });
   protected readonly options = computed<Options>(() => ({
     autoResize: true,
@@ -215,15 +315,18 @@ export class MapPanelComponent {
       smooth: { enabled: true, type: 'continuous', roundness: 0.4 },
     },
     physics: {
-      enabled: !this.timeline(),
-      stabilization: { iterations: 200 },
+      // Semantic mode places every node itself.
+      enabled: !this.view().timeline && this.mode() !== 'semantic',
+      stabilization: { iterations: STABILIZATION_ITERATIONS, fit: true },
+      minVelocity: MIN_VELOCITY,
       barnesHut: {
         gravitationalConstant: GRAVITATIONAL_CONSTANT,
         springLength: SPRING_LENGTH,
         avoidOverlap: AVOID_OVERLAP,
+        damping: DAMPING,
       },
     },
-    layout: this.timeline()
+    layout: this.view().timeline
       ? {
           hierarchical: {
             enabled: true,
@@ -235,6 +338,17 @@ export class MapPanelComponent {
       : { hierarchical: false },
   }));
 
+  /** Title of every node: papers, shared references, themes. */
+  private readonly nodeTitles = computed(
+    () =>
+      new Map<string, string>([
+        ...this.store.papers().map((paper) => [paper.path, displayTitle(paper)] as const),
+        ...(this.externals.value() ?? []).map((work) => [work.openalexId, work.title] as const),
+        ...(this.semanticMap()?.themes ?? []).map(
+          (theme) => [themeNodeId(theme.id), theme.label] as const,
+        ),
+      ]),
+  );
   protected readonly target = computed(() => {
     const clicked = this.clicked();
     return clicked !== null && this.layout().visible.has(clicked) ? clicked : this.focus();
@@ -252,18 +366,42 @@ export class MapPanelComponent {
     if (id === null) {
       return null;
     }
-    const externals = this.externals.value() ?? [];
-    const titles = new Map<string, string>([
-      ...this.store.papers().map((paper) => [paper.path, displayTitle(paper)] as const),
-      ...externals.map((work) => [work.openalexId, work.title] as const),
-    ]);
-    const connections = connectionsOf(id, [...this.citeLinks(), ...this.aiGraph()], titles);
+    const connections = connectionsOf(
+      id,
+      [...this.citeLinks(), ...this.aiGraph(), ...this.semanticGraph()],
+      this.nodeTitles(),
+    );
+    const theme = this.semanticMap()?.themes.find((item) => themeNodeId(item.id) === id);
+    if (theme !== undefined) {
+      return { kind: 'theme', theme, connections };
+    }
     const paper = this.store.papers().find((item) => item.path === id);
     if (paper !== undefined) {
       return { kind: 'paper', paper, record: this.store.records().get(id) ?? null, connections };
     }
-    const work = externals.find((item) => item.openalexId === id);
+    const work = (this.externals.value() ?? []).find((item) => item.openalexId === id);
     return work === undefined ? null : { kind: 'external', work, connections };
+  }
+
+  /**
+   * Badge text of a connection.
+   *
+   * @param connection - Connection.
+   * @returns Label.
+   */
+  protected relationLabel(connection: Connection): string {
+    switch (connection.relation) {
+      case 'cites':
+        return 'Cites';
+      case 'cited-by':
+        return 'Cited by';
+      case 'ai':
+        return `AI · ${connection.force.toFixed(1)}`;
+      case 'theme':
+        return 'Theme';
+      case 'paper':
+        return 'Paper';
+    }
   }
 
   /** Confirm then start the AI relation search (token-heavy). */
@@ -282,6 +420,25 @@ export class MapPanelComponent {
       rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
       accept: () => {
         this.relations.find(sources, papers, minForce);
+      },
+    });
+  }
+
+  /** Confirm then (re)build the semantic map of every paper (token-heavy, replaces the stored one). */
+  protected confirmGenerate(): void {
+    if (this.semantic.running()) {
+      return;
+    }
+    const papers = this.store.papers();
+    const replacing = this.semanticMap() !== null;
+    this.confirm.confirm({
+      header: replacing ? 'Regenerate the semantic map' : 'Generate the semantic map',
+      message: `Let the AI read the summaries of ${String(papers.length)} paper(s) and group them by theme?${replacing ? ' The current map is replaced.' : ''} This uses a lot of tokens.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptButtonProps: { label: replacing ? 'Regenerate' : 'Generate', severity: 'warn' },
+      rejectButtonProps: { label: 'Cancel', severity: 'secondary', text: true },
+      accept: () => {
+        this.semantic.generate(papers);
       },
     });
   }

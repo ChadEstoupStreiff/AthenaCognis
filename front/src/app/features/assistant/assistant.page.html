@@ -89,6 +89,18 @@
             }
             @if (message.files.length + message.calendars.length + message.attachments.length > 0) {
               <div class="attachments">
+                @if (recapOf(message); as recap) {
+                  <span class="chip recap" [attr.aria-label]="'Attached: ' + recapText(recap)">
+                    @for (entry of recap; track entry.kind) {
+                      @if (!$first) {
+                        <span class="sep" aria-hidden="true">|</span>
+                      }
+                      <span class="count" [pTooltip]="entry.label"
+                        >{{ entry.count }}<i [class]="entry.icon" aria-hidden="true"></i
+                      ></span>
+                    }
+                  </span>
+                }
                 @for (item of message.attachments; track item.kind + item.ref) {
                   <a
                     class="chip"
@@ -271,6 +283,18 @@
       }
       @if (files().length + calendars().length + attachments().length > 0) {
         <div class="attachments">
+          @if (composerRecap(); as recap) {
+            <span class="chip recap" [attr.aria-label]="'Attached: ' + recapText(recap)">
+              @for (entry of recap; track entry.kind) {
+                @if (!$first) {
+                  <span class="sep" aria-hidden="true">|</span>
+                }
+                <span class="count" [pTooltip]="entry.label"
+                  >{{ entry.count }}<i [class]="entry.icon" aria-hidden="true"></i
+                ></span>
+              }
+            </span>
+          }
           @for (item of attachments(); track item.kind + item.ref) {
             <span class="chip"
               ><i [class]="iconOf(item.kind)"></i>{{ item.title
@@ -346,12 +370,20 @@
         />
         <span class="spacer"></span>
         @if (gauge() || chatTokens()) {
-          <span class="usage">
+          <span
+            class="usage"
+            [attr.role]="handheld() ? 'button' : null"
+            [attr.tabindex]="handheld() ? 0 : null"
+            [attr.aria-label]="handheld() ? 'Token usage details' : null"
+            (click)="handheld() && usageMenu.toggle($event)"
+            (keydown.enter)="handheld() && usageMenu.toggle($event)"
+          >
             @if (gauge(); as context) {
               <span
                 class="gauge"
                 [class.warn]="context.warn"
                 [pTooltip]="context.detail"
+                [tooltipDisabled]="handheld()"
                 tooltipStyleClass="gauge-tooltip"
                 [attr.aria-label]="'Context ' + context.label + ' tokens'"
               >
@@ -365,9 +397,10 @@
               <span
                 class="chat-tokens"
                 [pTooltip]="used.detail"
+                [tooltipDisabled]="handheld()"
                 tooltipStyleClass="gauge-tooltip"
                 [attr.aria-label]="'This chat used ' + used.label"
-                >{{ used.label }}</span
+                >{{ handheld() ? used.short : used.label }}</span
               >
             }
           </span>
@@ -404,6 +437,23 @@
       [text]="true"
       (onClick)="managingPresets.set(true); presetMenu.hide()"
     />
+  </div>
+</p-popover>
+
+<p-popover #usageMenu appendTo="body">
+  <div class="usage-menu">
+    @if (gauge(); as context) {
+      <section>
+        <strong>Context · {{ context.label }}</strong>
+        <p class="ac-muted">{{ context.detail }}</p>
+      </section>
+    }
+    @if (chatTokens(); as used) {
+      <section>
+        <strong>This chat · {{ used.label }}</strong>
+        <p class="ac-muted">{{ used.detail }}</p>
+      </section>
+    }
   </div>
 </p-popover>
 

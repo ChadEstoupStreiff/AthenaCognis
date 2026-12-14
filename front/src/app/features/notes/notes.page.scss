@@ -51,6 +51,12 @@
   overflow-y: auto;
 }
 
+.more {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+}
+
 .day {
   margin: 10px 10px 2px;
   font-size: calc(12px * var(--ac-font-scale));

@@ -15,6 +15,7 @@ import { Location, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import type {
+  ChatAttachment,
   MailBatchAction,
   MailDetail,
   MailDraft,
@@ -759,6 +760,21 @@ export class MailPage {
   protected chatAbout(mail: MailDetail): void {
     const attachment = mailAttachment(mail.id, mail.subject);
     this.chatDock.chatAbout({ files: [], attachments: attachment === null ? [] : [attachment] });
+  }
+
+  /**
+   * Open the docked assistant on a new conversation with every selected mail attached.
+   */
+  protected chatAboutSelected(): void {
+    const subjects = new Map(this.rows().map((row) => [row.id, row.subject]));
+    const attachments = this.selectedIds()
+      .map((id) => mailAttachment(id, subjects.get(id)))
+      .filter((item): item is ChatAttachment => item !== null);
+    if (attachments.length === 0) {
+      return;
+    }
+    this.chatDock.chatAbout({ files: [], attachments });
+    this.clearSelection();
   }
 
   /**

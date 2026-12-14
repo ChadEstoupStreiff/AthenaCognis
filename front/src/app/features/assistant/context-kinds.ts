@@ -102,3 +102,41 @@ export function mailAttachment(
 export function attachmentKey(item: { readonly kind: ContextKind; readonly ref: string }): string {
   return `${item.kind}:${item.ref}`;
 }
+
+/** How many items of one kind are attached (recap pill). */
+export interface KindCount {
+  readonly kind: ContextKind;
+  readonly label: string;
+  readonly icon: string;
+  readonly count: number;
+}
+
+/**
+ * Count attached items by kind, in menu order.
+ *
+ * @param attachments - Attached items (tasks, mail, people…).
+ * @param files - Number of attached files.
+ * @param calendars - Number of attached time entries.
+ * @returns Kinds with at least one item.
+ */
+export function attachmentRecap(
+  attachments: readonly ChatAttachment[],
+  files: number,
+  calendars: number,
+): KindCount[] {
+  const extra: Partial<Record<ContextKind, number>> = { file: files, calendar: calendars };
+  return CONTEXT_KINDS.map((meta) => ({
+    ...meta,
+    count: (extra[meta.kind] ?? 0) + attachments.filter((item) => item.kind === meta.kind).length,
+  })).filter((entry) => entry.count > 0);
+}
+
+/**
+ * Accessible summary of a recap.
+ *
+ * @param recap - Counts by kind.
+ * @returns E.g. `2 Mail, 3 Files`.
+ */
+export function recapLabel(recap: readonly KindCount[]): string {
+  return recap.map((entry) => `${entry.count} ${entry.label}`).join(', ');
+}

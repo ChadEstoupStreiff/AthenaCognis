@@ -104,14 +104,19 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   max-width: min(820px, 92%);
 
   &[data-role='user'] {
     align-self: flex-end;
     align-items: flex-end;
 
-    .bubble {
+    .bubble,
+    .recap {
       background: color-mix(in srgb, var(--p-primary-color) 12%, var(--ac-panel-background));
+    }
+
+    .bubble {
       border-color: color-mix(in srgb, var(--p-primary-color) 30%, transparent);
     }
   }
@@ -127,6 +132,9 @@
 }
 
 .bubble {
+  /* Capped to the message: a long row of attachments scrolls inside instead of widening it. */
+  min-width: 0;
+  max-width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--ac-panel-border);
   border-radius: 14px;
@@ -165,9 +173,16 @@
 
 .attachments {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   margin-top: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+
+  > .chip {
+    flex-shrink: 0;
+  }
 }
 
 .composer .attachments {
@@ -198,6 +213,27 @@
   &.calendar {
     border-color: color-mix(in srgb, var(--p-primary-color) 40%, transparent);
     cursor: default;
+  }
+
+  /* Counts by kind, pinned at the start of the row while it scrolls. */
+  &.recap {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    max-width: none;
+    background: var(--ac-panel-background);
+    color: var(--ac-muted);
+    cursor: default;
+  }
+
+  .count {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .sep {
+    opacity: 0.5;
   }
 
   button {
@@ -513,9 +549,27 @@ a.chip {
   white-space: pre-line;
 }
 
+/* Popup listing the context and chat token breakdowns (phone and tablet). */
+.usage-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: min(320px, 90vw);
+  font-size: calc(13px * var(--ac-font-scale));
+
+  p {
+    margin: 4px 0 0;
+    white-space: pre-line;
+  }
+}
+
+/* Phone and tablet: bar plus the chat total as a caption; a tap opens the breakdown. */
 @include r.handheld {
-  .gauge .caption,
-  .chat-tokens {
+  .usage {
+    cursor: pointer;
+  }
+
+  .gauge .caption {
     display: none;
   }
 }

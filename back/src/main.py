@@ -112,6 +112,10 @@ import views.notes
 
 app.include_router(views.notes.router)
 
+import views.note_list
+
+app.include_router(views.note_list.router)
+
 import views.note_history
 
 app.include_router(views.note_history.router)

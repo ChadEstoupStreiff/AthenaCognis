@@ -68,13 +68,23 @@
           @if (pinnedNotes().length === 0) {
             <p class="ac-muted empty">
               {{
-                notes.isLoading()
-                  ? 'Loading…'
-                  : query()
-                    ? 'No matching post-its.'
-                    : 'No post-its yet.'
+                feed.loading() ? 'Loading…' : query() ? 'No matching post-its.' : 'No post-its yet.'
               }}
             </p>
+          }
+        }
+        @if (feed.hasMore()) {
+          @for (count of [feed.paths().length]; track count) {
+            <div class="more" (acInView)="loadMoreNotes()">
+              <p-button
+                label="Load more"
+                severity="secondary"
+                [text]="true"
+                size="small"
+                [loading]="feed.loading()"
+                (onClick)="loadMoreNotes()"
+              />
+            </div>
           }
         }
       </nav>

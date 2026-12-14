@@ -145,6 +145,14 @@ export const AI_TASKS: readonly AiTask[] = [
     kind: 'text',
   },
   {
+    key: 'research_map',
+    label: 'Semantic map',
+    hint: 'Theme map of the papers in Research → Map → Semantic; uses Paper search until set',
+    icon: 'pi pi-th-large',
+    kind: 'text',
+    fallbackKey: 'research',
+  },
+  {
     key: 'mail',
     label: 'Mail assistant',
     hint: 'Mail summaries, unread briefings and reply drafts',

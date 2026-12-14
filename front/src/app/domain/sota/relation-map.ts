@@ -2,9 +2,12 @@ import { citationEdges, type CitationRecord, type ExternalWork, neighborhood } f
 import { displayTitle, type Paper } from './paper';
 
 /** Link mode of the map. */
-export type MapMode = 'citations' | 'ai';
+export type MapMode = 'citations' | 'ai' | 'semantic';
 
-/** Edge of the map: citation (source cites target) or AI relation. */
+/** Id prefix of semantic map theme nodes (paper nodes are file paths). */
+export const THEME_PREFIX = 'theme:';
+
+/** Edge of the map: citation (source cites target), AI relation, or paper → theme / sub-theme → theme. */
 export interface GraphLink {
   readonly source: string;
   readonly target: string;
@@ -36,7 +39,7 @@ export interface MapNode {
   readonly label: string;
   readonly title: string;
   readonly size: number;
-  readonly kind: 'library' | 'focus' | 'external';
+  readonly kind: 'library' | 'focus' | 'external' | 'theme';
   readonly level?: number;
 }
 
@@ -44,7 +47,7 @@ export interface MapNode {
 export interface Connection {
   readonly other: string;
   readonly title: string;
-  readonly relation: 'cites' | 'cited-by' | 'ai';
+  readonly relation: 'cites' | 'cited-by' | 'ai' | 'theme' | 'paper';
   readonly force: number;
   readonly comment: string;
 }
@@ -265,13 +268,40 @@ export function connectionsOf(
     })
     .map((link) => {
       const other = link.source === nodeId ? link.target : link.source;
-      const relation = link.kind === 'ai' ? 'ai' : link.source === nodeId ? 'cites' : 'cited-by';
       return {
         other,
         title: titleOf.get(other) ?? other,
-        relation,
+        relation: relationOf(link, nodeId, other),
         force: link.force,
         comment: link.comment,
       };
     });
+}
+
+/**
+ * Whether a node is a semantic map theme.
+ *
+ * @param id - Node id.
+ * @returns Theme.
+ */
+export function isThemeId(id: string): boolean {
+  return id.startsWith(THEME_PREFIX);
+}
+
+/**
+ * How a node relates to the other end of a link.
+ *
+ * @param link - Link.
+ * @param nodeId - Node.
+ * @param other - Other end.
+ * @returns Relation.
+ */
+function relationOf(link: GraphLink, nodeId: string, other: string): Connection['relation'] {
+  if (link.kind === 'semantic') {
+    return isThemeId(other) ? 'theme' : 'paper';
+  }
+  if (link.kind === 'ai') {
+    return 'ai';
+  }
+  return link.source === nodeId ? 'cites' : 'cited-by';
 }

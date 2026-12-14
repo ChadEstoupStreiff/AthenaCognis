@@ -57,7 +57,10 @@ import { ContextPickerComponent } from './context-picker.component';
 import {
   attachmentKey,
   attachmentLink,
+  attachmentRecap,
   mailAttachment,
+  recapLabel,
+  type KindCount,
   type AttachmentLink,
   kindIcon,
 } from './context-kinds';
@@ -163,6 +166,10 @@ export class AssistantPage {
   protected readonly files = signal<readonly string[]>([]);
   protected readonly calendars = signal<readonly ChatCalendar[]>([]);
   protected readonly attachments = signal<readonly ChatAttachment[]>([]);
+  /** Counts by kind of what the composer attaches. */
+  protected readonly composerRecap = computed(() =>
+    attachmentRecap(this.attachments(), this.files().length, this.calendars().length),
+  );
   protected readonly fileOrigin = FILE_ORIGIN;
   protected readonly pickingContext = signal(false);
   protected readonly sending = signal(false);
@@ -170,6 +177,8 @@ export class AssistantPage {
   protected readonly editing = signal<{ title: string; description: string } | null>(null);
   /** Phone and portrait tablet: the conversation list folds into the page bubble. */
   private readonly stacked = inject(ViewportService).stacked;
+  /** Phone or tablet: token details open in a popup instead of hover tooltips. */
+  protected readonly handheld = inject(ViewportService).handheld;
   protected readonly conversations = pageSidebar(
     'Conversations',
     'pi pi-history',
@@ -408,6 +417,26 @@ export class AssistantPage {
    */
   protected iconOf(kind: ContextKind): string {
     return kindIcon(kind);
+  }
+
+  /**
+   * Counts by kind of what a message attached.
+   *
+   * @param message - Message.
+   * @returns Recap, kinds with at least one item.
+   */
+  protected recapOf(message: ChatMessage): KindCount[] {
+    return attachmentRecap(message.attachments, message.files.length, message.calendars.length);
+  }
+
+  /**
+   * Accessible summary of a recap.
+   *
+   * @param recap - Counts by kind.
+   * @returns E.g. `2 Mail, 3 Files`.
+   */
+  protected recapText(recap: readonly KindCount[]): string {
+    return recapLabel(recap);
   }
 
   /**

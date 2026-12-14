@@ -1,5 +1,7 @@
 import {
   attachmentKey,
+  attachmentRecap,
+  recapLabel,
   attachmentLink,
   kindIcon,
   mailAttachment,
@@ -39,5 +41,27 @@ describe('context kinds', () => {
     expect(mailAttachment('m1', '  ')).toEqual({ kind: 'mail', ref: 'm1', title: UNTITLED_MAIL });
     expect(mailAttachment(undefined, 'Hello')).toBeNull();
     expect(mailAttachment(' ', undefined)).toBeNull();
+  });
+
+  it('recaps attachments by kind in menu order', () => {
+    const recap = attachmentRecap(
+      [
+        { kind: 'mail', ref: 'm1', title: 'a' },
+        { kind: 'task', ref: 't1', title: 'b' },
+        { kind: 'mail', ref: 'm2', title: 'c' },
+      ],
+      2,
+      0,
+    );
+    expect(recap.map(({ kind, count }) => [kind, count])).toEqual([
+      ['file', 2],
+      ['task', 1],
+      ['mail', 2],
+    ]);
+    expect(recapLabel(recap)).toBe('2 Files, 1 Tasks, 2 Mail');
+  });
+
+  it('recaps nothing when nothing is attached', () => {
+    expect(attachmentRecap([], 0, 0)).toEqual([]);
   });
 });

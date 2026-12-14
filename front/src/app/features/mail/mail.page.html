@@ -380,6 +380,15 @@
                   (onClick)="openMoveMenu(selectedIds(), moveMenu, $event)"
                 />
                 <p-button
+                  icon="pi pi-comments"
+                  [text]="true"
+                  size="small"
+                  severity="secondary"
+                  pTooltip="Chat about these mails"
+                  ariaLabel="Chat about these mails"
+                  (onClick)="chatAboutSelected()"
+                />
+                <p-button
                   icon="pi pi-times"
                   [text]="true"
                   size="small"

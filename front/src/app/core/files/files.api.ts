@@ -30,6 +30,12 @@ const DEFAULT_TABLE_ROWS = 2_000;
 /** Read-only `/shared` mount served by nginx (Range requests, inline). */
 const RAW_PREFIX = '/raw';
 
+/** One page of the post-it list. */
+export interface NotePage {
+  readonly paths: readonly string[];
+  readonly has_more: boolean;
+}
+
 /** Text read from the start of a file. */
 export interface TextHead {
   readonly text: string;
@@ -150,14 +156,16 @@ export class FilesApi {
   }
 
   /**
-   * Files of a folder, every day (quick search, no text).
+   * Page of unpinned Markdown files (any folder), newest first.
    *
-   * @param folder - Subfolder.
-   * @returns Paths, newest first.
+   * @param query - Words matched against day and name.
+   * @param offset - Matching post-its to skip.
+   * @param limit - Page size.
+   * @returns Paths of the page and whether more follow.
    */
-  folderFiles(folder: string): Promise<string[]> {
-    return this.api.get<string[]>(backendUrl('/files/search'), {
-      params: { subfolder: folder, search_mode: 0 },
+  notePage(query: string, offset: number, limit: number): Promise<NotePage> {
+    return this.api.get<NotePage>(backendUrl('/note-list'), {
+      params: { query, offset, limit },
     });
   }
 

@@ -1,7 +1,7 @@
-"""Research routes: server-side PDF download and the AI rounds of the paper search."""
+"""Research routes: server-side PDF download, AI paper search rounds, semantic map of the library."""
 
 import logging
-from typing import Callable, List, TypeVar
+from typing import Callable, List, Optional, TypeVar
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
@@ -23,6 +23,17 @@ from controllers.PaperSearchReview import (
     refine_queries,
     write_report,
 )
+from controllers.PaperSemanticMap import (
+    MAX_MAP_PAPERS,
+    MIN_MAP_PAPERS,
+    MapPaper,
+    SemanticMap,
+    generate_map,
+    load_map,
+    routing_prefix,
+    save_map,
+)
+from controllers.SummarizeManager import SummarizeManager
 from tools.ai import request_llm
 
 HTTP_BAD_GATEWAY = 502
@@ -87,6 +98,12 @@ class AiReportResponse(BaseModel):
     report: str
 
 
+class SemanticMapRequest(BaseModel):
+    """Library papers to map."""
+
+    papers: List[MapPaper] = Field(min_items=MIN_MAP_PAPERS, max_items=MAX_MAP_PAPERS)
+
+
 def ask_research_llm(prompt: str) -> str:
     """
     Send a prompt to the model configured for the paper search
@@ -97,6 +114,18 @@ def ask_research_llm(prompt: str) -> str:
         str: answer
     """
     return str(request_llm(setting_prefix=SETTING_PREFIX, prompt=prompt)[2])
+
+
+def ask_map_llm(prompt: str) -> str:
+    """
+    Send a prompt to the model configured for the semantic map
+
+    Args:
+        prompt (str): prompt
+    Returns:
+        str: answer
+    """
+    return str(request_llm(setting_prefix=routing_prefix(), prompt=prompt)[2])
 
 
 def run_ai_step(step: Callable[[], StepResult]) -> StepResult:
@@ -174,3 +203,33 @@ def ai_report(body: AiReportRequest) -> AiReportResponse:
         )
     )
     return AiReportResponse(report=report)
+
+
+@router.get("/semantic-map")
+def get_semantic_map() -> Optional[SemanticMap]:
+    """
+    Read the last semantic map of the library
+
+    Returns:
+        Optional[SemanticMap]: map, null when never generated
+    """
+    return load_map()
+
+
+@router.post("/semantic-map")
+def create_semantic_map(body: SemanticMapRequest) -> SemanticMap:
+    """
+    Let the AI build the semantic map of the papers, then store it (replaces the previous one)
+
+    Args:
+        body (SemanticMapRequest): library papers
+    Returns:
+        SemanticMap: new map
+    Raises:
+        HTTPException: when the AI fails, answers no usable map, or the map is too large to store
+    """
+    semantic_map = run_ai_step(
+        lambda: generate_map(body.papers, ask_map_llm, SummarizeManager.get)
+    )
+    save_map(semantic_map)
+    return semantic_map

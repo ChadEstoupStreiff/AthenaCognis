@@ -398,7 +398,7 @@ def request_llm(
     prompt: str,
     input_text: str = None,
     stream_callback=None,
-) -> Set[str]:
+) -> Tuple[str, str, str]:
     """
     Request a language model (LLM) to process the prompt and return the response.
     Returns a tuple of (AI type, model, response).
