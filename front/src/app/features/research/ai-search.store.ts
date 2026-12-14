@@ -97,8 +97,8 @@ export class AiSearchStore {
       };
     });
   });
-  /** Keys of proposals the user clicked a link or button of (highlighted to find them back). */
-  readonly visited = signal<ReadonlySet<string>>(new Set());
+  /** Key of the proposal the user last clicked a link or button of (highlighted to find it back). */
+  readonly lastVisited = signal<string | null>(null);
   /** Import state per hit key (shared with Discover). */
   readonly imports = this.searchStore.imports;
 
@@ -120,7 +120,7 @@ export class AiSearchStore {
     }
     await this.stop();
     this.state.set(null);
-    this.visited.set(new Set());
+    this.lastVisited.set(null);
     const range = discoverRange(this.request(), new Date());
     const body: LiveSearchBody = {
       context: context.context,
@@ -207,14 +207,12 @@ export class AiSearchStore {
   }
 
   /**
-   * Remember that the user clicked a link or button of a proposal.
+   * Remember the proposal the user last clicked a link or button of.
    *
    * @param key - Hit key of the proposal.
    */
   markVisited(key: string): void {
-    if (!this.visited().has(key)) {
-      this.visited.update((current) => new Set(current).add(key));
-    }
+    this.lastVisited.set(key);
   }
 
   /** Forget the shown run (stopped first when running). */
@@ -226,7 +224,7 @@ export class AiSearchStore {
     this.state.set(null);
     this.lastBody.set(null);
     this.startError.set(null);
-    this.visited.set(new Set());
+    this.lastVisited.set(null);
   }
 
   /**

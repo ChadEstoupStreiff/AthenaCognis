@@ -239,7 +239,7 @@
           <article
             class="proposal"
             [class.owned]="item.paper !== null"
-            [class.visited]="store.visited().has(hit.key)"
+            [class.visited]="store.lastVisited() === hit.key"
           >
             <div class="proposal-head">
               @if (hit.info.url) {
