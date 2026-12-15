@@ -293,18 +293,21 @@ def find_contacts(args: ToolArgs) -> list[JsonRow]:
     return contact_rows(args.text("query"), limit)
 
 
-def mail_rows(query: str | None, limit: int) -> list[JsonRow]:
+def mail_rows(query: str | None, limit: int, folder: str | None = None) -> list[JsonRow]:
     """
     Stored mail whose subject, sender or preview contains the query, newest first
 
     Args:
         query (str | None): text to look for, None for the latest mail
         limit (int): maximum messages
+        folder (str | None): only mail of this server folder ("INBOX" for the inbox), None for all
     Returns:
         list[JsonRow]: messages
     """
     with get_db() as db:
         statement = db.query(MailMessage).filter(MailMessage.trashed_at.is_(None), MailMessage.is_purged.is_(False))
+        if folder:
+            statement = statement.filter(MailMessage.folder == folder)
         if query:
             pattern = f"%{query}%"
             columns = (MailMessage.subject, MailMessage.sender_email, MailMessage.sender_name, MailMessage.snippet)
@@ -316,6 +319,7 @@ def mail_rows(query: str | None, limit: int) -> list[JsonRow]:
                 "date": message.date,
                 "from": f"{message.sender_name} <{message.sender_email}>",
                 "subject": message.subject,
+                "folder": message.folder,
                 "summary": message.summary or message.snippet,
             }
             for message in messages
@@ -327,12 +331,12 @@ def search_mail(args: ToolArgs) -> list[JsonRow]:
     Search stored mail by subject, sender and preview text, newest first (no query: the latest mail)
 
     Args:
-        args (ToolArgs): query, limit
+        args (ToolArgs): query, limit, folder
     Returns:
         list[JsonRow]: messages
     """
     limit = bounded(args.integer("limit", DEFAULT_MAIL_LIMIT), MAX_LIST_LIMIT)
-    return mail_rows(args.text("query"), limit)
+    return mail_rows(args.text("query"), limit, args.text("folder"))
 
 
 def mail_detail(mail_id: str, start: int = 0) -> JsonRow:
@@ -470,11 +474,12 @@ READ_TOOLS = (
     ),
     Tool(
         "search_mail",
-        "Search stored mail by subject, sender or preview text, newest first.",
+        "Search stored mail by subject, sender or preview text, newest first, optionally in one folder.",
         search_mail,
         (
             ToolParam("query", "string", "text to look for (empty: the latest mail)"),
             ToolParam("limit", "integer", f"maximum messages (default {DEFAULT_MAIL_LIMIT})"),
+            ToolParam("folder", "string", 'only this folder, from mail_folders ("INBOX" for the inbox)'),
         ),
         group="people",
         taints=always_taints,

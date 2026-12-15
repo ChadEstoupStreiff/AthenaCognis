@@ -8,6 +8,8 @@ export interface ChatSession {
   readonly ai_type?: string | null;
   /** Model chosen for this conversation, null = Assistant routing of the settings. */
   readonly model?: string | null;
+  /** Kept on top of the conversation list. */
+  readonly pinned?: boolean;
 }
 
 /** Provider and model of one conversation. */

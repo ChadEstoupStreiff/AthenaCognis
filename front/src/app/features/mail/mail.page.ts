@@ -100,9 +100,20 @@ import {
   isWithin,
   moveTargets,
   type MoveTarget,
+  SHARED_ACCOUNT,
   type SharedFolder,
   sharedFolders,
 } from './folder-tree';
+import {
+  isPinned,
+  type PinnedFolder,
+  pinnedRows,
+  readPins,
+  removePins,
+  renamePins,
+  savePins,
+  togglePin,
+} from './pinned-folders';
 import { LongPressTracker } from './long-press';
 import { pruned, toggled, withRange } from './mail-selection';
 import { MailOutboxComponent } from './outbox-panel.component';
@@ -414,6 +425,22 @@ export class MailPage {
   /** Lines of the Folders panel: categories, then their subfolders. */
   protected readonly sharedTree = computed(() =>
     folderRows(sharedFolders(this.folderList()).map(asTreeFolder), this.collapsedFolders()),
+  );
+  /** Folders pinned on top of the sidebar (this device). */
+  private readonly pins = signal<readonly PinnedFolder[]>(readPins());
+  /** Lines of the Pinned panel: pinned folders the shown accounts have. */
+  protected readonly pinnedRows = computed(() =>
+    pinnedRows(this.pins(), this.folderList(), this.collapsedFolders()),
+  );
+  /** Open folder or merged folder as a pin target, null in a mailbox view. */
+  protected readonly openPinTarget = computed<Pick<MailFolder, 'account_id' | 'name'> | null>(
+    () => {
+      const merged = this.sharedFolder();
+      if (merged !== null) {
+        return { account_id: SHARED_ACCOUNT, name: merged.name };
+      }
+      return this.folder();
+    },
   );
   /** Merged folders by name. */
   private readonly sharedByName = computed(
@@ -870,6 +897,7 @@ export class MailPage {
       return;
     }
     const name = await this.mail.renameFolder(folder.account_id, folder.name, leaf);
+    this.setPins(renamePins(this.pins(), folder.account_id, folder.name, name));
     const open = this.folder();
     if (open !== null && isWithin(open, folder)) {
       this.folder.set(
@@ -903,11 +931,41 @@ export class MailPage {
    */
   private async deleteFolder(folder: MailFolder): Promise<void> {
     await this.mail.deleteFolder(folder.account_id, folder.name);
+    this.setPins(removePins(this.pins(), folder.account_id, folder.name));
     const open = this.folder();
     if (open !== null && isWithin(open, folder)) {
       this.openView(this.view());
     }
     this.notify.info(`Deleted ${folderLabel(folder)}`);
+  }
+
+  /**
+   * Whether a folder is pinned on top of the sidebar.
+   *
+   * @param folder - Folder (account SHARED_ACCOUNT for a merged one).
+   * @returns True when pinned.
+   */
+  protected isFolderPinned(folder: Pick<MailFolder, 'account_id' | 'name'>): boolean {
+    return isPinned(this.pins(), folder);
+  }
+
+  /**
+   * Pin a folder on top of the sidebar, or unpin it.
+   *
+   * @param folder - Folder (account SHARED_ACCOUNT for a merged one).
+   */
+  protected togglePinned(folder: Pick<MailFolder, 'account_id' | 'name'>): void {
+    this.setPins(togglePin(this.pins(), folder));
+  }
+
+  /**
+   * Show and remember the pinned folders.
+   *
+   * @param pins - Pins in pin order.
+   */
+  private setPins(pins: readonly PinnedFolder[]): void {
+    this.pins.set(pins);
+    savePins(pins);
   }
 
   /**

@@ -153,16 +153,16 @@ export function coverage(status: RagIndexStatus): number {
       </div>
       <div class="row">
         <div class="label">
-          <strong>Self-check</strong
+          <strong>Check the answer</strong
           ><small class="ac-muted"
             >After an answer that used tools, the assistant checks it against your request once and
-            fixes what is missing.</small
+            fixes what is missing. Off by default: it costs one more model call.</small
           >
         </div>
         <p-toggleswitch
-          [ngModel]="writer.value('chat_self_check') !== false"
+          [ngModel]="writer.value('chat_self_check') === true"
           (ngModelChange)="save('chat_self_check', $event, true)"
-          ariaLabel="Self-check"
+          ariaLabel="Check the answer"
         />
       </div>
       <div class="row">

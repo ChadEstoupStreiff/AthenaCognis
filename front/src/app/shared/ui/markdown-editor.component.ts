@@ -14,7 +14,7 @@ import { type CompletionSource, startCompletion } from '@codemirror/autocomplete
 import { indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
-import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
+import { Compartment, EditorState, type Extension, Prec, Transaction } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
@@ -44,6 +44,7 @@ import {
 } from './markdown-editor-commands';
 import { searchPanel } from './markdown-editor-search';
 import { blockHandles } from './markdown-block-handles';
+import { listRenumbering } from './markdown-list-numbering';
 import { livePreview } from './markdown-live-preview';
 import {
   BASE_SLASH_COMMANDS,
@@ -534,6 +535,7 @@ export class MarkdownEditorComponent {
       basicSetup,
       markdown({ base: markdownLanguage, codeLanguages: languages }),
       EditorView.lineWrapping,
+      listRenumbering(),
       BASE_THEME,
       ...searchPanel(),
       ...this.formattingExtensions(),
@@ -575,7 +577,10 @@ export class MarkdownEditorComponent {
     const view = this.view;
     const current = view?.state.doc.toString();
     if (view !== null && current !== undefined && current !== text) {
-      view.dispatch({ changes: minimalChange(current, text) });
+      view.dispatch({
+        changes: minimalChange(current, text),
+        annotations: Transaction.remote.of(true),
+      });
     }
   }
 }

@@ -69,6 +69,18 @@
           }
         </button>
       </nav>
+      @if (pinnedRows().length > 0) {
+        <nav class="views folders pinned side-panel ac-panel" aria-label="Pinned folders">
+          <div class="folder-section">
+            <i class="pi pi-thumbtack" aria-hidden="true"></i><span>Pinned</span>
+          </div>
+          @for (row of pinnedRows(); track row.key) {
+            <ng-container
+              *ngTemplateOutlet="folderRow; context: { $implicit: row, shared: row.shared }"
+            />
+          }
+        </nav>
+      }
       <nav class="views side-panel ac-panel" aria-label="Senders and drafts">
         <ng-container *ngTemplateOutlet="viewButton; context: { $implicit: blockedView }" />
         <button
@@ -260,6 +272,18 @@
                 <span class="count">{{ row.folder.unread }}</span>
               }
             </button>
+            <button
+              type="button"
+              class="pin"
+              [class.pinned]="isFolderPinned(row.folder)"
+              [attr.aria-pressed]="isFolderPinned(row.folder)"
+              [attr.aria-label]="(isFolderPinned(row.folder) ? 'Unpin ' : 'Pin ') + row.label"
+              [pTooltip]="isFolderPinned(row.folder) ? 'Unpin' : 'Pin on top'"
+              tooltipPosition="right"
+              (click)="togglePinned(row.folder)"
+            >
+              <i class="pi pi-thumbtack"></i>
+            </button>
           } @else {
             <span class="view category">
               <i class="pi pi-folder-open"></i>
@@ -267,6 +291,19 @@
             </span>
           }
         </div>
+      </ng-template>
+      <ng-template #pinButton>
+        @if (openPinTarget(); as target) {
+          <p-button
+            icon="pi pi-thumbtack"
+            [text]="true"
+            size="small"
+            [severity]="isFolderPinned(target) ? 'primary' : 'secondary'"
+            [pTooltip]="isFolderPinned(target) ? 'Unpin folder' : 'Pin folder on top'"
+            [ariaLabel]="isFolderPinned(target) ? 'Unpin folder' : 'Pin folder'"
+            (onClick)="togglePinned(target)"
+          />
+        }
       </ng-template>
       <ng-template #viewButton let-meta>
         <button
@@ -430,6 +467,7 @@
                 } @else {
                   <h2>{{ openFolderLabel() }}</h2>
                   <span class="title-actions">
+                    <ng-container *ngTemplateOutlet="pinButton" />
                     <p-button
                       icon="pi pi-pencil"
                       [text]="true"
@@ -453,6 +491,9 @@
               } @else if (sharedFolder(); as merged) {
                 <h2>{{ folderLabel(merged) }}</h2>
                 <span class="ac-muted merged-note">all accounts</span>
+                <span class="title-actions">
+                  <ng-container *ngTemplateOutlet="pinButton" />
+                </span>
               } @else {
                 <h2>{{ senderFilter() ?? currentView().label }}</h2>
               }

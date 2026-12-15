@@ -11,6 +11,7 @@ from controllers.assistant.code_tools import CODE_TOOLS
 from controllers.assistant.item_tools import ITEM_TOOLS
 from controllers.assistant.config import AssistantConfig
 from controllers.assistant.library_tools import LIBRARY_TOOLS
+from controllers.assistant.mail_tools import MAIL_TOOLS
 from controllers.assistant.meeting_tools import MEETING_TOOLS
 from controllers.assistant.memory_tools import MEMORY_TOOLS
 from controllers.assistant.note_tools import NOTE_TOOLS
@@ -38,6 +39,7 @@ ALL_TOOLS: tuple[Tool, ...] = (
     *PROJECT_TOOLS,
     *CALENDAR_TOOLS,
     *PEOPLE_TOOLS,
+    *MAIL_TOOLS,
     *NOTE_TOOLS,
     *MEETING_TOOLS,
     *ACTIVITY_TOOLS,

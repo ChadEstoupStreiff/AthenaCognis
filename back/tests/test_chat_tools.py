@@ -524,3 +524,14 @@ def test_plan_mode_waits_for_the_plan_and_stores_it(
     answer = stored_answer(session_factory)
     assert answer.content == "You have Alpha."
     assert json.loads(answer.plan) == [{"text": "List projects", "status": "done", "note": ""}]
+
+
+def test_self_check_is_off_unless_enabled(session_factory: SessionFactory) -> None:
+    """
+    Keep the answer check off by default, on only once the setting is turned on
+    """
+    assert load_config().self_check is False
+    with session_factory() as db:
+        db.add(Setting(key="chat_self_check", value=format_value(True)))
+        db.commit()
+    assert load_config().self_check is True

@@ -71,5 +71,5 @@ def load_config() -> AssistantConfig:
         tools_allow_write=setting_flag(TOOLS_ALLOW_WRITE_KEY, True),
         answer_token_budget=max(0, int(setting_number(TOKEN_BUDGET_KEY, 0))),
         answer_minutes=max(0.0, setting_number(MINUTES_BUDGET_KEY, 0)),
-        self_check=setting_flag(SELF_CHECK_KEY, True),
+        self_check=setting_flag(SELF_CHECK_KEY, False),
     )

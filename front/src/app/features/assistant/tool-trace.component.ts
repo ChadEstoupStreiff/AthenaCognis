@@ -15,6 +15,7 @@ const WRITE_TOOLS: ReadonlySet<string> = new Set([
   'edit_note',
   'draft_mail',
   'update_mail_draft',
+  'move_mail',
   'add_contact',
   'update_contact',
   'tag_file',

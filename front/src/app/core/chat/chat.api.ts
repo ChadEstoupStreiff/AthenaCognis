@@ -62,6 +62,17 @@ export class ChatApi {
   }
 
   /**
+   * Pin a session on top of the list, or unpin it.
+   *
+   * @param id - Session id.
+   * @param pinned - Whether it stays on top.
+   */
+  async setPinned(id: string, pinned: boolean): Promise<void> {
+    await this.api.put(backendUrl(`/chat/${id}/pin`), { pinned });
+    this.sync.invalidate('chat');
+  }
+
+  /**
    * Choose the provider and model of a session.
    *
    * @param id - Session id.

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterRenderEffect,
   booleanAttribute,
@@ -36,6 +37,7 @@ import type {
   ChatFile,
   ChatMessage,
   ChatPreset,
+  ChatSession,
   ChatToolDecision,
   ContextItem,
   ContextKind,
@@ -71,6 +73,7 @@ import { PlanViewComponent } from './plan-view.component';
 import { ThinkingBoxComponent } from './thinking-box.component';
 import { ChatModelPickerComponent, EFFORT_OPTIONS } from './chat-model-picker.component';
 import { routingOf } from './chat-routing';
+import { groupSessions } from './session-groups';
 import { contextGauge } from './context-gauge';
 import { chatTokensSummary, formatAnswerTokens } from './answer-tokens';
 import { ToolChoices } from '../../core/chat/tool-choices';
@@ -109,6 +112,7 @@ const CLEARED_LINK_PARAMS = { attach: null, mail: null, subject: null } as const
   selector: 'ac-assistant-page',
   imports: [
     FormsModule,
+    NgTemplateOutlet,
     ButtonModule,
     DialogModule,
     InputTextModule,
@@ -189,6 +193,8 @@ export class AssistantPage {
     params: () => this.sync.version('chat')(),
     loader: () => this.chat.sessions(),
   });
+  /** Conversations split into pinned (on top) and the others. */
+  protected readonly sessionGroups = computed(() => groupSessions(this.sessions.value() ?? []));
   protected readonly id = computed(() => this.session());
   protected readonly messages = resource({
     params: () => {
@@ -477,6 +483,15 @@ export class AssistantPage {
    */
   protected tokensOf(tokens: ChatAnswerTokens): string {
     return formatAnswerTokens(tokens);
+  }
+
+  /**
+   * Pin a conversation on top of the list, or unpin it.
+   *
+   * @param item - Conversation.
+   */
+  protected async togglePinned(item: ChatSession): Promise<void> {
+    await this.chat.setPinned(item.id, item.pinned !== true);
   }
 
   /**

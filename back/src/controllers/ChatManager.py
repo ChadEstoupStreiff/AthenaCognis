@@ -868,6 +868,32 @@ class ChatManager:
             db.close()
 
     @classmethod
+    def set_pinned(cls, session_id: str, pinned: bool) -> Dict[str, object]:
+        """
+        Pin a conversation on top of the list, or unpin it
+
+        Args:
+            session_id (str): session id
+            pinned (bool): True to pin
+        Returns:
+            Dict[str, object]: session id and pinned state
+        Raises:
+            HTTPException: 404 when the session is unknown, 500 on a database error
+        """
+        db = get_db()
+        try:
+            updated = db.query(ChatSession).filter(ChatSession.id == session_id).update({ChatSession.pinned: pinned})
+            if updated == 0:
+                raise HTTPException(status_code=404, detail="Chat session not found")
+            db.commit()
+            return {"id": session_id, "pinned": pinned}
+        except SQLAlchemyError as error:
+            logging.error(f"Error pinning chat session: {error}")
+            raise HTTPException(status_code=500, detail="Internal Server Error") from error
+        finally:
+            db.close()
+
+    @classmethod
     def get_chat_info(cls, session_id: str):
         db = get_db()
         try:

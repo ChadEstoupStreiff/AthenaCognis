@@ -22,8 +22,79 @@
   overflow-y: auto;
 }
 
+.session-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 2px;
+  color: var(--p-text-muted-color);
+  font-size: calc(11px * var(--ac-font-scale));
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+
+  &:first-child {
+    padding-top: 0;
+  }
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+
+  &:hover {
+    background: var(--p-content-hover-background);
+  }
+
+  &.active {
+    background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+  }
+
+  // Pin toggle: shown on hover or keyboard focus, always when pinned.
+  .pin {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-right: 4px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--p-text-muted-color);
+    cursor: pointer;
+    opacity: 0;
+
+    &.pinned {
+      color: var(--p-primary-color);
+      opacity: 1;
+    }
+
+    &:hover {
+      background: var(--p-content-hover-background);
+    }
+  }
+
+  &:hover .pin,
+  .pin:focus-visible {
+    opacity: 1;
+  }
+}
+
+// Touch: no hover, so the pin stays visible.
+@media (hover: none) {
+  .session-row .pin {
+    opacity: 1;
+  }
+}
+
 .session {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
@@ -42,14 +113,6 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     font-size: calc(13px * var(--ac-font-scale));
-  }
-
-  &:hover {
-    background: var(--p-content-hover-background);
-  }
-
-  &.active {
-    background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
   }
 }
 

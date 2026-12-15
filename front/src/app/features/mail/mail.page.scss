@@ -362,6 +362,59 @@ nav.side-panel {
   }
 }
 
+// Pin toggle of a folder row: shown on hover or keyboard focus, always when pinned.
+.folder-row .pin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ac-muted);
+  cursor: pointer;
+  opacity: 0;
+
+  i {
+    font-size: 11px;
+  }
+
+  &:hover {
+    background: var(--p-content-hover-background);
+  }
+
+  &.pinned {
+    color: var(--p-primary-color);
+    opacity: 1;
+  }
+}
+
+.folder-row:hover .pin,
+.folder-row .pin:focus-visible {
+  opacity: 1;
+}
+
+// Pinned panel: the pins are what it lists, no need to repeat them.
+.pinned .folder-row .pin.pinned {
+  opacity: 0;
+}
+
+.pinned .folder-row:hover .pin.pinned,
+.pinned .folder-row .pin.pinned:focus-visible {
+  opacity: 1;
+}
+
+// Touch: no hover to reveal it, the list title's pin button does the job.
+@media (hover: none) {
+  .folder-row .pin:not(.pinned),
+  .pinned .folder-row .pin {
+    display: none;
+  }
+}
+
 .rename {
   display: flex;
   flex: 1;

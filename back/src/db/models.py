@@ -331,6 +331,8 @@ class ChatSession(Base):
     date = Column(DateTime, nullable=False)
     # False once the user renames the conversation: the AI stops choosing its title.
     auto_title = Column(Boolean, nullable=False, default=True, server_default=true())
+    # Kept on top of the conversation list.
+    pinned = Column(Boolean, nullable=False, default=False, server_default=false())
     # Provider and model of this conversation; None = the Assistant routing of the settings.
     ai_type = Column(String(255), nullable=True)
     model = Column(String(255), nullable=True)

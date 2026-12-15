@@ -13,20 +13,45 @@
         (onClick)="newConversation()"
       />
       <nav class="session-list" aria-label="Conversations">
-        @for (item of sessions.value() ?? []; track item.id) {
-          <button
-            type="button"
-            class="session"
-            [class.active]="item.id === id()"
-            (click)="open(item.id)"
-          >
+        @if (sessionGroups().pinned.length > 0) {
+          <div class="session-section">
+            <i class="pi pi-thumbtack" aria-hidden="true"></i><span>Pinned</span>
+          </div>
+          @for (item of sessionGroups().pinned; track item.id) {
+            <ng-container *ngTemplateOutlet="sessionRow; context: { $implicit: item }" />
+          }
+          @if (sessionGroups().others.length > 0) {
+            <div class="session-section"><span>Conversations</span></div>
+          }
+        }
+        @for (item of sessionGroups().others; track item.id) {
+          <ng-container *ngTemplateOutlet="sessionRow; context: { $implicit: item }" />
+        } @empty {
+          @if (sessionGroups().pinned.length === 0) {
+            <p class="ac-muted empty">No conversation yet.</p>
+          }
+        }
+      </nav>
+      <ng-template #sessionRow let-item>
+        <div class="session-row" [class.active]="item.id === id()">
+          <button type="button" class="session" (click)="open(item.id)">
             <strong>{{ item.title }}</strong>
             <small class="ac-muted">{{ item.date.slice(0, 10) }}</small>
           </button>
-        } @empty {
-          <p class="ac-muted empty">No conversation yet.</p>
-        }
-      </nav>
+          <button
+            type="button"
+            class="pin"
+            [class.pinned]="item.pinned"
+            [attr.aria-pressed]="item.pinned === true"
+            [attr.aria-label]="(item.pinned ? 'Unpin ' : 'Pin ') + item.title"
+            [pTooltip]="item.pinned ? 'Unpin' : 'Pin on top'"
+            tooltipPosition="right"
+            (click)="togglePinned(item)"
+          >
+            <i class="pi pi-thumbtack"></i>
+          </button>
+        </div>
+      </ng-template>
     </aside>
   }
 

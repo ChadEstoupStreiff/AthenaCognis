@@ -178,6 +178,26 @@ def edit_chat_session(session_id: str, title: str, description: str):
     return ChatManager.edit_chat(session_id, title, description)
 
 
+class PinRequest(BaseModel):
+    """Whether a conversation stays on top of the list."""
+
+    pinned: StrictBool
+
+
+@router.put("/{session_id}/pin")
+def pin_chat_session(session_id: str, request: PinRequest) -> Dict[str, object]:
+    """
+    Pin a conversation on top of the list, or unpin it
+
+    Args:
+        session_id (str): session id
+        request (PinRequest): pinned state
+    Returns:
+        Dict[str, object]: session id and pinned state
+    """
+    return ChatManager.set_pinned(session_id, request.pinned)
+
+
 class RoutingRequest(BaseModel):
     """Provider and model of a conversation; both None to follow the Assistant routing settings."""
 
