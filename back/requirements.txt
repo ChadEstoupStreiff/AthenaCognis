@@ -48,6 +48,9 @@ exchangelib
 # MAIL (IMAP IDLE push)
 imapclient==3.0.*
 
+# NOTIFICATIONS (Web Push to phones / installed app)
+pywebpush
+
 # AUTH (passkeys)
 webauthn
 

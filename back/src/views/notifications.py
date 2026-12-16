@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from controllers.activity.generation_schedule import read_zone
-from controllers.notifications import inbox
+from controllers.notifications import inbox, web_push
 from controllers.notifications.config import (
     ENDPOINT_KINDS,
     parse_endpoint,
@@ -312,3 +312,92 @@ def clear_inbox() -> dict[str, str]:
             status_code=500, detail="Could not clear the inbox"
         ) from error
     return {"message": "Notification inbox cleared."}
+
+
+class PushKeys(BaseModel):
+    """Encryption keys of a push subscription."""
+
+    p256dh: str
+    auth: str
+
+
+class PushSubscribeRequest(BaseModel):
+    """Subscription returned by PushManager.subscribe."""
+
+    endpoint: str
+    keys: PushKeys
+    user_agent: str = ""
+
+
+class PushUnsubscribeRequest(BaseModel):
+    """Subscription to forget."""
+
+    endpoint: str
+
+
+@router.get("/push/key")
+def push_public_key() -> dict[str, str]:
+    """
+    Give the VAPID public key browsers subscribe with
+
+    Args:
+        None
+    Returns:
+        dict[str, str]: base64url public key
+    Raises:
+        HTTPException: 500 when the key cannot be read or stored
+    """
+    try:
+        return {"public_key": web_push.public_key()}
+    except SQLAlchemyError as error:
+        logger.exception("Web Push key unavailable")
+        raise HTTPException(status_code=500, detail="Push key unavailable") from error
+
+
+@router.post("/push/subscribe")
+def push_subscribe(body: PushSubscribeRequest) -> dict[str, str]:
+    """
+    Store the push subscription of this device
+
+    Args:
+        body (PushSubscribeRequest): subscription
+    Returns:
+        dict[str, str]: confirmation
+    Raises:
+        HTTPException: 400 when the subscription is invalid, 500 on a database error
+    """
+    subscription = web_push.Subscription(
+        body.endpoint, body.keys.p256dh, body.keys.auth, body.user_agent
+    )
+    try:
+        web_push.subscribe(subscription)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except SQLAlchemyError as error:
+        logger.exception("Could not store a push subscription")
+        raise HTTPException(
+            status_code=500, detail="Could not store the subscription"
+        ) from error
+    return {"message": "Device subscribed."}
+
+
+@router.post("/push/unsubscribe")
+def push_unsubscribe(body: PushUnsubscribeRequest) -> dict[str, str]:
+    """
+    Forget the push subscription of this device
+
+    Args:
+        body (PushUnsubscribeRequest): subscription endpoint
+    Returns:
+        dict[str, str]: confirmation
+    Raises:
+        HTTPException: 500 on a database error
+    """
+    try:
+        web_push.unsubscribe(body.endpoint)
+    except SQLAlchemyError as error:
+        logger.exception("Could not remove a push subscription")
+        raise HTTPException(
+            status_code=500, detail="Could not remove the subscription"
+        ) from error
+    return {"message": "Device unsubscribed."}

@@ -13,6 +13,7 @@ ROUTES_KEY = "notification_routes"
 MAX_ID_CHARS = 64
 MAX_TEMPLATE_CHARS = 2_000
 APP_ENDPOINT_KIND = "app"
+WEB_PUSH_ENDPOINT_KIND = "webpush"
 URL_SCHEMES = ("http://", "https://")
 PRIORITIES = ("low", "normal", "high")
 DEFAULT_PRIORITY = "normal"
@@ -97,6 +98,7 @@ OPEN_URL_FIELD = EndpointField(
 
 ENDPOINT_KINDS: tuple[EndpointKind, ...] = (
     EndpointKind(APP_ENDPOINT_KIND, "In-app (bell)", ()),
+    EndpointKind(WEB_PUSH_ENDPOINT_KIND, "Web push (subscribed devices)", ()),
     EndpointKind(
         "ntfy",
         "ntfy",

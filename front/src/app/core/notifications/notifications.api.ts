@@ -99,4 +99,40 @@ export class NotificationsApi {
   async clearInbox(): Promise<void> {
     await this.api.delete<unknown>(backendUrl('/notifications/inbox'));
   }
+
+  /**
+   * VAPID public key browsers subscribe with.
+   *
+   * @returns Base64url key.
+   */
+  async pushKey(): Promise<string> {
+    const answer = await this.api.get<{ public_key: string }>(
+      backendUrl('/notifications/push/key'),
+    );
+    return answer.public_key;
+  }
+
+  /**
+   * Store the push subscription of this device.
+   *
+   * @param subscription - Subscription JSON from PushManager.
+   * @returns Nothing.
+   */
+  async pushSubscribe(subscription: PushSubscriptionJSON): Promise<void> {
+    await this.api.post<unknown>(backendUrl('/notifications/push/subscribe'), {
+      endpoint: subscription.endpoint,
+      keys: subscription.keys,
+      user_agent: navigator.userAgent,
+    });
+  }
+
+  /**
+   * Forget the push subscription of this device.
+   *
+   * @param endpoint - Push endpoint URL.
+   * @returns Nothing.
+   */
+  async pushUnsubscribe(endpoint: string): Promise<void> {
+    await this.api.post<unknown>(backendUrl('/notifications/push/unsubscribe'), { endpoint });
+  }
 }

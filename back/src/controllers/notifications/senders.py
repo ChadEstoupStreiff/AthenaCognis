@@ -9,9 +9,14 @@ from html import escape
 import requests
 from sqlalchemy.exc import SQLAlchemyError
 
-from controllers.notifications import inbox
-from controllers.notifications.config import APP_ENDPOINT_KIND, Endpoint
+from controllers.notifications import inbox, web_push
+from controllers.notifications.config import (
+    APP_ENDPOINT_KIND,
+    WEB_PUSH_ENDPOINT_KIND,
+    Endpoint,
+)
 from controllers.notifications.events import Event
+from controllers.notifications.links import link_of
 from controllers.notifications.routing import Message
 from controllers.notifications.style import (
     APP_NAME,
@@ -55,6 +60,7 @@ class HttpCall:
 Poster = Callable[[HttpCall], None]
 MailSender = Callable[[str, str, str, str], None]
 BellStore = Callable[[str, str, str, str], None]
+PushSender = Callable[[str, str, str, str, str], None]
 
 
 def crop_lines(text: str, limit: int) -> str:
@@ -353,6 +359,29 @@ def store_in_app(event: str, title: str, body: str, priority: str) -> None:
         raise DeliveryError(f"Database error: {error}"[:MAX_ERROR_CHARS]) from error
 
 
+def push_to_devices(
+    event: str, title: str, body: str, priority: str, url: str
+) -> None:
+    """
+    Push a message to every browser subscribed to Web Push
+
+    Args:
+        event (str): event key
+        title (str): title
+        body (str): body
+        priority (str): low, normal or high
+        url (str): app path opened on tap
+    Raises:
+        DeliveryError: when no device received it or the database fails
+    """
+    try:
+        web_push.push_all(title, body, event, priority, url)
+    except web_push.PushError as error:
+        raise DeliveryError(str(error)[:MAX_ERROR_CHARS]) from error
+    except SQLAlchemyError as error:
+        raise DeliveryError(f"Database error: {error}"[:MAX_ERROR_CHARS]) from error
+
+
 def _mail_body(message: Message, event: Event) -> str:
     """
     Plain text body of a notification mail, with a signature footer
@@ -373,6 +402,7 @@ def deliver(
     post: Poster = http_post,
     mail: MailSender = send_mail,
     bell: BellStore = store_in_app,
+    push: PushSender = push_to_devices,
 ) -> None:
     """
     Deliver a message to an endpoint
@@ -384,11 +414,16 @@ def deliver(
         post (Poster): HTTP sender
         mail (MailSender): mail sender
         bell (BellStore): in-app bell writer
+        push (PushSender): Web Push sender
     Raises:
         DeliveryError: when the endpoint refuses or cannot be reached
     """
     if endpoint.kind == APP_ENDPOINT_KIND:
         bell(event.key, message.title, message.body, message.priority)
+        return
+    if endpoint.kind == WEB_PUSH_ENDPOINT_KIND:
+        title = _with_emoji(message.title, event)
+        push(event.key, title, message.body, message.priority, link_of(event))
         return
     if endpoint.kind == "email":
         subject = f"{EMAIL_SUBJECT_PREFIX}{_with_emoji(message.title, event)}"

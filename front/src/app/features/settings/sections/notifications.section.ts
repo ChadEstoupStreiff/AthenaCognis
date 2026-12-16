@@ -26,6 +26,7 @@ import { DigestPartPickerComponent } from './digest-part-picker.component';
 import { NotificationEndpointsComponent } from './notification-endpoints.component';
 import { NotificationLogDialogComponent } from './notification-log.component';
 import { NotificationRoutesComponent } from './notification-routes.component';
+import { WebPushDeviceComponent } from './web-push-device.component';
 import { AiRoutingComponent } from './ai-routing.component';
 import { SettingsSection } from './settings-section';
 
@@ -94,6 +95,7 @@ const NUMBER_ROWS: readonly NumberRow[] = [
     NotificationEndpointsComponent,
     NotificationLogDialogComponent,
     NotificationRoutesComponent,
+    WebPushDeviceComponent,
   ],
   providers: [NotificationCatalogStore],
   template: `
@@ -119,7 +121,7 @@ const NUMBER_ROWS: readonly NumberRow[] = [
       <ac-notification-log-dialog [(visible)]="historyOpen" />
       <p class="ac-muted intro">
         Routes pick events (new mail, deadlines, meetings, failed jobs…) and send them to endpoints:
-        the bell of the app, ntfy, Gotify, Discord, Slack, Telegram, email or a webhook. An event no
+        the bell of the app, web push to your devices, ntfy, Gotify, Discord, Slack, Telegram, email or a webhook. An event no
         route listens to is never sent.
       </p>
       <div class="row" data-keywords="enable disable mute silence">
@@ -138,6 +140,7 @@ const NUMBER_ROWS: readonly NumberRow[] = [
         <small class="ac-muted">Where messages go.</small>
       </div>
       <ac-notification-endpoints />
+      <ac-web-push-device />
       <div class="subhead">
         <h3>Routes</h3>
         <small class="ac-muted"

@@ -1060,6 +1060,22 @@ class AppNotification(Base):
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
+class PushSubscription(Base):
+    """One browser or installed app subscribed to Web Push."""
+
+    __tablename__ = "push_subscription"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # SHA-256 of the endpoint: endpoints are long URLs, too long for a unique index.
+    endpoint_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    endpoint: Mapped[str] = mapped_column(TEXT, nullable=False)
+    p256dh: Mapped[str] = mapped_column(String(255), nullable=False)
+    auth: Mapped[str] = mapped_column(String(255), nullable=False)
+    user_agent: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    # Naive UTC moment it was first stored.
+    created: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+
+
 class AuthCredential(Base):
     """App password (one row at most): its presence turns authentication on."""
 

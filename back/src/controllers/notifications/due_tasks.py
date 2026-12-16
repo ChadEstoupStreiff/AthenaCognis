@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 from controllers.notifications import events as ev
+from controllers.notifications.links import TASK_ID_FIELD
 from db import Task, get_db
 
 DUE_FORMAT = "%Y-%m-%d %H:%M"
@@ -19,7 +20,7 @@ def _fields_of(task: Task) -> dict[str, object]:
     Args:
         task (Task): task
     Returns:
-        dict[str, object]: title, description, due, priority
+        dict[str, object]: title, description, due, priority, task id
     """
     due = task.end_date.strftime(DUE_FORMAT) if task.end_date else ""
     return {
@@ -27,6 +28,7 @@ def _fields_of(task: Task) -> dict[str, object]:
         "description": task.description or "",
         "due": due,
         "priority": task.priority,
+        TASK_ID_FIELD: task.id,
     }
 
 

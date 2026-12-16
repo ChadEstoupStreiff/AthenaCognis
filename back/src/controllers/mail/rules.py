@@ -589,6 +589,7 @@ def route(message_ids: Sequence[str], ai: AiHelpers | None = None) -> set[str]:
                 plan.mail.sender_email,
                 plan.mail.subject,
                 [action.type for action in done],
+                message_id=plan.mail.message_id,
             )
     return acted
 

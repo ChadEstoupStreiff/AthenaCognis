@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from controllers.notifications import events as ev
 from controllers.notifications.dispatcher import NotificationDispatcher, emit
+from controllers.notifications.links import MESSAGE_ID_FIELD
 from controllers.notifications.senders import EMAIL_SUBJECT_PREFIX
 from db import get_db
 from db.models import MailAccount, MailMessage
@@ -70,6 +71,7 @@ def _received_fields(
         "snippet": message.snippet,
         "category": message.category,
         "priority": "high" if is_high else "normal",
+        MESSAGE_ID_FIELD: message.id,
     }
 
 
@@ -142,7 +144,12 @@ def _account_label(account_id: str) -> str:
 
 
 def rule_matched(
-    rule_name: str, account: str, sender: str, subject: str, actions: Sequence[str]
+    rule_name: str,
+    account: str,
+    sender: str,
+    subject: str,
+    actions: Sequence[str],
+    message_id: str = "",
 ) -> None:
     """
     Emit `mail.rule_matched`
@@ -153,6 +160,7 @@ def rule_matched(
         sender (str): sender address
         subject (str): mail subject
         actions (Sequence[str]): actions done
+        message_id (str): matched mail (opened from a push notification)
     """
     if not NotificationDispatcher.is_active(ev.MAIL_RULE_MATCHED):
         return
@@ -164,6 +172,7 @@ def rule_matched(
             "sender": sender,
             "subject": subject,
             "actions": ", ".join(actions),
+            MESSAGE_ID_FIELD: message_id,
         },
     )
 
