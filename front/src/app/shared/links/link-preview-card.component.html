@@ -1,0 +1,300 @@
+@if (item.value(); as preview) {
+  @switch (preview.kind) {
+    @case ('file') {
+      <ac-file-collection [paths]="[preview.path]" mode="list" [selectable]="false" />
+    }
+    @case ('person') {
+      @let contact = preview.contact;
+      <div class="card">
+        <header class="head">
+          <ac-contact-avatar [contactId]="contact.id" [name]="contact.name" [size]="avatarSize" />
+          <div class="titles">
+            <span class="title">{{ contact.name }}</span>
+            <span class="subtitle">{{ roleLine(contact) }}</span>
+          </div>
+        </header>
+        <div class="facts">
+          @for (email of contact.emails; track email) {
+            <span class="fact"><i class="pi pi-envelope" aria-hidden="true"></i>{{ email }}</span>
+          }
+          @if (contact.phone) {
+            <span class="fact"
+              ><i class="pi pi-phone" aria-hidden="true"></i>{{ contact.phone }}</span
+            >
+          }
+          @if (contact.files.length > 0) {
+            <span class="fact"
+              ><i class="pi pi-file" aria-hidden="true"></i>{{ contact.files.length }} files</span
+            >
+          }
+        </div>
+        @if (contact.description) {
+          <ac-markdown-view
+            class="text"
+            [source]="contact.description"
+            layout="compact"
+            [lines]="descriptionLines"
+          />
+        }
+        <ac-relation-chips [projects]="contact.projects" [tags]="contact.tags" />
+      </div>
+    }
+    @case ('project') {
+      @let project = preview.project;
+      @let todo = progress(project);
+      <div class="card" [style.--ac-link-accent]="project.color || null">
+        <header class="head">
+          <span class="tile"><i class="pi pi-briefcase" aria-hidden="true"></i></span>
+          <div class="titles">
+            <span class="title">{{ project.name }}</span>
+            <span class="subtitle">Project</span>
+          </div>
+        </header>
+        @if (project.description) {
+          <ac-markdown-view
+            class="text"
+            [source]="project.description"
+            layout="compact"
+            [lines]="descriptionLines"
+          />
+        }
+        @if (todo.total > 0) {
+          <div
+            class="progress"
+            [attr.aria-label]="todo.done + ' of ' + todo.total + ' to-dos done'"
+          >
+            <div class="progress-bar"><span [style.width.%]="todo.percent"></span></div>
+            <span class="progress-label">{{ todo.done }}/{{ todo.total }} to-dos</span>
+          </div>
+          <ul class="todos">
+            @for (entry of todo.shown; track $index) {
+              <li [class.done]="entry.done">
+                <i [class]="entry.done ? 'pi pi-check-square' : 'pi pi-stop'" aria-hidden="true"></i
+                >{{ entry.task }}
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+    @case ('task') {
+      @let task = preview.task;
+      @let level = priority(task.priority);
+      <div class="card" [style.--ac-link-accent]="level?.color ?? null">
+        <header class="head">
+          <span class="tile"
+            ><i
+              [class]="task.completed ? 'pi pi-check-circle' : 'pi pi-check-square'"
+              aria-hidden="true"
+            ></i
+          ></span>
+          <div class="titles">
+            <span class="title" [class.struck]="task.completed">{{ task.title }}</span>
+            <span class="subtitle"
+              >Task ·
+              {{ task.completed ? 'Done ' + (task.completed | relativeDate) : 'Open' }}</span
+            >
+          </div>
+        </header>
+        <div class="facts">
+          @if (level) {
+            <span class="fact accent"
+              ><i [class]="level.icon" aria-hidden="true"></i>{{ level.label }}</span
+            >
+          }
+          @if (task.start_date) {
+            <span class="fact"
+              ><i class="pi pi-play" aria-hidden="true"></i
+              >{{ task.start_date | relativeDate }}</span
+            >
+          }
+          @if (task.end_date) {
+            <span class="fact"
+              ><i class="pi pi-flag" aria-hidden="true"></i>Due
+              {{ task.end_date | relativeDate }}</span
+            >
+          }
+          @if (task.files.length > 0) {
+            <span class="fact"
+              ><i class="pi pi-paperclip" aria-hidden="true"></i>{{ task.files.length }}</span
+            >
+          }
+          @if ((task.attachments ?? []).length > 0) {
+            <span class="fact"
+              ><i class="pi pi-link" aria-hidden="true"></i>{{ task.attachments?.length }}</span
+            >
+          }
+          @if (task.dependencies.length > 0) {
+            <span class="fact"
+              ><i class="pi pi-sitemap" aria-hidden="true"></i
+              >{{ task.dependencies.length }} dependencies</span
+            >
+          }
+        </div>
+        @if (task.description) {
+          <ac-markdown-view
+            class="text"
+            [source]="task.description"
+            layout="compact"
+            [lines]="descriptionLines"
+          />
+        }
+        <ac-relation-chips [projects]="task.projects" [tags]="task.tags" />
+      </div>
+    }
+    @case ('mail') {
+      @let mail = preview.mail;
+      <div class="card">
+        <header class="head">
+          @if (mail.contact_id) {
+            <ac-contact-avatar
+              [contactId]="mail.contact_id"
+              [name]="mail.sender_name || mail.sender_email"
+              [size]="avatarSize"
+            />
+          } @else {
+            <span class="tile"><i class="pi pi-envelope" aria-hidden="true"></i></span>
+          }
+          <div class="titles">
+            <span class="title">{{ mail.subject || '(no subject)' }}</span>
+            <span class="subtitle"
+              >{{ mail.sender_name || mail.sender_email }} · {{ mail.date | relativeDate }}</span
+            >
+          </div>
+        </header>
+        @if (mail.preview_title) {
+          <span class="lead">{{ mail.preview_title }}</span>
+        }
+        <p class="text clamp">{{ mail.preview_text ?? mail.snippet }}</p>
+        <div class="facts">
+          <span class="fact"
+            ><i class="pi pi-inbox" aria-hidden="true"></i
+            >{{ mail.mailbox === 'sent' ? 'Sent' : 'Received' }}</span
+          >
+          @if (mail.attachments.length > 0) {
+            <span class="fact"
+              ><i class="pi pi-paperclip" aria-hidden="true"></i>{{ mail.attachments.length }}</span
+            >
+          }
+          @if (mail.needs_reply) {
+            <span class="fact accent"
+              ><i class="pi pi-reply" aria-hidden="true"></i>Needs reply</span
+            >
+          }
+          @if (mail.is_flagged) {
+            <span class="fact"><i class="pi pi-flag-fill" aria-hidden="true"></i>Flagged</span>
+          }
+          @if (mail.suggested_action) {
+            <span class="fact"
+              ><i class="pi pi-lightbulb" aria-hidden="true"></i>{{ mail.suggested_action }}</span
+            >
+          }
+        </div>
+      </div>
+    }
+    @case ('meeting') {
+      @let meeting = preview.meeting;
+      @let lines = transcript(meeting);
+      <div class="card">
+        <header class="head">
+          <span class="tile"><i class="pi pi-microphone" aria-hidden="true"></i></span>
+          <div class="titles">
+            <span class="title">{{ meeting.title }}</span>
+            <span class="subtitle">Meeting · {{ meeting.created | relativeDate }}</span>
+          </div>
+        </header>
+        <div class="facts">
+          <span class="fact"
+            ><i class="pi pi-clock" aria-hidden="true"></i>{{ minutes(meeting.duration) }} min</span
+          >
+          <span class="fact"
+            ><i class="pi pi-info-circle" aria-hidden="true"></i>{{ meeting.status }}</span
+          >
+          @for (name of speakers(meeting); track name) {
+            <span class="fact"><i class="pi pi-user" aria-hidden="true"></i>{{ name }}</span>
+          }
+        </div>
+        @if (lines.length > 0) {
+          <div class="transcript">
+            @for (line of lines; track $index) {
+              <p>
+                @if (line.speaker) {
+                  <strong>{{ line.speaker }}:</strong>
+                }
+                {{ line.text }}
+              </p>
+            }
+          </div>
+        }
+      </div>
+    }
+    @case ('time') {
+      @let entry = preview.entry;
+      <div class="card">
+        <header class="head">
+          <span class="tile"><i class="pi pi-clock" aria-hidden="true"></i></span>
+          <div class="titles">
+            <span class="title">{{ entry.title }}</span>
+            <span class="subtitle"
+              >Time entry · {{ entry.date | relativeDate
+              }}{{ entry.startTime ? ' · ' + entry.startTime : '' }}</span
+            >
+          </div>
+        </header>
+        <div class="facts">
+          <span class="fact accent"
+            ><i class="pi pi-stopwatch" aria-hidden="true"></i>{{ entry.hours }} h</span
+          >
+          @if (entry.location) {
+            <span class="fact"
+              ><i class="pi pi-map-marker" aria-hidden="true"></i>{{ entry.location }}</span
+            >
+          }
+          @if (entry.attendees) {
+            <span class="fact"
+              ><i class="pi pi-users" aria-hidden="true"></i>{{ entry.attendees }}</span
+            >
+          }
+        </div>
+        @if (entry.description) {
+          <ac-markdown-view
+            class="text"
+            [source]="entry.description"
+            layout="compact"
+            [lines]="descriptionLines"
+          />
+        }
+        <div class="footer">
+          <ac-relation-chips [projects]="entry.projects" [tags]="entry.tags" />
+          <ac-people-stack [people]="entry.contacts" />
+        </div>
+      </div>
+    }
+    @case ('tag') {
+      <div class="card">
+        <header class="head">
+          <span class="tile"><i class="pi pi-hashtag" aria-hidden="true"></i></span>
+          <div class="titles">
+            <ac-tag-chip [name]="preview.name" />
+            <span class="subtitle">Tag · open its files in the Library</span>
+          </div>
+        </header>
+      </div>
+    }
+  }
+} @else if (item.isLoading()) {
+  <div class="ac-link-skeleton" aria-busy="true">
+    <span class="ac-link-skeleton-tile"></span>
+    <span class="ac-link-skeleton-lines"><span></span><span></span></span>
+  </div>
+} @else {
+  <div class="card">
+    <header class="head">
+      <span class="tile"><i [class]="kind().icon" aria-hidden="true"></i></span>
+      <div class="titles">
+        <span class="title">{{ title() || kind().label }}</span>
+        <span class="subtitle">{{ kind().label }} · unavailable</span>
+      </div>
+    </header>
+  </div>
+}

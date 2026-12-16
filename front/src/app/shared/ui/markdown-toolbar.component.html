@@ -256,8 +256,17 @@
     <button
       type="button"
       class="tool"
-      pTooltip="More links: person, tag, project, file, embed, agenda"
-      aria-label="More links"
+      pTooltip="Link preview: card with the details of a task, mail, post-it, file, person, project or meeting"
+      aria-label="Insert a link preview"
+      (click)="pickLinkPreview.emit()"
+    >
+      <i class="pi pi-id-card" aria-hidden="true"></i>
+    </button>
+    <button
+      type="button"
+      class="tool"
+      pTooltip="More: tag, today's agenda"
+      aria-label="More links: tag, agenda"
       (click)="linkMenu.toggle($event)"
     >
       <i class="pi pi-angle-down caret" aria-hidden="true"></i>

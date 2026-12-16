@@ -18,7 +18,9 @@ import { Compartment, EditorState, type Extension, Prec, Transaction } from '@co
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
+import { LinkOpener } from '../../core/links/link-opener.service';
 import { ThemeService } from '../../core/theme/theme.service';
+import { LinkCardMounter } from '../links/link-card-mounter.service';
 import {
   type ImageRef,
   insertBlock,
@@ -58,7 +60,6 @@ export type { SlashCommand } from './markdown-slash-commands';
 
 const LINK_PLACEHOLDER = 'link text';
 const LINK_SUFFIX = '](https://)';
-
 /** Light theme matching the app surfaces. */
 const LIGHT_THEME = EditorView.theme({
   '&': { backgroundColor: 'transparent', height: '100%' },
@@ -119,6 +120,8 @@ function minimalChange(
 export class MarkdownEditorComponent {
   private readonly host = viewChild.required<ElementRef<HTMLDivElement>>('host');
   private readonly theme = inject(ThemeService);
+  private readonly linkOpener = inject(LinkOpener);
+  private readonly cardMounter = inject(LinkCardMounter);
   private readonly themeCompartment = new Compartment();
   private readonly completionCompartment = new Compartment();
   private readonly livePreviewCompartment = new Compartment();
@@ -506,6 +509,7 @@ export class MarkdownEditorComponent {
               label: 'Upload file',
               icon: 'pi pi-upload',
               description: 'Upload files from this device',
+              section: 'Insert',
               run: () => {
                 this.pickFiles();
               },
@@ -556,7 +560,18 @@ export class MarkdownEditorComponent {
    * @returns Live preview, or nothing.
    */
   private livePreviewExtension(): Extension {
-    return this.richText() ? [livePreview(), blockHandles(), slashMenu()] : [];
+    return this.richText()
+      ? [
+          livePreview({
+            openLink: (href) => {
+              this.linkOpener.open(href);
+            },
+            mountCard: (host, href, title) => this.cardMounter.mount(host, href, title),
+          }),
+          blockHandles(),
+          slashMenu(),
+        ]
+      : [];
   }
 
   /**

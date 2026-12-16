@@ -2,6 +2,7 @@ import {
   autocompletion,
   type Completion,
   type CompletionResult,
+  type CompletionSection,
   type CompletionSource,
   pickedCompletion,
 } from '@codemirror/autocomplete';
@@ -20,18 +21,39 @@ export interface SlashCommand {
   readonly hint?: string;
   /** What it does (Markdown cheatsheet). */
   readonly description: string;
+  /** Menu section title (defaults to `More`). */
+  readonly section?: string;
   readonly run: (editor: MarkdownEditorComponent) => void;
 }
 
 /** Completion carrying its menu icon. */
 interface SlashCompletion extends Completion {
   readonly icon: string;
+  readonly description: string;
 }
 
 const SLASH_TRIGGER = /(?:^|\s)\/[\w-]*$/;
 const SLASH_VALID = /^\/[\w-]*$/;
 const SLASH_TYPE = 'slash';
 const ICON_POSITION = 20;
+const DESCRIPTION_POSITION = 60;
+const BASIC_SECTION = 'Basic blocks';
+const INSERT_SECTION = 'Insert';
+const DEFAULT_SECTION = 'More';
+const MENU_MAX_HEIGHT = '22em';
+/** Section display order (unknown sections go last, by name). */
+const SECTION_ORDER = [BASIC_SECTION, INSERT_SECTION, 'Post-it', DEFAULT_SECTION];
+
+/**
+ * Ranked menu section of a title.
+ *
+ * @param name - Section title.
+ * @returns Section with its display rank.
+ */
+function menuSection(name: string): CompletionSection {
+  const index = SECTION_ORDER.indexOf(name);
+  return { name, rank: index === -1 ? SECTION_ORDER.length : index };
+}
 const CODE_BLOCK = '```\n\n```';
 const CODE_CLOSE_LENGTH = '\n```'.length;
 const TABLE_ROWS = 2;
@@ -57,6 +79,7 @@ function lineCommand(
     icon,
     description,
     hint: prefix.trim(),
+    section: BASIC_SECTION,
     run: (editor) => {
       editor.linePrefix(prefix);
     },
@@ -82,6 +105,7 @@ function blockCommand(
     label,
     icon,
     description,
+    section: INSERT_SECTION,
     run: (editor) => {
       editor.block(block);
     },
@@ -103,6 +127,7 @@ export const BASE_SLASH_COMMANDS: readonly SlashCommand[] = [
     icon: 'pi pi-code',
     hint: '```',
     description: 'Code block',
+    section: INSERT_SECTION,
     run: (editor: MarkdownEditorComponent): void => {
       editor.block(CODE_BLOCK, CODE_CLOSE_LENGTH);
     },
@@ -112,6 +137,7 @@ export const BASE_SLASH_COMMANDS: readonly SlashCommand[] = [
     icon: 'pi pi-globe',
     hint: '⌘K',
     description: 'Link to a web address',
+    section: INSERT_SECTION,
     run: (editor: MarkdownEditorComponent): void => {
       editor.link();
     },
@@ -146,6 +172,8 @@ function toCompletion(
     detail: command.hint,
     type: SLASH_TYPE,
     icon: command.icon,
+    description: command.description,
+    section: menuSection(command.section ?? DEFAULT_SECTION),
     apply: (view, completion, from, to) => {
       view.dispatch({ changes: { from, to }, annotations: pickedCompletion.of(completion) });
       command.run(editor());
@@ -195,11 +223,96 @@ function renderIcon(completion: Completion): Node | null {
   return icon;
 }
 
-/** Menu styling: PrimeIcons instead of CodeMirror's type icons. */
+/**
+ * Description line of a `/` menu entry.
+ *
+ * @param completion - Completion.
+ * @returns Description element, or `null` for other completions.
+ */
+function renderDescription(completion: Completion): Node | null {
+  if (!('description' in completion) || typeof completion.description !== 'string') {
+    return null;
+  }
+  const description = document.createElement('span');
+  description.className = 'cm-slash-description';
+  description.textContent = completion.description;
+  return description;
+}
+
+const SLASH_OPTION = '.cm-tooltip-autocomplete ul li[role=option]:has(.cm-slash-icon)';
+
+/** Menu styling: icon tile, label over description, hint on the right, section headers. */
 const SLASH_THEME = EditorView.theme({
+  '.cm-tooltip.cm-tooltip-autocomplete': {
+    border: '1px solid var(--ac-panel-border)',
+    borderRadius: '10px',
+    background: 'var(--p-content-background)',
+    boxShadow: '0 8px 24px rgb(0 0 0 / 14%)',
+    padding: '4px',
+    overflow: 'hidden',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    maxHeight: MENU_MAX_HEIGHT,
+    minWidth: '300px',
+    fontFamily: 'inherit',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > completion-section': {
+    padding: '8px 8px 4px',
+    border: 'none',
+    fontSize: '11px',
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
+    color: 'var(--p-text-muted-color)',
+    opacity: '1',
+  },
+  [SLASH_OPTION]: {
+    display: 'grid',
+    gridTemplateColumns: '32px minmax(0, 1fr) auto',
+    gridTemplateRows: 'auto auto',
+    columnGap: '10px',
+    alignItems: 'center',
+    padding: '5px 8px',
+    borderRadius: '6px',
+    lineHeight: '1.3',
+  },
+  [`${SLASH_OPTION}[aria-selected]`]: {
+    background: 'var(--p-content-hover-background)',
+    color: 'var(--p-text-color)',
+  },
   '.cm-completionIcon-slash': { display: 'none' },
-  '.cm-slash-icon': { width: '1.4em', fontSize: '12px', opacity: '0.7' },
-  '.cm-tooltip-autocomplete ul li[role=option]': { padding: '3px 8px 3px 6px' },
+  '.cm-slash-icon': {
+    gridRow: '1 / span 2',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    border: '1px solid var(--ac-panel-border)',
+    borderRadius: '6px',
+    background: 'var(--p-content-background)',
+    fontSize: '14px',
+  },
+  [`${SLASH_OPTION} .cm-completionLabel`]: { gridColumn: '2', fontWeight: '500' },
+  [`${SLASH_OPTION} .cm-completionDetail`]: {
+    gridColumn: '3',
+    gridRow: '1 / span 2',
+    margin: '0',
+    fontStyle: 'normal',
+    fontFamily: 'monospace',
+    fontSize: '11px',
+    color: 'var(--p-text-muted-color)',
+  },
+  '.cm-slash-description': {
+    gridColumn: '2',
+    fontSize: '12px',
+    color: 'var(--p-text-muted-color)',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  [`${SLASH_OPTION}[aria-selected] .cm-completionMatchedText`]: { textDecoration: 'none' },
+  '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--p-primary-color)' },
 });
 
 /**
@@ -209,7 +322,12 @@ const SLASH_THEME = EditorView.theme({
  */
 export function slashMenu(): Extension[] {
   return [
-    autocompletion({ addToOptions: [{ render: renderIcon, position: ICON_POSITION }] }),
+    autocompletion({
+      addToOptions: [
+        { render: renderIcon, position: ICON_POSITION },
+        { render: renderDescription, position: DESCRIPTION_POSITION },
+      ],
+    }),
     SLASH_THEME,
   ];
 }

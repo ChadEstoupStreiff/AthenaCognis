@@ -69,8 +69,8 @@ export class MarkdownToolbarComponent {
   readonly appLinks = input(false);
   /** Asks the host to pick items to link (tasks, mail, post-its, files, people…). */
   readonly pickLink = output();
-  /** Asks the host to pick a file to embed as a preview card. */
-  readonly embedFile = output();
+  /** Asks the host to pick items to insert as link preview cards. */
+  readonly pickLinkPreview = output();
   /** Asks the host to insert today's agenda. */
   readonly insertAgenda = output();
 
@@ -168,47 +168,13 @@ export class MarkdownToolbarComponent {
       },
     },
   ];
+  /** Links the two link buttons do not cover. */
   protected readonly linkItems: MenuItem[] = [
-    {
-      label: 'Task, mail, meeting…',
-      icon: 'pi pi-link',
-      command: (): void => {
-        this.pickLink.emit();
-      },
-    },
-    {
-      label: 'Person (@)',
-      icon: 'pi pi-user',
-      command: (): void => {
-        this.complete('@');
-      },
-    },
     {
       label: 'Tag (#)',
       icon: 'pi pi-hashtag',
       command: (): void => {
         this.complete('#');
-      },
-    },
-    {
-      label: 'Project (+)',
-      icon: 'pi pi-briefcase',
-      command: (): void => {
-        this.complete('+');
-      },
-    },
-    {
-      label: 'Post-it or file ([[)',
-      icon: 'pi pi-file',
-      command: (): void => {
-        this.complete('[[');
-      },
-    },
-    {
-      label: 'Embed file preview…',
-      icon: 'pi pi-images',
-      command: (): void => {
-        this.embedFile.emit();
       },
     },
     {

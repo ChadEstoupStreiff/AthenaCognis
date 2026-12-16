@@ -129,6 +129,7 @@ export class FilesApi {
   async textHead(path: string, maxBytes = DEFAULT_TEXT_BYTES): Promise<TextHead> {
     const response = await fetch(this.contentUrl(path), {
       headers: { range: `bytes=0-${String(maxBytes - 1)}` },
+      cache: 'no-store',
     });
     if (!response.ok) {
       throw new Error(`Cannot read the file (${String(response.status)}).`);

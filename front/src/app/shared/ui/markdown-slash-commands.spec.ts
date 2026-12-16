@@ -32,4 +32,13 @@ describe('slashCompletionSource', () => {
     expect(labels).toContain('Table');
     expect(labels).toContain('URL');
   });
+
+  it('groups entries in ordered sections with descriptions', async () => {
+    const options = (await complete('/'))?.options ?? [];
+    const heading = options.find((option) => option.displayLabel === 'Heading 1');
+    const table = options.find((option) => option.displayLabel === 'Table');
+    expect(heading?.section).toEqual({ name: 'Basic blocks', rank: 0 });
+    expect(table?.section).toEqual({ name: 'Insert', rank: 1 });
+    expect(heading).toHaveProperty('description', 'Big section heading');
+  });
 });

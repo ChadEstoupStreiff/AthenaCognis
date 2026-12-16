@@ -3,7 +3,8 @@ import { Marked, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { markedHighlight } from 'marked-highlight';
 import { buildSharedPath, encodeFileSegment, guessMime } from '@domain/files';
 import { backendUrl } from '../../core/api/api-client';
-import { appLinkIcon } from './app-links';
+import { appLinkKind } from './app-links';
+import { escapeHtml, linkCardHtml, linkPillHtml } from './link-card';
 import { highlightCode } from './highlight';
 
 /** Code languages rendered after the fact (diagrams), so left unhighlighted. */
@@ -14,20 +15,6 @@ const INTERNAL_EXCLUDED = ['/raw/', '/api/', '//'];
 const CALLOUT_PATTERN = /<blockquote>\s*<p>\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s|<br>)*/gi;
 const INLINE_MATH = /^\$(?![\s$])((?:\\\$|[^$\n])+?)(?<![\s\\])\$(?!\d)/;
 const BLOCK_MATH = /^\$\$\n?([\s\S]+?)\n?\$\$(?:\n|$)/;
-
-/**
- * Escape text for HTML content or attributes.
- *
- * @param text - Raw text.
- * @returns Escaped text.
- */
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
 
 /** Math token produced by the KaTeX extensions. */
 interface MathToken extends Tokens.Generic {
@@ -75,7 +62,7 @@ const INLINE_MATH_EXTENSION: TokenizerAndRendererExtension = {
  * @param href - `/f/<date>/<folder>/<name>` (encoded).
  * @returns Shared path, or `null`.
  */
-function viewerPath(href: string): string | null {
+export function viewerPath(href: string): string | null {
   if (!href.startsWith(VIEWER_PREFIX)) {
     return null;
   }
@@ -109,23 +96,14 @@ export function imageSource(href: string): string {
 }
 
 /**
- * Preview card of an embedded file (`![label](/f/…)`).
+ * Link preview card of an embedded in-app item or file (`![label](/work?task=…)`, `![label](/f/…)`).
  *
- * @param href - Viewer URL.
+ * @param href - In-app URL.
  * @param label - Label.
- * @returns HTML, or `false` to render a plain image.
+ * @returns Card placeholder HTML, or `false` to render a plain image.
  */
-function fileEmbed(href: string, label: string): string | false {
-  if (viewerPath(href) === null) {
-    return false;
-  }
-  const [, , , name] = href.split('/');
-  const thumbnail = imageSource(href);
-  return (
-    `<a class="file-embed" href="${escapeHtml(href)}">` +
-    `<img class="file-embed-thumb" src="${escapeHtml(thumbnail)}" alt="">` +
-    `<span class="file-embed-name"><i class="pi pi-file" aria-hidden="true"></i>${escapeHtml(label === '' ? decodeURIComponent(name ?? '') : label)}</span></a>`
-  );
+function appEmbed(href: string, label: string): string | false {
+  return appLinkKind(href) === null ? false : linkCardHtml(href, label);
 }
 
 /**
@@ -136,16 +114,8 @@ function fileEmbed(href: string, label: string): string | false {
  * @returns HTML, or `false` to render a plain link.
  */
 function appLinkChip(token: Tokens.Link, label: string): string | false {
-  const icon = appLinkIcon(token.href);
-  if (icon === null) {
-    return false;
-  }
-  const title =
-    token.title === null || token.title === undefined ? '' : ` title="${escapeHtml(token.title)}"`;
-  return (
-    `<a class="app-link" href="${escapeHtml(token.href)}"${title}>` +
-    `<i class="${icon}" aria-hidden="true"></i>${label}</a>`
-  );
+  const kind = appLinkKind(token.href);
+  return kind === null ? false : linkPillHtml(token.href, label, kind);
 }
 
 const marked = new Marked(
@@ -162,7 +132,7 @@ const marked = new Marked(
   {
     extensions: [BLOCK_MATH_EXTENSION, INLINE_MATH_EXTENSION],
     renderer: {
-      image: (token) => fileEmbed(token.href, token.text),
+      image: (token) => appEmbed(token.href, token.text),
       link(token) {
         return appLinkChip(token, this.parser.parseInline(token.tokens));
       },

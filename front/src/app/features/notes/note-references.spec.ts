@@ -43,6 +43,12 @@ describe('extractReferences', () => {
 describe('smartLinkMarkdown', () => {
   const item = { subtitle: null, date: null };
 
+  it('writes a link preview as an embed', () => {
+    expect(smartLinkMarkdown({ ...item, kind: 'contact', ref: '42', title: 'Ada' }, true)).toBe(
+      '![@Ada](/people/42)',
+    );
+  });
+
   it('links people, projects and post-its like their completions', () => {
     expect(smartLinkMarkdown({ ...item, kind: 'contact', ref: '42', title: 'Ada' })).toBe(
       '[@Ada](/people/42)',
@@ -70,7 +76,7 @@ describe('smartLinkMarkdown', () => {
       }),
     ).toBe('[r.pdf](/f/2026-11-24/docs/r.pdf)');
     expect(smartLinkMarkdown({ ...item, kind: 'calendar', ref: 'r1', title: 'Call' })).toBe(
-      '[Call](/time)',
+      '[Call](/time?entry=r1)',
     );
   });
 

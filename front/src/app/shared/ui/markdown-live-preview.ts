@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Prec, type Range } from '@codemirror/state';
+import { type EditorState, type Extension, Facet, Prec, type Range } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -9,7 +9,15 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import type { SyntaxNodeRef } from '@lezer/common';
-import { appLinkIcon } from '../text/app-links';
+import { type AppLinkKind, appLinkKind } from '../text/app-links';
+import {
+  escapeHtml,
+  htmlElement,
+  LINK_HREF_ATTRIBUTE,
+  type LinkCardMount,
+  linkCardHtml,
+  linkPillHtml,
+} from '../text/link-card';
 import { imageSource } from '../text/markdown';
 
 const HEADING_NODE = /^(?:ATX|Setext)Heading([1-6])$/;
@@ -31,6 +39,13 @@ const IMAGE_PATTERN = /^!\[([^\]]*)\]\(([^)\s]+)/;
 const SAFE_IMAGE_URL = /^(https?:|\/|data:image\/)/i;
 
 const HIDE = Decoration.replace({});
+const LINK_SELECTOR = '.cm-lp-link';
+const CARD_SELECTOR = '.ac-link-card';
+const PILL_SELECTOR = '.ac-link-pill';
+const PRIMARY_BUTTON = 0;
+
+/** Called with the URL of a rendered link the user clicked. */
+export type LinkOpener = (href: string) => void;
 
 /** Bullet shown in place of `-`, `*` or `+`. */
 class BulletWidget extends WidgetType {
@@ -133,38 +148,6 @@ class RuleWidget extends WidgetType {
   }
 }
 
-/** Kind icon shown in place of the `[` of an in-app link. */
-class AppLinkIconWidget extends WidgetType {
-  /**
-   * @param icon - PrimeIcons class.
-   */
-  constructor(private readonly icon: string) {
-    super();
-  }
-
-  /**
-   * Same icon renders the same element.
-   *
-   * @param other - Other widget.
-   * @returns Whether both are equal.
-   */
-  override eq(other: AppLinkIconWidget): boolean {
-    return other.icon === this.icon;
-  }
-
-  /**
-   * Render the icon.
-   *
-   * @returns Element.
-   */
-  toDOM(): HTMLElement {
-    const icon = document.createElement('i');
-    icon.className = `${this.icon} cm-lp-applink-icon`;
-    icon.setAttribute('aria-hidden', 'true');
-    return icon;
-  }
-}
-
 /** Image shown in place of `![alt](url)`. */
 class ImageWidget extends WidgetType {
   /**
@@ -212,6 +195,88 @@ class ImageWidget extends WidgetType {
       view.requestMeasure();
     });
     return image;
+  }
+}
+
+/** Mounter of live link preview cards, provided by the editor host. */
+const linkCardMount = Facet.define<LinkCardMount, LinkCardMount | null>({
+  combine: (mounts) => mounts[0] ?? null,
+});
+
+/** Disposers of mounted cards and their resize observers, by widget element. */
+const mountedCards = new WeakMap<HTMLElement, () => void>();
+
+/** In-app link rendered as a pill (`[title](/in-app/link)`) or a preview card (`![…](…)`). */
+class AppLinkWidget extends WidgetType {
+  /**
+   * @param href - In-app URL.
+   * @param title - Link text.
+   * @param kind - Kind icon and name.
+   * @param card - Preview card instead of a pill.
+   */
+  constructor(
+    private readonly href: string,
+    private readonly title: string,
+    private readonly kind: AppLinkKind,
+    private readonly card: boolean,
+  ) {
+    super();
+  }
+
+  /**
+   * Same link renders the same element.
+   *
+   * @param other - Other widget.
+   * @returns Whether both are equal.
+   */
+  override eq(other: AppLinkWidget): boolean {
+    return other.href === this.href && other.title === this.title && other.card === this.card;
+  }
+
+  /**
+   * Render the pill, or mount the live card (the editor remeasures when it resizes).
+   *
+   * @param view - Editor.
+   * @returns Element.
+   */
+  toDOM(view: EditorView): HTMLElement {
+    if (!this.card) {
+      return htmlElement(linkPillHtml(this.href, escapeHtml(this.title), this.kind));
+    }
+    const card = htmlElement(linkCardHtml(this.href, this.title));
+    const mount = view.state.facet(linkCardMount);
+    if (mount === null) {
+      return card;
+    }
+    const dispose = mount(card, this.href, this.title);
+    const observer = new ResizeObserver(() => {
+      view.requestMeasure();
+    });
+    observer.observe(card);
+    mountedCards.set(card, () => {
+      observer.disconnect();
+      dispose();
+    });
+    return card;
+  }
+
+  /**
+   * Destroy a mounted card.
+   *
+   * @param dom - Widget element.
+   */
+  override destroy(dom: HTMLElement): void {
+    mountedCards.get(dom)?.();
+    mountedCards.delete(dom);
+  }
+
+  /**
+   * Clicks reach the editor's link handler.
+   *
+   * @returns `false`.
+   */
+  override ignoreEvent(): boolean {
+    return false;
   }
 }
 
@@ -316,18 +381,34 @@ class DecorationCollector {
 }
 
 /**
- * Render a Markdown image node as an image.
+ * Widget of a Markdown image: preview card for in-app items and files (`/f/…`), image otherwise
+ * (pasted images are `/raw/…` URLs).
+ *
+ * @param alt - Alternative text (card title).
+ * @param href - URL as written.
+ * @returns Widget, or `null` for unsafe URLs.
+ */
+function imageWidget(alt: string, href: string): WidgetType | null {
+  const kind = appLinkKind(href);
+  if (kind !== null) {
+    return new AppLinkWidget(href, alt, kind, true);
+  }
+  const source = imageSource(href);
+  return SAFE_IMAGE_URL.test(source) ? new ImageWidget(source, alt) : null;
+}
+
+/**
+ * Render a Markdown image node as an image or a link preview card.
  *
  * @param collector - Collector.
  * @param node - `Image` node.
  */
 function renderImage(collector: DecorationCollector, node: SyntaxNodeRef): void {
   const match = IMAGE_PATTERN.exec(collector.text(node.from, node.to));
-  const source = imageSource(match?.[2] ?? '');
-  if (match === null || !SAFE_IMAGE_URL.test(source)) {
-    return;
+  const widget = match === null ? null : imageWidget(match[1] ?? '', match[2] ?? '');
+  if (widget !== null) {
+    collector.widget(node.from, node.to, widget);
   }
-  collector.widget(node.from, node.to, new ImageWidget(source, match[1] ?? ''));
 }
 
 /**
@@ -347,34 +428,24 @@ function renderListMark(collector: DecorationCollector, node: SyntaxNodeRef): vo
 }
 
 /**
- * Icon of a `Link` node pointing into the app.
+ * Pill of a `Link` node pointing into the app.
  *
  * @param collector - Collector.
  * @param link - `Link` node.
- * @returns PrimeIcons class, or `null` for other links.
+ * @returns Widget, or `null` for other links.
  */
-function linkIcon(collector: DecorationCollector, link: SyntaxNodeRef): string | null {
+function appLinkPill(collector: DecorationCollector, link: SyntaxNodeRef): AppLinkWidget | null {
   const url = link.node.getChild('URL');
-  return url === null ? null : appLinkIcon(collector.text(url.from, url.to));
-}
-
-/**
- * Hide a link mark; the opening `[` of an in-app link becomes its kind icon.
- *
- * @param collector - Collector.
- * @param node - `LinkMark` node.
- */
-function renderLinkMark(collector: DecorationCollector, node: SyntaxNodeRef): void {
-  const link = node.node.parent;
-  if (link?.name !== 'Link') {
-    return;
+  const marks = link.node.getChildren('LinkMark');
+  const close = marks[1];
+  if (url === null || close === undefined) {
+    return null;
   }
-  const icon = node.from === link.from ? linkIcon(collector, link) : null;
-  if (icon === null) {
-    collector.hide(node.from, node.to);
-    return;
-  }
-  collector.widget(node.from, node.to, new AppLinkIconWidget(icon));
+  const href = collector.text(url.from, url.to);
+  const kind = appLinkKind(href);
+  return kind === null
+    ? null
+    : new AppLinkWidget(href, collector.text(link.from + 1, close.from), kind, false);
 }
 
 /** Renders the syntax of one node type. */
@@ -401,7 +472,7 @@ const SYNTAX_RENDERERS: Readonly<Record<string, SyntaxRenderer>> = {
   EmphasisMark: hideMark(false),
   StrikethroughMark: hideMark(false),
   CodeMark: hideMark(false),
-  LinkMark: renderLinkMark,
+  LinkMark: hideMark(false, 'Link'),
   URL: hideMark(false, 'Link'),
   LinkTitle: hideMark(false, 'Link'),
   Image: renderImage,
@@ -423,11 +494,31 @@ const SYNTAX_RENDERERS: Readonly<Record<string, SyntaxRenderer>> = {
  * @returns `false` to skip the node's children.
  */
 function renderSyntax(collector: DecorationCollector, node: SyntaxNodeRef): boolean {
-  if (node.name === 'Link' && hasCursorInside(collector.state, node.from, node.to)) {
-    return false;
+  if (node.name === 'Link') {
+    if (hasCursorInside(collector.state, node.from, node.to)) {
+      return false;
+    }
+    const pill = appLinkPill(collector, node);
+    if (pill !== null) {
+      collector.widget(node.from, node.to, pill);
+      return false;
+    }
   }
   SYNTAX_RENDERERS[node.name]?.(collector, node);
   return node.name !== 'Image';
+}
+
+/**
+ * Whether a link is shown as a pill (in-app link the cursor is not editing).
+ *
+ * @param collector - Collector.
+ * @param link - `Link` node.
+ * @returns `true` for pills.
+ */
+function isRenderedPill(collector: DecorationCollector, link: SyntaxNodeRef): boolean {
+  return (
+    !hasCursorInside(collector.state, link.from, link.to) && appLinkPill(collector, link) !== null
+  );
 }
 
 /**
@@ -450,9 +541,8 @@ function renderStyle(collector: DecorationCollector, node: SyntaxNodeRef): void 
   const inline = INLINE_STYLES[node.name];
   if (inline !== undefined) {
     collector.mark(node.from, node.to, inline);
-  } else if (node.name === 'Link') {
-    const isAppLink = linkIcon(collector, node) !== null;
-    collector.mark(node.from, node.to, isAppLink ? 'cm-lp-link cm-lp-applink' : 'cm-lp-link');
+  } else if (node.name === 'Link' && !isRenderedPill(collector, node)) {
+    collector.mark(node.from, node.to, 'cm-lp-link');
   } else if (node.name === 'CodeInfo') {
     collector.mark(node.from, node.to, 'cm-lp-codeinfo');
   }
@@ -523,6 +613,104 @@ const atomicSyntax = EditorView.atomicRanges.of(
   (view) => view.plugin(livePreviewPlugin)?.decorations.atomic ?? Decoration.none,
 );
 
+/**
+ * URL of the rendered link at a document position, unless the cursor is editing it.
+ *
+ * @param state - Editor state.
+ * @param position - Document position.
+ * @returns URL, or `null`.
+ */
+export function linkUrlAt(state: EditorState, position: number): string | null {
+  for (let node = syntaxTree(state).resolveInner(position, 1); ; node = node.parent) {
+    if (node.name === 'Link') {
+      const url = node.getChild('URL');
+      if (url === null || hasCursorInside(state, node.from, node.to)) {
+        return null;
+      }
+      return state.sliceDoc(url.from, url.to);
+    }
+    if (node.parent === null) {
+      return null;
+    }
+  }
+}
+
+/**
+ * URL of the link or pill under a click target.
+ *
+ * @param view - Editor.
+ * @param target - Clicked element.
+ * @returns URL, or `null`.
+ */
+function clickedUrl(view: EditorView, target: Element): string | null {
+  const pill = target.closest(PILL_SELECTOR);
+  if (pill !== null) {
+    return pill.getAttribute(LINK_HREF_ATTRIBUTE);
+  }
+  const link = target.closest(LINK_SELECTOR);
+  return link === null ? null : linkUrlAt(view.state, view.posAtDOM(link));
+}
+
+/**
+ * Put the cursor inside an Alt-clicked pill so its Markdown shows for editing.
+ *
+ * @param view - Editor.
+ * @param target - Clicked element.
+ * @returns Whether a pill was clicked.
+ */
+function editPill(view: EditorView, target: Element): boolean {
+  const pill = target.closest(PILL_SELECTOR);
+  if (pill === null) {
+    return false;
+  }
+  view.dispatch({ selection: { anchor: view.posAtDOM(pill) + 1 } });
+  view.focus();
+  return true;
+}
+
+/**
+ * Open rendered links and pills on a plain click (Alt-click edits a pill's Markdown); preview
+ * cards handle their own clicks.
+ *
+ * @param open - Link opener.
+ * @returns Extension.
+ */
+function clickableLinks(open: LinkOpener): Extension {
+  return EditorView.domEventHandlers({
+    mousedown: (event, view) => {
+      const target = event.target;
+      if (event.button !== PRIMARY_BUTTON || !(target instanceof Element)) {
+        return false;
+      }
+      if (target.closest(CARD_SELECTOR) !== null) {
+        return true;
+      }
+      if (event.altKey) {
+        const editing = editPill(view, target);
+        if (editing) {
+          event.preventDefault();
+        }
+        return editing;
+      }
+      const href = clickedUrl(view, target);
+      if (href === null) {
+        return false;
+      }
+      event.preventDefault();
+      open(href);
+      return true;
+    },
+    click: (event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(PILL_SELECTOR) !== null) {
+        event.preventDefault();
+        return true;
+      }
+      return false;
+    },
+  });
+}
+
 const MONOSPACE = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
 /** Document-like look: proportional font, no gutters, centred column. */
@@ -556,20 +744,9 @@ const LIVE_PREVIEW_THEME = EditorView.theme({
     backgroundColor: 'color-mix(in srgb, currentColor 10%, transparent)',
   },
   '.cm-lp-link, .cm-lp-link *': {
+    cursor: 'pointer',
     color: 'var(--p-primary-color, #3b82f6)',
     textDecoration: 'underline',
-  },
-  '.cm-lp-applink, .cm-lp-applink *': { textDecoration: 'none' },
-  '.cm-lp-applink': {
-    padding: '1px 8px',
-    border: '1px solid var(--ac-panel-border, rgba(127, 127, 127, 0.3))',
-    borderRadius: '999px',
-    backgroundColor: 'color-mix(in srgb, var(--p-primary-color, #3b82f6) 8%, transparent)',
-  },
-  '.cm-lp-applink-icon': {
-    marginRight: '4px',
-    fontSize: '0.8em',
-    color: 'var(--ac-muted, currentColor)',
   },
   '.cm-lp-quote': {
     borderLeft: '3px solid color-mix(in srgb, currentColor 30%, transparent)',
@@ -594,12 +771,27 @@ const LIVE_PREVIEW_THEME = EditorView.theme({
   '.cm-lp-image': { maxWidth: '100%', maxHeight: '480px', borderRadius: '6px', display: 'block' },
 });
 
+/** Host callbacks of the live preview. */
+export interface LivePreviewOptions {
+  /** Opens a clicked link, pill or card. */
+  readonly openLink: LinkOpener;
+  /** Mounts the live link preview cards. */
+  readonly mountCard?: LinkCardMount;
+}
+
 /**
- * Notion-like editing: Markdown is rendered in place and its syntax hidden (a link shows its syntax
- * while the cursor is inside it, so its URL stays editable).
+ * Notion-like editing: Markdown is rendered in place and its syntax hidden. In-app links become
+ * pills and `![…](/in-app/link)` preview cards; Alt-click (or moving the cursor in) edits a link.
  *
+ * @param options - Link opener and details loader.
  * @returns Extensions.
  */
-export function livePreview(): Extension[] {
-  return [livePreviewPlugin, atomicSyntax, Prec.high(LIVE_PREVIEW_THEME)];
+export function livePreview(options: LivePreviewOptions): Extension[] {
+  return [
+    livePreviewPlugin,
+    atomicSyntax,
+    clickableLinks(options.openLink),
+    ...(options.mountCard === undefined ? [] : [linkCardMount.of(options.mountCard)]),
+    Prec.high(LIVE_PREVIEW_THEME),
+  ];
 }

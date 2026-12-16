@@ -1,8 +1,6 @@
 const MATH_SELECTOR = '.math[data-tex]';
 const MERMAID_SELECTOR = 'pre > code.language-mermaid';
-const EMBED_THUMB_SELECTOR = 'img.file-embed-thumb';
 const RENDERED_ATTRIBUTE = 'data-rendered';
-const BROKEN_CLASS = 'broken';
 
 const MAX_CACHED_DIAGRAMS = 50;
 
@@ -111,29 +109,11 @@ async function renderDiagram(
 }
 
 /**
- * Hide embed thumbnails that fail to load (no preview yet).
- *
- * @param root - Rendered Markdown root.
- */
-function watchThumbnails(root: HTMLElement): void {
-  for (const image of root.querySelectorAll<HTMLImageElement>(EMBED_THUMB_SELECTOR)) {
-    image.addEventListener(
-      'error',
-      () => {
-        image.classList.add(BROKEN_CLASS);
-      },
-      { once: true },
-    );
-  }
-}
-
-/**
- * Typeset math, draw diagrams and wire embeds of freshly rendered Markdown.
+ * Typeset math and draw diagrams of freshly rendered Markdown.
  *
  * @param root - Rendered Markdown root.
  * @param dark - Dark theme (diagram colors).
  */
 export async function enhanceMarkdown(root: HTMLElement, dark: boolean): Promise<void> {
-  watchThumbnails(root);
   await Promise.all([renderMath(root), renderDiagrams(root, dark)]);
 }

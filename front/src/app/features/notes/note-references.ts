@@ -122,9 +122,21 @@ function routeUrl(link: AttachmentLink): string {
  * Markdown link to an item picked in the smart link dialog.
  *
  * @param item - Task, mail, post-it, file, person, project, meeting or time entry.
+ * @param preview - Write a link preview (`![…](…)`, rendered as a card) instead of a chip.
  * @returns Markdown, or `null` for an invalid post-it or file path.
  */
-export function smartLinkMarkdown(item: ContextItem): string | null {
+export function smartLinkMarkdown(item: ContextItem, preview = false): string | null {
+  const link = linkMarkdown(item);
+  return preview && link !== null ? `!${link}` : link;
+}
+
+/**
+ * Markdown link (chip) to an item picked in the smart link dialog.
+ *
+ * @param item - Picked item.
+ * @returns Markdown, or `null` for an invalid post-it or file path.
+ */
+function linkMarkdown(item: ContextItem): string | null {
   switch (item.kind) {
     case 'contact':
       return mentionMarkdown(item.ref, item.title);

@@ -50,11 +50,11 @@ export function attachmentLink(attachment: ChatAttachment): AttachmentLink {
     case 'project':
       return { commands: ['/projects', attachment.ref], queryParams: null };
     case 'task':
-      return { commands: ['/work'], queryParams: null };
+      return { commands: ['/work'], queryParams: { task: attachment.ref } };
     case 'meeting':
       return { commands: ['/meetings', attachment.ref], queryParams: null };
     case 'calendar':
-      return { commands: ['/time'], queryParams: null };
+      return { commands: ['/time'], queryParams: { entry: attachment.ref } };
   }
 }
 

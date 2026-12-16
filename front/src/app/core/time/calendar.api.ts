@@ -60,6 +60,22 @@ export class CalendarApi {
   }
 
   /**
+   * One record with its projects, tags and contacts.
+   *
+   * @param id - Record id.
+   * @param silent - Skip the error toast.
+   * @returns Record.
+   */
+  async record(id: string, silent = false): Promise<CalendarRecord> {
+    return toCalendarRecord(
+      await this.api.get<BackendCalendarRecord>(
+        backendUrl(`/calendar/record/${encodeURIComponent(id)}`),
+        { silent },
+      ),
+    );
+  }
+
+  /**
    * Create a record. The backend returns nothing, so the new record is found by diffing the day's ids.
    *
    * @param input - Record.

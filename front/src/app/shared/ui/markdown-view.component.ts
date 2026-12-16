@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   input,
@@ -11,8 +12,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
-import { Router } from '@angular/router';
+import { LinkOpener } from '../../core/links/link-opener.service';
 import { ThemeService } from '../../core/theme/theme.service';
+import { LinkCardMounter } from '../links/link-card-mounter.service';
+import { mountLinkCards } from '../text/link-card';
 import { isInternalLink, renderInlineMarkdown, renderMarkdown } from '../text/markdown';
 import { enhanceMarkdown } from '../text/markdown-enhance';
 
@@ -80,9 +83,12 @@ export class MarkdownViewComponent {
   readonly rendered = output<HTMLElement>();
 
   private readonly sanitizer = inject(DomSanitizer);
-  private readonly router = inject(Router);
+  private readonly linkOpener = inject(LinkOpener);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly theme = inject(ThemeService);
+  private readonly cardMounter = inject(LinkCardMounter);
+  /** Destroy the link preview cards of the previous render. */
+  private cardDisposers: (() => void)[] = [];
   /** Already sanitized by DOMPurify (with a style allowlist), so Angular keeps the inline styles. */
   protected readonly html = computed(() => {
     const source = this.source() ?? '';
@@ -95,6 +101,9 @@ export class MarkdownViewComponent {
 
   /** Measure the clamped preview and enhance the Markdown after each render. */
   constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.disposeCards();
+    });
     afterRenderEffect(() => {
       this.html();
       this.lines();
@@ -113,7 +122,7 @@ export class MarkdownViewComponent {
   }
 
   /**
-   * Route in-app links and report task checkbox clicks.
+   * Open in-app links (files in Quick Look) and report task checkbox clicks.
    *
    * @param event - Click event.
    */
@@ -127,7 +136,7 @@ export class MarkdownViewComponent {
     const href = anchor?.getAttribute('href') ?? '';
     if (anchor !== null && isInternalLink(href) && !event.metaKey && !event.ctrlKey) {
       event.preventDefault();
-      void this.router.navigateByUrl(href);
+      this.linkOpener.open(href);
     }
   }
 
@@ -159,7 +168,19 @@ export class MarkdownViewComponent {
         checkbox.disabled = false;
       }
     }
+    this.disposeCards();
+    this.cardDisposers = mountLinkCards(root, (host, href, title) =>
+      this.cardMounter.mount(host, href, title),
+    );
     await enhanceMarkdown(root, dark);
     this.rendered.emit(root);
+  }
+
+  /** Destroy the mounted link preview cards. */
+  private disposeCards(): void {
+    for (const dispose of this.cardDisposers) {
+      dispose();
+    }
+    this.cardDisposers = [];
   }
 }

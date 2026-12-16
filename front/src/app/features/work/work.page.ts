@@ -28,6 +28,7 @@ import { fileKindOf, fileNameOf, FILE_KIND_ICONS } from '@domain/files';
 import { formatLocalDate } from '@domain/time';
 import { CatalogStore } from '../../core/catalog/catalog.store';
 import { PeekService } from '../../core/files/peek.service';
+import { NotifyService } from '../../core/notify/notify.service';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
@@ -107,6 +108,7 @@ export class WorkPage {
   private readonly router = inject(Router);
   private readonly confirm = inject(ConfirmationService);
   private readonly settings = inject(SettingsStore);
+  private readonly notify = inject(NotifyService);
   protected readonly catalog = inject(CatalogStore);
   protected readonly peek = inject(PeekService);
 
@@ -116,6 +118,8 @@ export class WorkPage {
   readonly view = input<string | undefined>(undefined);
   /** Query parameter: `1` opens a new task in the first column. */
   readonly newTask = input<string | undefined>(undefined);
+  /** Query parameter: id of a task to open (links from post-its, chat…). */
+  readonly task = input<string | undefined>(undefined);
 
   protected readonly views = VIEWS;
   protected readonly descriptionLines = CARD_DESCRIPTION_LINES;
@@ -224,6 +228,26 @@ export class WorkPage {
         });
       }
     });
+    effect(() => {
+      const id = this.task();
+      if (id !== undefined) {
+        untracked(() => void this.openLinkedTask(id));
+      }
+    });
+  }
+
+  /**
+   * Open the dialog of a task requested by the URL (`?task=<id>`), then drop the parameter.
+   *
+   * @param id - Task id.
+   */
+  private async openLinkedTask(id: string): Promise<void> {
+    this.navigate({ task: null });
+    try {
+      this.taskDialog.set({ task: await this.work.task(id), columnId: null });
+    } catch {
+      this.notify.warn('Task unavailable.', 'It may have been deleted.');
+    }
   }
 
   /**

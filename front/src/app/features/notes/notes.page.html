@@ -256,8 +256,8 @@
                 [editor]="editor()"
                 [files]="true"
                 [appLinks]="true"
-                (pickLink)="showSmartLink.set(true)"
-                (embedFile)="showEmbedPicker.set(true)"
+                (pickLink)="pickSmartLink(false)"
+                (pickLinkPreview)="pickSmartLink(true)"
                 (insertAgenda)="insertAgenda()"
               />
             }
@@ -306,7 +306,7 @@
       />
       <ac-context-picker
         [(visible)]="showSmartLink"
-        header="Link"
+        [header]="smartLinkPreview() ? 'Link preview' : 'Link'"
         (chosen)="insertSmartLinks($event)"
       />
       <ac-file-picker-dialog

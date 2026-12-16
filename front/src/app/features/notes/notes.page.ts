@@ -249,6 +249,8 @@ export class NotesPage {
   protected readonly showHistory = signal(false);
   protected readonly showEmbedPicker = signal(false);
   protected readonly showSmartLink = signal(false);
+  /** The smart link dialog inserts link previews (cards) instead of chips. */
+  protected readonly smartLinkPreview = signal(false);
   protected readonly aiContext = AI_CONTEXT;
   protected readonly aiSource = (): string => this.editor()?.selectedText() ?? this.content();
   protected readonly notePath = computed(() => {
@@ -277,14 +279,25 @@ export class NotesPage {
       label: 'Link',
       icon: 'pi pi-link',
       description: 'Link a task, mail, post-it, file, person, project, meeting or time entry',
+      section: 'Post-it',
       run: (): void => {
-        this.showSmartLink.set(true);
+        this.pickSmartLink(false);
+      },
+    },
+    {
+      label: 'Link preview',
+      icon: 'pi pi-id-card',
+      description: 'Preview card of a task, mail, post-it, file, person, project or meeting',
+      section: 'Post-it',
+      run: (): void => {
+        this.pickSmartLink(true);
       },
     },
     {
       label: 'Embed file',
       icon: 'pi pi-paperclip',
       description: 'Preview card of a library file',
+      section: 'Post-it',
       run: (): void => {
         this.showEmbedPicker.set(true);
       },
@@ -293,6 +306,7 @@ export class NotesPage {
       label: 'Agenda of the day',
       icon: 'pi pi-calendar',
       description: "Events of the post-it's day",
+      section: 'Post-it',
       run: (): void => {
         void this.insertAgenda();
       },
@@ -679,10 +693,26 @@ export class NotesPage {
    * @param items - Picked items.
    */
   protected insertSmartLinks(items: readonly ContextItem[]): void {
-    const links = items.flatMap((item) => smartLinkMarkdown(item) ?? []);
-    if (links.length > 0) {
+    const preview = this.smartLinkPreview();
+    const links = items.flatMap((item) => smartLinkMarkdown(item, preview) ?? []);
+    if (links.length === 0) {
+      return;
+    }
+    if (preview) {
+      this.editor()?.block(links.join('\n'));
+    } else {
       this.editor()?.insert(links.join(' '));
     }
+  }
+
+  /**
+   * Open the smart link dialog.
+   *
+   * @param preview - Insert link previews (cards) instead of chips.
+   */
+  protected pickSmartLink(preview: boolean): void {
+    this.smartLinkPreview.set(preview);
+    this.showSmartLink.set(true);
   }
 
   /** Insert the agenda of the note's day. */
@@ -732,27 +762,27 @@ export class NotesPage {
   }
 
   /**
-   * Load a note (pending edits of the previous note are saved first).
+   * Load a note (pending edits of the previous note are saved first). The newest request wins:
+   * a slower earlier load never replaces the note opened after it.
    *
    * @param path - Note path, or `null`.
    */
   private async load(path: string | null): Promise<void> {
+    const token = ++this.loadToken;
     await this.autosave.flush();
+    if (token !== this.loadToken) return;
     this.loaded.set(false);
     this.renaming.set(path === null ? '' : fileNameOf(path));
     if (path === null) {
+      this.loading.set(false);
       this.content.set('');
       return;
     }
-    const token = ++this.loadToken;
     this.loading.set(true);
-    let head: Awaited<ReturnType<FilesApi['textHead']>>;
-    try {
-      head = await this.files.textHead(path, MAX_NOTE_BYTES);
-    } finally {
-      if (token === this.loadToken) this.loading.set(false);
-    }
+    const head = await this.readHead(path);
     if (token !== this.loadToken) return;
+    this.loading.set(false);
+    if (head === null) return;
     this.content.set(head.text);
     this.autosave.status.set('idle');
     this.loaded.set(!head.truncated);
@@ -763,5 +793,20 @@ export class NotesPage {
     this.history.snapshot(path, true).catch((error: unknown) => {
       this.logger.warn('Opening version not saved.', error);
     });
+  }
+
+  /**
+   * Read the start of a note.
+   *
+   * @param path - Note path.
+   * @returns Text head, or `null` when it cannot be read (the user is told).
+   */
+  private async readHead(path: string): Promise<Awaited<ReturnType<FilesApi['textHead']>> | null> {
+    try {
+      return await this.files.textHead(path, MAX_NOTE_BYTES);
+    } catch (error) {
+      this.notify.error('Post-it not loaded.', messageOf(error));
+      return null;
+    }
   }
 }

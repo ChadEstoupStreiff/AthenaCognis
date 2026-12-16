@@ -20,6 +20,7 @@ import { formatLocalDate } from '@domain/time';
 import { FilesApi } from '../../core/files/files.api';
 import { SettingsStore } from '../../core/settings/settings.store';
 import { DataSync } from '../../core/state/data-sync.service';
+import { NotifyService } from '../../core/notify/notify.service';
 import { CalendarApi } from '../../core/time/calendar.api';
 import { FileCollectionComponent } from '../../shared/files/file-collection.component';
 import { TagChipComponent } from '../../shared/ui/tag-chip.component';
@@ -84,6 +85,7 @@ export class TimePage {
   private readonly settings = inject(SettingsStore);
   private readonly sync = inject(DataSync);
   private readonly router = inject(Router);
+  private readonly notify = inject(NotifyService);
 
   /** Query parameter `YYYY-MM`. */
   readonly month = input<string | undefined>(undefined);
@@ -91,6 +93,8 @@ export class TimePage {
   readonly tab = input<string | undefined>(undefined);
   /** Query parameter: `1` opens the "Log time" dialog. */
   readonly log = input<string | undefined>(undefined);
+  /** Query parameter: id of a time entry to open (links from post-its, tasks…). */
+  readonly entry = input<string | undefined>(undefined);
 
   protected readonly today = formatLocalDate(new Date());
   protected readonly weekends = signal(false);
@@ -208,6 +212,30 @@ export class TimePage {
         });
       }
     });
+    effect(() => {
+      const id = this.entry();
+      if (id !== undefined) {
+        untracked(() => void this.openLinkedEntry(id));
+      }
+    });
+  }
+
+  /**
+   * Open the dialog of a time entry requested by the URL (`?entry=<id>`), then drop the parameter.
+   *
+   * @param id - Time entry id.
+   */
+  private async openLinkedEntry(id: string): Promise<void> {
+    void this.router.navigate([], {
+      queryParams: { entry: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    try {
+      this.edit(await this.calendar.record(id, true));
+    } catch {
+      this.notify.warn('Time entry unavailable.', 'It may have been deleted.');
+    }
   }
 
   /**

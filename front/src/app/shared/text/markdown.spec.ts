@@ -44,8 +44,9 @@ describe('renderMarkdown extensions', () => {
 
   it('renders file embeds as preview cards', () => {
     const html = renderMarkdown('![Report](/f/2026-11-24/uploads/r.pdf)');
-    expect(html).toContain('class="file-embed" href="/f/2026-11-24/uploads/r.pdf"');
-    expect(html).toContain('/api/preview/');
+    expect(html).toContain(
+      '<div class="ac-link-card" data-href="/f/2026-11-24/uploads/r.pdf" data-title="Report">',
+    );
   });
 
   it('opens only external links in a new tab', () => {
@@ -56,17 +57,17 @@ describe('renderMarkdown extensions', () => {
     expect(isInternalLink('/raw/x.png')).toBe(false);
   });
 
-  it('renders in-app links as chips with their kind icon', () => {
+  it('renders in-app links as pills with their kind icon and name', () => {
     const html = renderMarkdown('[@Ann](/people/1) [Plan](/f/2026-11-24/notes/plan.md "Plan")');
     expect(html).toContain(
-      '<a class="app-link" href="/people/1"><i class="pi pi-users" aria-hidden="true"></i>@Ann</a>',
+      '<a class="ac-link-pill" href="/people/1" data-href="/people/1"><i class="pi pi-users ac-link-pill-icon" aria-hidden="true"></i><span class="ac-link-pill-text"><span class="ac-link-pill-title">@Ann</span><span class="ac-link-pill-kind">Person</span></span></a>',
     );
-    expect(html).toContain('<i class="pi pi-pen-to-square" aria-hidden="true"></i>Plan</a>');
-    expect(html).toContain('title="Plan"');
+    expect(html).toContain('<i class="pi pi-pen-to-square ac-link-pill-icon" aria-hidden="true">');
+    expect(html).toContain('<span class="ac-link-pill-kind">Post-it</span>');
   });
 
   it('keeps external links plain', () => {
-    expect(renderMarkdown('[out](https://example.com)')).not.toContain('app-link');
+    expect(renderMarkdown('[out](https://example.com)')).not.toContain('ac-link-pill');
   });
 
   it('keeps sized images and captions', () => {
@@ -75,5 +76,13 @@ describe('renderMarkdown extensions', () => {
     );
     expect(html).toContain('width="50%"');
     expect(html).toContain('<figcaption>A</figcaption>');
+  });
+});
+
+describe('link previews', () => {
+  it('renders an in-app item embed as a card', () => {
+    const html = renderMarkdown('![Buy milk](/work/42)');
+    expect(html).toContain('class="ac-link-card" data-href="/work/42" data-title="Buy milk"');
+    expect(html).toContain('<a href="/work/42">Buy milk</a>');
   });
 });

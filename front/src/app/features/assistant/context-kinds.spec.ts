@@ -15,6 +15,14 @@ describe('context kinds', () => {
       commands: ['/mail'],
       queryParams: { open: 'm1' },
     });
+    expect(attachmentLink({ kind: 'calendar', ref: 'r1', title: 'x' })).toEqual({
+      commands: ['/time'],
+      queryParams: { entry: 'r1' },
+    });
+    expect(attachmentLink({ kind: 'task', ref: 't1', title: 'x' })).toEqual({
+      commands: ['/work'],
+      queryParams: { task: 't1' },
+    });
     expect(attachmentLink({ kind: 'contact', ref: 'c1', title: 'x' }).commands).toEqual([
       '/people',
       'c1',
