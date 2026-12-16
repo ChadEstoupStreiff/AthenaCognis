@@ -44,12 +44,63 @@
     gap: 4px;
     max-width: 720px;
     margin-inline: auto;
-    padding: 6px 8px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
+    align-items: center;
+    height: r.$bubble-height;
+    padding: 0 6px;
+    border: 1px solid var(--ac-panel-border);
     border-radius: 999px;
-    box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+    background: color-mix(in srgb, var(--ac-rail-background) 92%, transparent);
+    box-shadow:
+      0 2px 6px rgb(0 0 0 / 0.08),
+      0 10px 30px rgb(0 0 0 / 0.14);
+    backdrop-filter: blur(12px);
+
+    /* Rare actions live in the More menu. */
+    .bar-extra,
+    .bar-center {
+      display: none;
+    }
+
+    .bar-more {
+      display: inline-flex;
+    }
+
+    /* Buttons match the app bubble's round buttons; Reply matches its filled "new" button. */
+    ::ng-deep .p-button {
+      flex: none;
+      min-width: 40px;
+      height: 40px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 999px;
+      background: none;
+      color: var(--ac-muted);
+      font-size: 1.1rem;
+      box-shadow: none;
+
+      &:active {
+        background: var(--p-content-hover-background);
+      }
+    }
+
+    ::ng-deep .p-button-danger {
+      color: var(--p-red-500);
+    }
+
+    /* Filled buttons (Reply, pinned Pin) stay primary, like the bubble's "new" button. */
+    ::ng-deep .p-button:not(.p-button-text, .p-button-outlined, .p-button-secondary) {
+      min-width: 36px;
+      height: 36px;
+      background: var(--p-primary-color);
+      color: var(--p-primary-contrast-color);
+
+      &:active {
+        background: var(--p-primary-hover-color);
+      }
+    }
   }
 
   .bar-group {
@@ -72,14 +123,45 @@
     border-inline: 1px solid var(--ac-panel-border);
   }
 
-  .bar-center {
+  .bar-more {
     order: 3;
-    padding-left: 4px;
-    border-left: 1px solid var(--ac-panel-border);
   }
 
   /* Room for the floating action bar under the conversation. */
   .reader {
     padding-bottom: 64px;
+  }
+}
+
+/* Sender treatment, contact actions and note fold behind an expander, collapsed by default. */
+@include r.stacked {
+  .contact-toggle {
+    display: block;
+    align-self: flex-start;
+  }
+
+  .contact-panel:not(.open) .contact-body {
+    display: none;
+  }
+}
+
+/* Phones: icons only, so the bar fits without scrolling (aria-labels/tooltips keep the names). */
+@include r.phone {
+  .action-bar ::ng-deep .p-button-label {
+    display: none;
+  }
+
+  .action-bar ::ng-deep .p-button-icon {
+    margin: 0;
+  }
+
+  /* Icon-only buttons are circles, like the app bubble's. */
+  .action-bar ::ng-deep .p-button {
+    width: 40px;
+    padding: 0;
+  }
+
+  .action-bar ::ng-deep .p-button:not(.p-button-text, .p-button-outlined, .p-button-secondary) {
+    width: 36px;
   }
 }

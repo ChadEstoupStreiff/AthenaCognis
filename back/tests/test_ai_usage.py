@@ -135,6 +135,9 @@ def test_report_groups_by_model_feature_and_local_day(db: Session) -> None:
         (date(2026, 12, 1), "Claude", "Claude-model"),
         (date(2026, 12, 1), "llama", "llama-model"),
     ]
+    assert report.estimate.unpriced_tokens == 150
+    assert report.estimate.cost_usd == 0.0
+    assert report.estimate.energy_wh > 0
 
 
 def test_report_rejects_reversed_period(db: Session) -> None:

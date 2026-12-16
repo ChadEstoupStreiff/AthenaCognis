@@ -51,187 +51,437 @@
     } @else if (usage.error()) {
       <p class="ac-muted">Usage could not be loaded.</p>
     } @else if (report(); as report) {
-      <div class="tiles">
-        <div class="tile">
-          <span class="ac-muted">Total tokens</span>
-          <strong
-            ><ac-token-count
-              [value]="totalTokens(report.totals)"
-              [estimatedCalls]="report.totals.estimated_calls"
-          /></strong>
-        </div>
-        <div class="tile">
-          <span class="ac-muted">Input</span>
-          <strong
-            ><ac-token-count
-              [value]="report.totals.input_tokens"
-              [estimatedCalls]="report.totals.estimated_calls"
-          /></strong>
-        </div>
-        <div class="tile">
-          <span class="ac-muted">Output</span>
-          <strong
-            ><ac-token-count
-              [value]="report.totals.output_tokens"
-              [estimatedCalls]="report.totals.estimated_calls"
-          /></strong>
-        </div>
-        <div class="tile">
-          <span class="ac-muted">Requests</span>
-          <strong>{{ report.totals.calls | number }}</strong>
-          @if (report.totals.estimated_calls > 0) {
-            <small class="ac-muted">{{ report.totals.estimated_calls | number }} estimated</small>
+      <p-tabs [value]="tab()" (valueChange)="selectTab($event)">
+        <p-tablist>
+          <p-tab value="usage"><i class="pi pi-chart-bar"></i> Usage</p-tab>
+          <p-tab value="cost"><i class="pi pi-dollar"></i> Cost</p-tab>
+          <p-tab value="impact"><i class="pi pi-globe"></i> Impact</p-tab>
+        </p-tablist>
+      </p-tabs>
+
+      @switch (tab()) {
+        @case ('usage') {
+          <div class="tiles">
+            <div class="tile">
+              <span class="ac-muted">Total tokens</span>
+              <strong
+                ><ac-token-count
+                  [value]="totalTokens(report.totals)"
+                  [estimatedCalls]="report.totals.estimated_calls"
+              /></strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Input</span>
+              <strong
+                ><ac-token-count
+                  [value]="report.totals.input_tokens"
+                  [estimatedCalls]="report.totals.estimated_calls"
+              /></strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Output</span>
+              <strong
+                ><ac-token-count
+                  [value]="report.totals.output_tokens"
+                  [estimatedCalls]="report.totals.estimated_calls"
+              /></strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Requests</span>
+              <strong>{{ report.totals.calls | number }}</strong>
+              @if (report.totals.estimated_calls > 0) {
+                <small class="ac-muted"
+                  >{{ report.totals.estimated_calls | number }} estimated</small
+                >
+              }
+            </div>
+          </div>
+
+          @if (report.totals.calls === 0) {
+            <p class="ac-muted">No AI request in this period.</p>
+          } @else {
+            <section class="ac-panel card">
+              <h3>Tokens per day</h3>
+              <ac-chart [options]="chart()" [height]="chartHeight" />
+            </section>
+
+            <div class="tables">
+              <section class="ac-panel card">
+                <h3>By model</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Input</th>
+                      <th class="number">Output</th>
+                      <th class="number">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_model; track row.provider + '/' + row.model) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td class="number">
+                          {{ row.totals.calls | number }}
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.input_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.output_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="totalTokens(row.totals)"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+
+              <section class="ac-panel card">
+                <h3>By task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Task</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Input</th>
+                      <th class="number">Output</th>
+                      <th class="number">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_feature; track row.feature) {
+                      <tr>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ row.totals.calls | number }}</td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.input_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.output_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="totalTokens(row.totals)"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="ac-panel card">
+                <h3>Model X task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th>Task</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Input</th>
+                      <th class="number">Output</th>
+                      <th class="number">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (
+                      row of report.by_model_feature;
+                      track row.provider + '/' + row.model + '/' + row.feature
+                    ) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ row.totals.calls | number }}</td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.input_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="row.totals.output_tokens"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="totalTokens(row.totals)"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+            </div>
           }
-        </div>
-      </div>
 
-      @if (report.totals.calls === 0) {
-        <p class="ac-muted">No AI request in this period.</p>
-      } @else {
-        <section class="ac-panel card">
-          <h3>Tokens per day</h3>
-          <ac-chart [options]="chart()" [height]="chartHeight" />
-        </section>
-
-        <div class="tables">
-          <section class="ac-panel card">
-            <h3>By model</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Model</th>
-                  <th class="number">Requests</th>
-                  <th class="number">Input</th>
-                  <th class="number">Output</th>
-                  <th class="number">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of report.by_model; track row.provider + '/' + row.model) {
-                  <tr>
-                    <td>{{ providerName(row.provider) }}</td>
-                    <td class="model">{{ row.model }}</td>
-                    <td class="number">
-                      {{ row.totals.calls | number }}
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.input_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.output_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="totalTokens(row.totals)"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </section>
-
-          <section class="ac-panel card">
-            <h3>By task</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th class="number">Requests</th>
-                  <th class="number">Input</th>
-                  <th class="number">Output</th>
-                  <th class="number">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of report.by_feature; track row.feature) {
-                  <tr>
-                    <td>{{ featureName(row.feature) }}</td>
-                    <td class="number">{{ row.totals.calls | number }}</td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.input_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.output_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="totalTokens(row.totals)"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </section>
-          <section class="ac-panel card">
-            <h3>Model X task</h3>
-            <table>
-              <thead>
-                <tr>
-                  <th>Provider</th>
-                  <th>Model</th>
-                  <th>Task</th>
-                  <th class="number">Requests</th>
-                  <th class="number">Input</th>
-                  <th class="number">Output</th>
-                  <th class="number">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (
-                  row of report.by_model_feature;
-                  track row.provider + '/' + row.model + '/' + row.feature
-                ) {
-                  <tr>
-                    <td>{{ providerName(row.provider) }}</td>
-                    <td class="model">{{ row.model }}</td>
-                    <td>{{ featureName(row.feature) }}</td>
-                    <td class="number">{{ row.totals.calls | number }}</td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.input_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="row.totals.output_tokens"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                    <td class="number">
-                      <ac-token-count
-                        [value]="totalTokens(row.totals)"
-                        [estimatedCalls]="row.totals.estimated_calls"
-                      />
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </section>
-        </div>
+          <p class="ac-muted note">
+            Counts come from the providers' answers. “~” before a number: some of its requests got
+            no count from the provider (stopped answer, server without usage) and were estimated
+            locally.
+          </p>
+        }
+        @case ('cost') {
+          <div class="tiles">
+            <div class="tile">
+              <span class="ac-muted">Estimated cost</span>
+              <strong>{{ costLabel(report) }}</strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Per request</span>
+              <strong>{{
+                report.totals.calls > 0
+                  ? formatCost(report.estimate.cost_usd / report.totals.calls)
+                  : formatCost(0)
+              }}</strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Tokens without a known price</span>
+              <strong>{{ report.estimate.unpriced_tokens | number }}</strong>
+            </div>
+          </div>
+          @if (report.totals.calls > 0) {
+            <section class="ac-panel card">
+              <h3>Cost per day</h3>
+              <ac-chart [options]="chart()" [height]="chartHeight" />
+            </section>
+            <div class="tables">
+              <section class="ac-panel card">
+                <h3>By model</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Tokens</th>
+                      <th class="number">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_model; track row.provider + '/' + row.model) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td class="number">{{ row.totals.calls | number }}</td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="totalTokens(row.totals)"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">{{ costLabel(row) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="ac-panel card">
+                <h3>By task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Task</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_feature; track row.feature) {
+                      <tr>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ row.totals.calls | number }}</td>
+                        <td class="number">{{ costLabel(row) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="ac-panel card">
+                <h3>Model X task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th>Task</th>
+                      <th class="number">Requests</th>
+                      <th class="number">Tokens</th>
+                      <th class="number">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (
+                      row of report.by_model_feature;
+                      track row.provider + '/' + row.model + '/' + row.feature
+                    ) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ row.totals.calls | number }}</td>
+                        <td class="number">
+                          <ac-token-count
+                            [value]="totalTokens(row.totals)"
+                            [estimatedCalls]="row.totals.estimated_calls"
+                          />
+                        </td>
+                        <td class="number">{{ costLabel(row) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          } @else {
+            <p class="ac-muted">No AI request in this period.</p>
+          }
+          <p class="ac-muted note">
+            Estimated from public list prices (USD per million tokens) and the recorded token
+            counts; providers' model lists give no price. Local models (Ollama) cost nothing. Cache
+            discounts, batch rates and taxes are not counted. “Unknown”: no price for the model
+            (custom providers, new models); “≥”: some of its tokens have no price.
+          </p>
+        }
+        @case ('impact') {
+          <div class="tiles">
+            <div class="tile">
+              <span class="ac-muted">Energy</span>
+              <strong>{{ formatEnergy(report.estimate.energy_wh) }}</strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">CO₂e</span>
+              <strong>{{ formatCo2(report.estimate.co2_grams) }}</strong>
+            </div>
+            <div class="tile">
+              <span class="ac-muted">Water</span>
+              <strong>{{ formatWater(report.estimate.water_ml) }}</strong>
+            </div>
+          </div>
+          @if (report.totals.calls > 0) {
+            <section class="ac-panel card">
+              <h3>Energy per day</h3>
+              <ac-chart [options]="chart()" [height]="chartHeight" />
+            </section>
+            <div class="tables">
+              <section class="ac-panel card">
+                <h3>By model</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th class="number">Energy</th>
+                      <th class="number">CO₂e</th>
+                      <th class="number">Water</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_model; track row.provider + '/' + row.model) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td class="number">{{ formatEnergy(row.estimate.energy_wh) }}</td>
+                        <td class="number">{{ formatCo2(row.estimate.co2_grams) }}</td>
+                        <td class="number">{{ formatWater(row.estimate.water_ml) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="ac-panel card">
+                <h3>By task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Task</th>
+                      <th class="number">Energy</th>
+                      <th class="number">CO₂e</th>
+                      <th class="number">Water</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of report.by_feature; track row.feature) {
+                      <tr>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ formatEnergy(row.estimate.energy_wh) }}</td>
+                        <td class="number">{{ formatCo2(row.estimate.co2_grams) }}</td>
+                        <td class="number">{{ formatWater(row.estimate.water_ml) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+              <section class="ac-panel card">
+                <h3>Model X task</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Provider</th>
+                      <th>Model</th>
+                      <th>Task</th>
+                      <th class="number">Energy</th>
+                      <th class="number">CO₂e</th>
+                      <th class="number">Water</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (
+                      row of report.by_model_feature;
+                      track row.provider + '/' + row.model + '/' + row.feature
+                    ) {
+                      <tr>
+                        <td>{{ providerName(row.provider) }}</td>
+                        <td class="model">{{ row.model }}</td>
+                        <td>{{ featureName(row.feature) }}</td>
+                        <td class="number">{{ formatEnergy(row.estimate.energy_wh) }}</td>
+                        <td class="number">{{ formatCo2(row.estimate.co2_grams) }}</td>
+                        <td class="number">{{ formatWater(row.estimate.water_ml) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </section>
+            </div>
+          } @else {
+            <p class="ac-muted">No AI request in this period.</p>
+          }
+          <p class="ac-muted note">
+            Rough order of magnitude, no provider publishes per-request figures. Energy guessed from
+            the model size its name suggests (small 0.05, medium 0.3, large 1.2 Wh per 1k output
+            tokens; input tokens weigh a tenth), CO₂e at world grid average (480 g/kWh), water at
+            1.8 mL/Wh. Local models use the same scale.
+          </p>
+        }
       }
 
       <p class="ac-muted note">
-        Counts come from the providers' answers. “~” before a number: some of its requests got no
-        count from the provider (stopped answer, server without usage) and were estimated locally.
         @if (trackingSince(); as since) {
           Recording since {{ since | date: 'medium' }}.
         } @else {

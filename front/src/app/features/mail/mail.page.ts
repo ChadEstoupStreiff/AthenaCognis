@@ -4,12 +4,14 @@ import {
   computed,
   DestroyRef,
   effect,
+  type ElementRef,
   inject,
   input,
   resource,
   linkedSignal,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { Location, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -33,7 +35,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ConfirmationService, type MenuItem } from 'primeng/api';
 import { type Menu, MenuModule } from 'primeng/menu';
 import { MultiSelectModule } from 'primeng/multiselect';
-import { PopoverModule } from 'primeng/popover';
+import { type Popover, PopoverModule } from 'primeng/popover';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
@@ -132,6 +134,12 @@ const ACTIVITY_ON_STYLE = {
   borderColor: 'var(--p-yellow-400)',
 };
 const PAGE_SIZE = 50;
+/** Reader popovers the More menu opens over the action bar. */
+interface ReaderPopovers {
+  preview: Popover;
+  summary: Popover;
+  tree: Popover;
+}
 const SEARCH_DEBOUNCE_MS = 250;
 /** Fallback reload of the stored mail while the live mail stream is down. */
 const AUTO_REFRESH_MS = 60_000;
@@ -393,6 +401,11 @@ export class MailPage {
   /** Attachments being fetched for a download ({@link attachmentKey}). */
   protected readonly downloadingAttachments = signal<ReadonlySet<string>>(new Set());
   protected readonly note = signal('');
+  /** Sender panel expanded on phone/tablet; collapsed by default. */
+  protected readonly senderPanelOpen = signal(false);
+  /** Actions folded in the reader's "More" menu on phone/tablet. */
+  protected readonly moreItems = signal<MenuItem[]>([]);
+  private readonly actionBar = viewChild<ElementRef<HTMLElement>>('actionBar');
 
   protected readonly accounts = resource({
     params: () => ({ version: this.sync.version('mail')() }),
@@ -694,6 +707,186 @@ export class MailPage {
    */
   protected pinTooltip(): string {
     return this.settings.get('mail_pinned_first') ? 'Pin (keeps it on top)' : 'Pin';
+  }
+
+  /**
+   * Open the reader's "More" menu with the actions the phone/tablet bar folds away.
+   *
+   * @param mail - Open message.
+   * @param menu - Popup menu.
+   * @param popovers - AI preview, summary and thread tree popovers, shown over the bar.
+   * @param event - Click on the More button.
+   */
+  protected openMoreMenu(
+    mail: MailDetail,
+    menu: Menu,
+    popovers: ReaderPopovers,
+    event: Event,
+  ): void {
+    this.moreItems.set([
+      ...this.moreReplyItems(mail),
+      { separator: true },
+      ...this.moreAiItems(mail, popovers),
+      { separator: true },
+      ...this.moreStateItems(mail),
+      { separator: true },
+      ...this.moreFileItems(mail),
+    ]);
+    menu.toggle(event);
+  }
+
+  /**
+   * Build the More menu's reply actions (Reply, Reply all, Forward).
+   *
+   * @param mail - Open message.
+   * @returns Menu items.
+   */
+  private moreReplyItems(mail: MailDetail): MenuItem[] {
+    return [
+      {
+        label: 'Reply',
+        icon: 'ac-icon ac-icon-reply',
+        command: () => {
+          this.compose.set({ replyTo: mail, to: null });
+        },
+      },
+      {
+        label: 'Reply all',
+        icon: 'ac-icon ac-icon-reply-all',
+        command: () => {
+          this.compose.set({ replyTo: mail, replyAll: true, to: null });
+        },
+      },
+      {
+        label: 'Forward',
+        icon: 'ac-icon ac-icon-forward',
+        command: () => {
+          this.compose.set({ replyTo: null, forwardOf: mail, to: null });
+        },
+      },
+    ];
+  }
+
+  /**
+   * Build the More menu's filing actions (Pin, Trash, Back).
+   *
+   * @param mail - Open message.
+   * @returns Menu items.
+   */
+  private moreFileItems(mail: MailDetail): MenuItem[] {
+    return [
+      {
+        label: mail.is_pinned ? 'Unpin' : 'Pin',
+        icon: 'pi pi-thumbtack',
+        command: () => {
+          void this.setState(mail, { is_pinned: !mail.is_pinned });
+        },
+      },
+      {
+        label: 'Move to Trash',
+        icon: 'pi pi-trash',
+        command: () => {
+          void this.deleteMessage(mail);
+        },
+      },
+      {
+        label: 'Back to the list',
+        icon: 'pi pi-arrow-left',
+        command: () => {
+          this.backToList();
+        },
+      },
+    ];
+  }
+
+  /**
+   * Build the More menu's AI and conversation actions.
+   *
+   * @param mail - Open message.
+   * @param popovers - Popovers to show over the action bar.
+   * @returns Menu items.
+   */
+  private moreAiItems(mail: MailDetail, popovers: ReaderPopovers): MenuItem[] {
+    const show = (popover: Popover): void => {
+      popover.show(null, this.actionBar()?.nativeElement);
+    };
+    return [
+      {
+        label: 'Preview',
+        icon: 'ac-icon ac-icon-preview',
+        command: () => {
+          show(popovers.preview);
+        },
+      },
+      {
+        label: 'Summarize',
+        icon: 'pi pi-sparkles',
+        command: () => {
+          show(popovers.summary);
+        },
+      },
+      {
+        label: 'Chat about it',
+        icon: 'pi pi-comments',
+        command: () => {
+          this.chatAbout(mail);
+        },
+      },
+      {
+        label: 'Thread tree',
+        icon: 'pi pi-sitemap',
+        disabled: !this.hasTree(),
+        command: () => {
+          show(popovers.tree);
+        },
+      },
+    ];
+  }
+
+  /**
+   * Build the More menu's state actions (Activity, flag, unread, unsubscribe).
+   *
+   * @param mail - Open message.
+   * @returns Menu items.
+   */
+  private moreStateItems(mail: MailDetail): MenuItem[] {
+    const activity = this.isActivity(mail);
+    const update = (state: MailStateChange): void => {
+      void this.setState(mail, state);
+    };
+    const items: MenuItem[] = [
+      {
+        label: activity ? 'Remove from Activity' : 'Add to Activity',
+        icon: 'pi pi-bolt',
+        command: () => {
+          update({ is_activity: !activity });
+        },
+      },
+      {
+        label: mail.is_flagged ? 'Unflag' : 'Flag',
+        icon: mail.is_flagged ? 'pi pi-flag-fill' : 'pi pi-flag',
+        command: () => {
+          update({ is_flagged: !mail.is_flagged });
+        },
+      },
+      {
+        label: 'Mark unread',
+        icon: 'pi pi-eye-slash',
+        command: () => {
+          update({ is_read: false });
+        },
+      },
+    ];
+    if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
+      items.push({
+        label: 'Unsubscribe',
+        icon: 'pi pi-ban',
+        command: () => {
+          this.confirmUnsubscribe(mail);
+        },
+      });
+    }
+    return items;
   }
 
   /**

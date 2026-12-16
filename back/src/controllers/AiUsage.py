@@ -12,6 +12,13 @@ from sqlalchemy.orm import Session
 
 from db import get_db
 from db.models import AiUsage, utc_now
+from tools.model_pricing import (
+    GRID_CO2_GRAMS_PER_WH,
+    WATER_ML_PER_WH,
+    price_of,
+    request_cost,
+    request_energy_wh,
+)
 from tools.token_count import count_tokens
 from tools.token_usage import UsageMeter
 
@@ -41,12 +48,25 @@ class UsageTotals:
 
 
 @dataclass(frozen=True)
+class UsageEstimate:
+    """Estimated cost and impact of a group of requests."""
+
+    cost_usd: float = 0.0
+    # Tokens of requests whose model has no known price (left out of cost_usd)
+    unpriced_tokens: int = 0
+    energy_wh: float = 0.0
+    co2_grams: float = 0.0
+    water_ml: float = 0.0
+
+
+@dataclass(frozen=True)
 class ModelUsage:
     """Token totals of one provider model."""
 
     provider: str
     model: str
     totals: UsageTotals
+    estimate: UsageEstimate = field(default_factory=UsageEstimate)
 
 
 @dataclass(frozen=True)
@@ -55,6 +75,7 @@ class FeatureUsage:
 
     feature: str
     totals: UsageTotals
+    estimate: UsageEstimate = field(default_factory=UsageEstimate)
 
 
 @dataclass(frozen=True)
@@ -65,6 +86,7 @@ class ModelFeatureUsage:
     model: str
     feature: str
     totals: UsageTotals
+    estimate: UsageEstimate = field(default_factory=UsageEstimate)
 
 
 @dataclass(frozen=True)
@@ -75,6 +97,7 @@ class DayUsage:
     provider: str
     model: str
     totals: UsageTotals
+    estimate: UsageEstimate = field(default_factory=UsageEstimate)
 
 
 @dataclass(frozen=True)
@@ -82,6 +105,7 @@ class UsageReport:
     """Token usage over a period."""
 
     totals: UsageTotals
+    estimate: UsageEstimate = field(default_factory=UsageEstimate)
     by_model: list[ModelUsage] = field(default_factory=list)
     by_feature: list[FeatureUsage] = field(default_factory=list)
     by_model_feature: list[ModelFeatureUsage] = field(default_factory=list)
@@ -163,6 +187,34 @@ def totals_of(rows: Iterable[AiUsage]) -> UsageTotals:
     )
 
 
+def estimate_of(rows: Iterable[AiUsage]) -> UsageEstimate:
+    """
+    Estimate the cost and impact of usage rows
+
+    Args:
+        rows (Iterable[AiUsage]): rows
+    Returns:
+        UsageEstimate: estimate
+    """
+    cost = 0.0
+    unpriced = 0
+    energy = 0.0
+    for row in rows:
+        energy += request_energy_wh(row.model, row.input_tokens, row.output_tokens)
+        price = price_of(row.provider, row.model)
+        if price is None:
+            unpriced += row.input_tokens + row.output_tokens
+            continue
+        cost += request_cost(price, row.input_tokens, row.output_tokens)
+    return UsageEstimate(
+        cost_usd=cost,
+        unpriced_tokens=unpriced,
+        energy_wh=energy,
+        co2_grams=energy * GRID_CO2_GRAMS_PER_WH,
+        water_ml=energy * WATER_ML_PER_WH,
+    )
+
+
 def by_total_tokens(totals: UsageTotals) -> int:
     """
     Sort key: most tokens first
@@ -187,7 +239,7 @@ def group_by_model(rows: list[AiUsage]) -> list[ModelUsage]:
     groups: dict[tuple[str, str], list[AiUsage]] = defaultdict(list)
     for row in rows:
         groups[(row.provider, row.model)].append(row)
-    usages = [ModelUsage(provider, model, totals_of(group)) for (provider, model), group in groups.items()]
+    usages = [ModelUsage(provider, model, totals_of(group), estimate_of(group)) for (provider, model), group in groups.items()]
     return sorted(usages, key=lambda usage: by_total_tokens(usage.totals))
 
 
@@ -203,7 +255,7 @@ def group_by_feature(rows: list[AiUsage]) -> list[FeatureUsage]:
     groups: dict[str, list[AiUsage]] = defaultdict(list)
     for row in rows:
         groups[row.feature].append(row)
-    usages = [FeatureUsage(feature, totals_of(group)) for feature, group in groups.items()]
+    usages = [FeatureUsage(feature, totals_of(group), estimate_of(group)) for feature, group in groups.items()]
     return sorted(usages, key=lambda usage: by_total_tokens(usage.totals))
 
 
@@ -220,7 +272,7 @@ def group_by_model_feature(rows: list[AiUsage]) -> list[ModelFeatureUsage]:
     for row in rows:
         groups[(row.provider, row.model, row.feature)].append(row)
     usages = [
-        ModelFeatureUsage(provider, model, feature, totals_of(group))
+        ModelFeatureUsage(provider, model, feature, totals_of(group), estimate_of(group))
         for (provider, model, feature), group in groups.items()
     ]
     return sorted(usages, key=lambda usage: by_total_tokens(usage.totals))
@@ -240,7 +292,13 @@ def group_by_day(rows: list[AiUsage], utc_offset: timedelta) -> list[DayUsage]:
     for row in rows:
         groups[((row.created + utc_offset).date(), row.provider, row.model)].append(row)
     return [
-        DayUsage(day, provider, model, totals_of(groups[(day, provider, model)]))
+        DayUsage(
+            day,
+            provider,
+            model,
+            totals_of(groups[(day, provider, model)]),
+            estimate_of(groups[(day, provider, model)]),
+        )
         for day, provider, model in sorted(groups)
     ]
 
@@ -271,6 +329,7 @@ def usage_report(db: Session, first_day: date, last_day: date, utc_offset: timed
     )
     return UsageReport(
         totals=totals_of(rows),
+        estimate=estimate_of(rows),
         by_model=group_by_model(rows),
         by_feature=group_by_feature(rows),
         by_model_feature=group_by_model_feature(rows),

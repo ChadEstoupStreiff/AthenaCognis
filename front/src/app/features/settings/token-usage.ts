@@ -9,17 +9,30 @@ export interface UsageTotals {
   readonly estimated_calls: number;
 }
 
+/** Estimated cost and impact of a group of requests (backend shape). */
+export interface UsageEstimate {
+  /** USD at public list prices, models without a known price left out. */
+  readonly cost_usd: number;
+  /** Tokens of requests whose model has no known price. */
+  readonly unpriced_tokens: number;
+  readonly energy_wh: number;
+  readonly co2_grams: number;
+  readonly water_ml: number;
+}
+
 /** Totals of one provider model. */
 export interface ModelUsage {
   readonly provider: string;
   readonly model: string;
   readonly totals: UsageTotals;
+  readonly estimate: UsageEstimate;
 }
 
 /** Totals of one feature (AI routing setting prefix). */
 export interface FeatureUsage {
   readonly feature: string;
   readonly totals: UsageTotals;
+  readonly estimate: UsageEstimate;
 }
 
 /** Totals of one provider model on one feature. */
@@ -28,6 +41,7 @@ export interface ModelFeatureUsage {
   readonly model: string;
   readonly feature: string;
   readonly totals: UsageTotals;
+  readonly estimate: UsageEstimate;
 }
 
 /** Totals of one provider model on one local day. */
@@ -36,6 +50,7 @@ export interface DayUsage {
   readonly provider: string;
   readonly model: string;
   readonly totals: UsageTotals;
+  readonly estimate: UsageEstimate;
 }
 
 /** Response of `GET /ai/usage`. */
@@ -44,6 +59,7 @@ export interface AiUsageResponse {
   readonly tracking_since: string | null;
   readonly report: {
     readonly totals: UsageTotals;
+    readonly estimate: UsageEstimate;
     readonly by_model: readonly ModelUsage[];
     readonly by_feature: readonly FeatureUsage[];
     readonly by_model_feature: readonly ModelFeatureUsage[];
@@ -199,14 +215,14 @@ export function compactTokens(tokens: number): string {
   return String(tokens);
 }
 
-/** Tokens of one provider model on one day. */
+/** Metric (tokens, cost, energy...) of one provider model on one day. */
 export interface DayCell {
-  readonly tokens: number;
+  readonly value: number;
   /** Requests of the day whose tokens were estimated locally. */
   readonly estimatedCalls: number;
 }
 
-const EMPTY_CELL: DayCell = { tokens: 0, estimatedCalls: 0 };
+const EMPTY_CELL: DayCell = { value: 0, estimatedCalls: 0 };
 
 /** Tokens per day of one provider model, aligned on the period days. */
 export interface ModelSeries {
@@ -225,30 +241,35 @@ export interface ModelSeries {
  */
 export function addCells(left: DayCell, right: DayCell): DayCell {
   return {
-    tokens: left.tokens + right.tokens,
+    value: left.value + right.value,
     estimatedCalls: left.estimatedCalls + right.estimatedCalls,
   };
 }
 
 /**
- * Tokens of every cell of a series.
+ * Metric total of every cell of a series.
  *
  * @param series - Series.
- * @returns Token total.
+ * @returns Total.
  */
-export function seriesTokens(series: ModelSeries): number {
-  return series.cells.reduce((sum, cell) => sum + cell.tokens, 0);
+export function seriesTotal(series: ModelSeries): number {
+  return series.cells.reduce((sum, cell) => sum + cell.value, 0);
 }
 
 /**
- * Spread the per-day totals of each provider model over every day of the period
- * (missing days are empty), most tokens first.
+ * Spread a per-day metric of each provider model over every day of the period
+ * (missing days are empty), biggest first.
  *
  * @param byDay - Totals per day and provider model.
  * @param period - Period.
+ * @param metric - Value of one entry (tokens by default).
  * @returns One series per provider model.
  */
-export function dailySeries(byDay: readonly DayUsage[], period: UsagePeriod): ModelSeries[] {
+export function dailySeries(
+  byDay: readonly DayUsage[],
+  period: UsagePeriod,
+  metric: UsageMetric = tokenMetric,
+): ModelSeries[] {
   const days = periodDays(period);
   const index = new Map(days.map((day, position) => [day, position]));
   const series = new Map<string, { provider: string; model: string; cells: DayCell[] }>();
@@ -264,13 +285,112 @@ export function dailySeries(byDay: readonly DayUsage[], period: UsagePeriod): Mo
       cells: days.map(() => EMPTY_CELL),
     };
     const cell = {
-      tokens: totalTokens(entry.totals),
+      value: metric(entry),
       estimatedCalls: entry.totals.estimated_calls,
     };
     current.cells[position] = addCells(current.cells[position] ?? EMPTY_CELL, cell);
     series.set(key, current);
   }
-  return [...series.values()].sort((left, right) => seriesTokens(right) - seriesTokens(left));
+  return [...series.values()].sort((left, right) => seriesTotal(right) - seriesTotal(left));
+}
+
+/** Value of a usage entry shown by a chart. */
+export type UsageMetric = (entry: UsageGroup) => number;
+
+/** Totals and estimate of a group of requests. */
+export interface UsageGroup {
+  readonly totals: UsageTotals;
+  readonly estimate: UsageEstimate;
+}
+
+/**
+ * Tokens of an entry.
+ *
+ * @param entry - Entry.
+ * @returns Input plus output tokens.
+ */
+export function tokenMetric(entry: UsageGroup): number {
+  return totalTokens(entry.totals);
+}
+
+const CENT = 0.01;
+const SMALL_COST_DIGITS = 4;
+const COST_DIGITS = 2;
+const WH_PER_KWH = 1_000;
+const GRAMS_PER_KG = 1_000;
+const ML_PER_LITER = 1_000;
+const UNIT_DIGITS = 2;
+
+/**
+ * Dollar amount, more digits below one cent.
+ *
+ * @param usd - Amount.
+ * @returns Text such as "$1.24" or "$0.0031".
+ */
+export function formatCost(usd: number): string {
+  const digits = usd > 0 && usd < CENT ? SMALL_COST_DIGITS : COST_DIGITS;
+  return `$${usd.toFixed(digits)}`;
+}
+
+/**
+ * Cost text of a group: "Unknown" when no model has a price, "≥" when some lack one.
+ *
+ * @param entry - Totals and estimate of the group.
+ * @returns Text.
+ */
+export function costLabel(entry: UsageGroup): string {
+  const unpriced = entry.estimate.unpriced_tokens;
+  if (unpriced === 0) {
+    return formatCost(entry.estimate.cost_usd);
+  }
+  if (unpriced >= totalTokens(entry.totals)) {
+    return 'Unknown';
+  }
+  return `≥ ${formatCost(entry.estimate.cost_usd)}`;
+}
+
+/**
+ * Value with a unit, switched to the bigger unit past one thousand.
+ *
+ * @param value - Value in the small unit.
+ * @param units - Small and big unit names.
+ * @param ratio - Small units per big unit.
+ * @returns Text.
+ */
+function scaledUnit(value: number, units: readonly [string, string], ratio: number): string {
+  return value >= ratio
+    ? `${(value / ratio).toFixed(UNIT_DIGITS)} ${units[1]}`
+    : `${value.toFixed(UNIT_DIGITS)} ${units[0]}`;
+}
+
+/**
+ * Energy text.
+ *
+ * @param wh - Watt-hours.
+ * @returns "12.30 Wh" or "1.20 kWh".
+ */
+export function formatEnergy(wh: number): string {
+  return scaledUnit(wh, ['Wh', 'kWh'], WH_PER_KWH);
+}
+
+/**
+ * Carbon text.
+ *
+ * @param grams - Grams of CO2e.
+ * @returns "5.00 g" or "1.20 kg".
+ */
+export function formatCo2(grams: number): string {
+  return scaledUnit(grams, ['g', 'kg'], GRAMS_PER_KG);
+}
+
+/**
+ * Water text.
+ *
+ * @param ml - Milliliters.
+ * @returns "40.00 mL" or "1.20 L".
+ */
+export function formatWater(ml: number): string {
+  return scaledUnit(ml, ['mL', 'L'], ML_PER_LITER);
 }
 
 /**

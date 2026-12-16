@@ -719,7 +719,7 @@
     } @else {
       <section class="reader">
         @if (openMessage(); as mail) {
-          <nav class="action-bar ac-panel" aria-label="Mail actions">
+          <nav #actionBar class="action-bar ac-panel" aria-label="Mail actions">
             <div class="bar-group bar-left">
               <p-button
                 label="Back"
@@ -732,6 +732,7 @@
               />
               @if (mail.mailbox === 'inbox' && mail.category === 'newsletter') {
                 <p-button
+                  class="bar-extra"
                   label="Unsubscribe"
                   icon="pi pi-ban"
                   size="small"
@@ -751,6 +752,7 @@
                 (onClick)="setState(mail, { is_pinned: !mail.is_pinned })"
               />
               <p-button
+                class="bar-extra"
                 icon="pi pi-bolt"
                 size="small"
                 severity="secondary"
@@ -764,6 +766,7 @@
                 (onClick)="setState(mail, { is_activity: !isActivity(mail) })"
               />
               <p-button
+                class="bar-extra"
                 [icon]="mail.is_flagged ? 'pi pi-flag-fill' : 'pi pi-flag'"
                 size="small"
                 severity="secondary"
@@ -782,6 +785,7 @@
                 (onClick)="openMoveMenu([mail.id], moveMenu, $event)"
               />
               <p-button
+                class="bar-extra"
                 icon="pi pi-eye-slash"
                 size="small"
                 severity="secondary"
@@ -798,6 +802,22 @@
                 pTooltip="Move to Trash"
                 ariaLabel="Move to Trash"
                 (onClick)="deleteMessage(mail)"
+              />
+              <p-button
+                class="bar-more"
+                icon="pi pi-ellipsis-h"
+                size="small"
+                severity="secondary"
+                [text]="true"
+                ariaLabel="More actions"
+                (onClick)="
+                  openMoreMenu(
+                    mail,
+                    moreMenu,
+                    { preview: previewPopover, summary: summaryPopover, tree: treePopover },
+                    $event
+                  )
+                "
               />
             </div>
             <div class="bar-group bar-center">
@@ -928,49 +948,61 @@
                   label="Resize contact panel"
                   (restore)="contactWidth.set(0)"
                 />
-                <aside class="contact-panel">
-                  <p-selectbutton
-                    class="role"
-                    [options]="flagOptions"
-                    optionValue="flag"
-                    [ngModel]="mail.sender.flag"
-                    (ngModelChange)="setFlag(mail.sender_email, $event)"
-                    [allowEmpty]="false"
+                <aside class="contact-panel" [class.open]="senderPanelOpen()">
+                  <p-button
+                    class="contact-toggle"
+                    label="Sender"
+                    [icon]="senderPanelOpen() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                    iconPos="right"
                     size="small"
-                    ariaLabel="Sender treatment"
-                  >
-                    <ng-template #item let-option>
-                      <span class="role-option" [pTooltip]="option.hint">
-                        <i [class]="option.icon"></i> {{ option.label }}
-                      </span>
-                    </ng-template>
-                  </p-selectbutton>
-                  <div class="contact-actions">
-                    <p-button
-                      [label]="mail.sender.contact_id ? 'Open contact' : 'Add to People'"
-                      [icon]="mail.sender.contact_id ? 'pi pi-id-card' : 'pi pi-user-plus'"
+                    [text]="true"
+                    [ariaExpanded]="senderPanelOpen()"
+                    (onClick)="senderPanelOpen.set(!senderPanelOpen())"
+                  />
+                  <div class="contact-body">
+                    <p-selectbutton
+                      class="role"
+                      [options]="flagOptions"
+                      optionValue="flag"
+                      [ngModel]="mail.sender.flag"
+                      (ngModelChange)="setFlag(mail.sender_email, $event)"
+                      [allowEmpty]="false"
                       size="small"
-                      [text]="true"
-                      (onClick)="openContact(mail.sender_email)"
-                    />
-                    <p-button
-                      [label]="mail.sender.message_count + ' mails'"
-                      icon="pi pi-list"
-                      size="small"
-                      [text]="true"
-                      (onClick)="filterSender(mail.sender_email)"
-                    />
-                  </div>
-                  <div class="note">
-                    <textarea
-                      pTextarea
-                      [rows]="noteRows"
-                      placeholder="Note about this sender (who they are, how to answer). Used by AI reply drafts."
-                      [ngModel]="note()"
-                      (ngModelChange)="editNote(mail.sender_email, $event)"
-                      aria-label="Sender note"
-                    ></textarea>
-                    <ac-save-status [status]="noteSave.status()" />
+                      ariaLabel="Sender treatment"
+                    >
+                      <ng-template #item let-option>
+                        <span class="role-option" [pTooltip]="option.hint">
+                          <i [class]="option.icon"></i> {{ option.label }}
+                        </span>
+                      </ng-template>
+                    </p-selectbutton>
+                    <div class="contact-actions">
+                      <p-button
+                        [label]="mail.sender.contact_id ? 'Open contact' : 'Add to People'"
+                        [icon]="mail.sender.contact_id ? 'pi pi-id-card' : 'pi pi-user-plus'"
+                        size="small"
+                        [text]="true"
+                        (onClick)="openContact(mail.sender_email)"
+                      />
+                      <p-button
+                        [label]="mail.sender.message_count + ' mails'"
+                        icon="pi pi-list"
+                        size="small"
+                        [text]="true"
+                        (onClick)="filterSender(mail.sender_email)"
+                      />
+                    </div>
+                    <div class="note">
+                      <textarea
+                        pTextarea
+                        [rows]="noteRows"
+                        placeholder="Note about this sender (who they are, how to answer). Used by AI reply drafts."
+                        [ngModel]="note()"
+                        (ngModelChange)="editNote(mail.sender_email, $event)"
+                        aria-label="Sender note"
+                      ></textarea>
+                      <ac-save-status [status]="noteSave.status()" />
+                    </div>
                   </div>
                 </aside>
               }
@@ -1121,3 +1153,11 @@
 }
 
 <p-menu #moveMenu [model]="moveItems()" [popup]="true" appendTo="body" />
+<p-menu #moreMenu [model]="moreItems()" [popup]="true" appendTo="body">
+  <ng-template #item let-item>
+    <a class="p-menu-item-link more-item" [class.p-disabled]="item.disabled">
+      <i [class]="item.icon" aria-hidden="true"></i>
+      <span>{{ item.label }}</span>
+    </a>
+  </ng-template>
+</p-menu>

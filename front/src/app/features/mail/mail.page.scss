@@ -681,6 +681,15 @@ span.twisty {
   }
 }
 
+.contact-toggle,
+.bar-more {
+  display: none;
+}
+
+.contact-body {
+  display: contents;
+}
+
 .contact-actions {
   display: flex;
   flex-wrap: wrap;
@@ -890,4 +899,11 @@ span.twisty {
   .bar-right {
     justify-content: flex-start;
   }
+}
+
+/* More menu rows: icon before the label. */
+::ng-deep .more-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
