@@ -15,7 +15,7 @@ from controllers.notifications.config import (
     WEB_PUSH_ENDPOINT_KIND,
     Endpoint,
 )
-from controllers.notifications.events import Event
+from controllers.notifications.events import MAIL_RECEIVED, Event
 from controllers.notifications.links import link_of
 from controllers.notifications.routing import Message
 from controllers.notifications.style import (
@@ -382,6 +382,22 @@ def push_to_devices(
         raise DeliveryError(f"Database error: {error}"[:MAX_ERROR_CHARS]) from error
 
 
+def _push_text(message: Message, event: Event) -> tuple[str, str]:
+    """
+    Title and body of a Web Push (a received mail shows its sender, then its subject)
+
+    Args:
+        message (Message): text
+        event (Event): event (mail fields)
+    Returns:
+        tuple[str, str]: title, body
+    """
+    if event.key != MAIL_RECEIVED:
+        return _with_emoji(message.title, event), message.body
+    sender = event.fields.get("sender_name") or event.fields.get("sender", "")
+    return _with_emoji(f"from: {sender}", event), event.fields.get("subject", "")
+
+
 def _mail_body(message: Message, event: Event) -> str:
     """
     Plain text body of a notification mail, with a signature footer
@@ -422,8 +438,8 @@ def deliver(
         bell(event.key, message.title, message.body, message.priority)
         return
     if endpoint.kind == WEB_PUSH_ENDPOINT_KIND:
-        title = _with_emoji(message.title, event)
-        push(event.key, title, message.body, message.priority, link_of(event))
+        title, body = _push_text(message, event)
+        push(event.key, title, body, message.priority, link_of(event))
         return
     if endpoint.kind == "email":
         subject = f"{EMAIL_SUBJECT_PREFIX}{_with_emoji(message.title, event)}"

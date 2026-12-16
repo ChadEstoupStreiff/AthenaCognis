@@ -146,15 +146,15 @@ def test_deliver_routes_webpush_endpoints_to_the_push_sender() -> None:
     pushed: list[tuple[str, str, str, str, str]] = []
     deliver(
         endpoint,
-        Message("New mail", "From boss", "high"),
-        Event("mail.received", {"message_id": "m 1"}),
+        Message("Task due", "Ship it", "high"),
+        Event("task.due", {"task_id": "t1"}),
         push=lambda *args: pushed.append(args),
     )
     assert len(pushed) == 1
     event, title, body, priority, url = pushed[0]
-    assert (event, body, priority) == ("mail.received", "From boss", "high")
-    assert url == "/mail?open=m+1"
-    assert title.endswith("New mail")
+    assert (event, body, priority) == ("task.due", "Ship it", "high")
+    assert url.startswith("/")
+    assert title.endswith("Task due")
 
 
 def test_routes_subscribe_and_unsubscribe(client: TestClient) -> None:

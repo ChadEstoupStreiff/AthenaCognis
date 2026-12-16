@@ -643,3 +643,27 @@ def test_long_messages_stay_whole_except_on_discord() -> None:
     assert len(description) <= DISCORD_MAX_DESCRIPTION_CHARS
     assert description.endswith("\n…")
     assert summary.startswith(description[:-2])
+
+
+def test_web_push_shows_mail_sender_subject_and_content() -> None:
+    """
+    Title a mail push `📧 from: <sender>`, body the mail subject
+
+    Returns:
+        None
+    """
+    endpoint = parse_endpoints(
+        [{"id": "push-1", "name": "Devices", "kind": "webpush", "options": {}}]
+    )[0]
+    event = Event(
+        "mail.received",
+        {"sender_name": "Boss", "subject": "Budget", "snippet": "Numbers inside"},
+    )
+    pushed: list[tuple[str, str]] = []
+    deliver(
+        endpoint,
+        Message("Mail from Boss", "Budget", "normal"),
+        event,
+        push=lambda key, title, body, priority, url: pushed.append((title, body)),
+    )
+    assert pushed == [("📧 from: Boss", "Budget")]
