@@ -120,7 +120,16 @@
         </a>
       </ng-template>
       @if (notePath() && headings().length > 0) {
-        <nav class="outline" aria-label="Outline">
+        <ac-resize-handle
+          class="outline-splitter"
+          orientation="horizontal"
+          [(width)]="outlineHeight"
+          [min]="80"
+          [reserve]="160"
+          label="Resize post-it list and outline"
+          (restore)="resetOutlineHeight()"
+        />
+        <nav class="outline" aria-label="Outline" [style.flex-basis.px]="outlineHeight() || null">
           <h3>Outline</h3>
           @for (heading of headings(); track heading.line) {
             <a
@@ -137,7 +146,13 @@
     </aside>
   }
 
-  <section class="workspace">
+  <section class="workspace" [class.is-loading]="loading()" [attr.aria-busy]="loading()">
+    @if (loading()) {
+      <div class="loading-overlay" role="status">
+        <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+        <span>Loading post-it…</span>
+      </div>
+    }
     @if (notePath(); as path) {
       <header class="toolbar">
         <input
@@ -187,7 +202,7 @@
           optionValue="value"
           [allowEmpty]="false"
           [ngModel]="layout()"
-          (ngModelChange)="layout.set($event)"
+          (ngModelChange)="pickLayout($event)"
           size="small"
           ariaLabel="Layout"
         >

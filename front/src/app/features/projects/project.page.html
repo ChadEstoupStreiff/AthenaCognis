@@ -84,21 +84,19 @@
       </p-tabpanel>
 
       <p-tabpanel value="files">
-        <div class="tab-actions">
+        <ac-file-search-browser
+          [syncUrl]="false"
+          [initialForm]="filesForm()"
+          viewSetting="projects_default_representation_mode"
+        >
           <p-button
+            browserActions
             label="Add files…"
             icon="pi pi-plus"
             size="small"
             (onClick)="picking.set(true)"
           />
-        </div>
-        <ac-file-collection
-          [paths]="projectFiles.value() ?? []"
-          [mode]="view()"
-          [(selection)]="selection"
-          emptyTitle="No files in this project"
-        />
-        <ac-file-bulk-bar [(selection)]="selection" [allPaths]="projectFiles.value() ?? []" />
+        </ac-file-search-browser>
       </p-tabpanel>
 
       <p-tabpanel value="time">

@@ -6,10 +6,13 @@ from typing import List, Sequence
 
 import pytest
 from conftest import SessionFactory
+from sqlalchemy import select
 
 from controllers.assistant import mail_tools, read_tools
 from controllers.assistant.registry import ToolArgs, ToolError
-from db.models import MailAccount, MailFolder, MailMessage
+from controllers.mail import outbox
+from controllers.mail.drafts import DraftContent, save_draft
+from db.models import MailAccount, MailFolder, MailMessage, MailOutgoing
 
 
 @pytest.fixture
@@ -108,3 +111,69 @@ def test_move_mail_refuses_unknown_folder_and_missing_arguments(mailbox: None) -
         mail_tools.move_mail(ToolArgs({"ids": ["m1"], "folder": "Nope"}))
     with pytest.raises(ToolError, match="ids"):
         mail_tools.move_mail(ToolArgs({"ids": [], "folder": "Projects"}))
+
+
+@pytest.fixture
+def no_sender(monkeypatch: pytest.MonkeyPatch) -> None:
+    """
+    Keep the Outbox sender asleep: queued mail stays in the Outbox
+
+    Args:
+        monkeypatch (pytest.MonkeyPatch): pytest monkeypatch
+    Returns:
+        None
+    """
+    monkeypatch.setattr(outbox.OutboxSender, "wake", lambda: None)
+
+
+def queued(session_factory: SessionFactory) -> List[MailOutgoing]:
+    """
+    List the Outbox rows
+
+    Args:
+        session_factory (SessionFactory): test database
+    Returns:
+        List[MailOutgoing]: queued messages
+    """
+    with session_factory() as db:
+        return list(db.scalars(select(MailOutgoing)))
+
+
+def test_forward_mail_queues_forward_with_quote(mailbox: None, no_sender: None, session_factory: SessionFactory) -> None:
+    """
+    forward_mail queues a Fwd: message from the receiving account, quoting the original
+
+    Args:
+        mailbox (None): test mail
+        no_sender (None): sender asleep
+        session_factory (SessionFactory): test database
+    """
+    result = mail_tools.forward_mail(ToolArgs({"id": "m1", "to": ["ann@x.org"], "body": "FYI"}))
+    assert result["subject"] == "Fwd: Budget"
+    [outgoing] = queued(session_factory)
+    assert outgoing.account_id == "acc" and outgoing.forward_of_id == "m1" and outgoing.body == "FYI"
+    assert "From: Bob <bob@x.org>" in outgoing.quote and outgoing.quote.endswith("First")
+    with pytest.raises(ToolError):
+        mail_tools.forward_mail(ToolArgs({"id": "m1"}))
+    assert mail_tools.forward_subject("Fwd: Plan") == "Fwd: Plan"
+
+
+def test_send_mail_draft_queues_and_drops_draft(mailbox: None, no_sender: None, session_factory: SessionFactory) -> None:
+    """
+    send_mail_draft queues the draft as it is and removes it from Drafts
+
+    Args:
+        mailbox (None): test mail
+        no_sender (None): sender asleep
+        session_factory (SessionFactory): test database
+    """
+    saved = save_draft(DraftContent(account_id="acc", to=["ann@x.org"], subject="Hi", body="Hello"))
+    empty = save_draft(DraftContent(account_id="acc", subject="No one"))
+    result = mail_tools.send_mail_draft(ToolArgs({"draft_id": saved["id"]}))
+    assert result["to"] == ["ann@x.org"]
+    [outgoing] = queued(session_factory)
+    assert outgoing.subject == "Hi" and outgoing.body == "Hello"
+    with pytest.raises(ToolError):
+        mail_tools.send_mail_draft(ToolArgs({"draft_id": saved["id"]}))
+    with pytest.raises(ToolError):
+        mail_tools.send_mail_draft(ToolArgs({"draft_id": empty["id"]}))

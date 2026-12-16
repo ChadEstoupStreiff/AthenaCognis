@@ -17,22 +17,21 @@ import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { TabsModule } from 'primeng/tabs';
-import type { RepresentationMode, TaskDetail, TodoItem } from '@domain/contracts';
-import { ACTIVITY_PROJECT, representationModeOf } from '@domain/contracts';
+import type { TaskDetail, TodoItem } from '@domain/contracts';
+import { ACTIVITY_PROJECT } from '@domain/contracts';
 import { CaptureService, NO_DEFAULTS } from '../../core/capture/capture.service';
 import { CatalogStore } from '../../core/catalog/catalog.store';
 import { FilesApi } from '../../core/files/files.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { ContactsApi } from '../../core/people/contacts.api';
 import { ProjectsApi } from '../../core/projects/projects.api';
-import { SettingsStore } from '../../core/settings/settings.store';
 import { AutosaveController } from '../../core/state/autosave';
 import { DataSync } from '../../core/state/data-sync.service';
 import { CalendarApi } from '../../core/time/calendar.api';
 import { TimelineApi } from '../../core/timeline/timeline.api';
 import { WorkApi } from '../../core/work/work.api';
-import { FileBulkBarComponent } from '../../shared/files/file-bulk-bar.component';
-import { FileCollectionComponent } from '../../shared/files/file-collection.component';
+import { EMPTY_SEARCH_FORM, type SearchFormState } from '../../shared/search/search-form';
+import { FileSearchBrowserComponent } from '../../shared/search/file-search-browser.component';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
 import { ChartComponent } from '../../shared/ui/chart.component';
 import { ContactAvatarComponent } from '../../shared/ui/contact-avatar.component';
@@ -64,8 +63,7 @@ const ALL_END = '2999-12-31';
     ChartComponent,
     ContactAvatarComponent,
     EmptyStateComponent,
-    FileBulkBarComponent,
-    FileCollectionComponent,
+    FileSearchBrowserComponent,
     FilePickerDialogComponent,
     MarkdownEditorComponent,
     MarkdownViewComponent,
@@ -86,7 +84,6 @@ export class ProjectPage {
   private readonly contacts = inject(ContactsApi);
   private readonly work = inject(WorkApi);
   private readonly timelines = inject(TimelineApi);
-  private readonly settings = inject(SettingsStore);
   private readonly sync = inject(DataSync);
   private readonly notify = inject(NotifyService);
   private readonly confirm = inject(ConfirmationService);
@@ -106,13 +103,15 @@ export class ProjectPage {
   );
   protected readonly editing = signal(false);
   protected readonly picking = signal(false);
-  protected readonly selection = signal<readonly string[]>([]);
   protected readonly notes = signal('');
   protected readonly todo = signal<readonly TodoItem[]>([]);
   protected readonly openTask = signal<TaskDetail | null>(null);
-  protected readonly view = computed<RepresentationMode>(() =>
-    representationModeOf(this.settings.get('projects_default_representation_mode')),
-  );
+  /** Files tab: library search preset to this project, all time. */
+  protected readonly filesForm = computed<SearchFormState>(() => ({
+    ...EMPTY_SEARCH_FORM,
+    range: 'all',
+    projects: [this.name()],
+  }));
 
   protected readonly project = resource({
     params: () => ({ name: this.name(), version: this.sync.version('projects')() }),

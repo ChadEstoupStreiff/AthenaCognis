@@ -28,6 +28,7 @@ interface KnownSettings {
   readonly home_daily_text_enabled: boolean;
   readonly home_daily_text_kind: string;
   readonly home_daily_text_language: string;
+  readonly notes_default_layout: string;
 }
 
 /** Defaults (mirror `back/src/views/settings.py`). */
@@ -54,6 +55,7 @@ export const SETTING_DEFAULTS: KnownSettings = {
   home_daily_text_enabled: true,
   home_daily_text_kind: 'quote',
   home_daily_text_language: 'en',
+  notes_default_layout: 'rich',
 };
 
 /** Keys with typed defaults. */

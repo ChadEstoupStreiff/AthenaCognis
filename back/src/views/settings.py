@@ -91,6 +91,7 @@ default_settings = {
     "home_daily_text_enabled": True,  # daily text at the top of Home (front-only)
     "home_daily_text_kind": "quote",  # greeting | motivation | quote | joke (front-only)
     "home_daily_text_language": "en",  # fr | en (front-only)
+    "notes_default_layout": "rich",  # edit | split | preview | rich (front-only)
     "api_ninjas_api_key": "",  # optional, extra English quotes and motivation
     "blagues_api_token": "",  # optional, extra French jokes
     "nav_order": [],  # sidebar routes in display order (front-only)
@@ -116,7 +117,7 @@ default_settings = {
         "create_temp_file": "auto",
     },
     # Tool names unticked in the composer Tools popup (front-only): edit actions start off.
-    "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project"],
+    "chat_tools_disabled": ["create_task", "log_time", "link_file_to_project", "forward_mail", "send_mail_draft"],
     "chat_auto_title": True,  # the AI names and describes conversations, and renames them when the topic drifts
     "upload_duplicate_check": True,
     "notifications_enabled": True,  # master switch: off = no event is sent anywhere

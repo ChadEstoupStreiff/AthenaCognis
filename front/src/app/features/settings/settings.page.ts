@@ -25,6 +25,7 @@ import { AssistantSectionComponent } from './sections/assistant.section';
 import { DevicesSectionComponent } from './sections/devices.section';
 import { GeneralSectionComponent } from './sections/general.section';
 import { HomeSectionComponent } from './sections/home.section';
+import { NotesSectionComponent } from './sections/notes.section';
 import { LibrarySectionComponent } from './sections/library.section';
 import { MailSectionComponent } from './sections/mail.section';
 import { MeetingsSectionComponent } from './sections/meetings.section';
@@ -95,6 +96,11 @@ const SECTIONS: readonly SectionEntry[] = [
     icon: 'pi pi-home',
   },
   {
+    id: 'notes',
+    label: 'Post-it',
+    icon: 'pi pi-pen-to-square',
+  },
+  {
     id: 'mail',
     label: 'Mail',
     icon: 'pi pi-envelope',
@@ -160,6 +166,7 @@ const SECTIONS: readonly SectionEntry[] = [
     MailSectionComponent,
     MeetingsSectionComponent,
     NavigationSectionComponent,
+    NotesSectionComponent,
     NotificationsSectionComponent,
     ProjectsSectionComponent,
     ProvidersSectionComponent,

@@ -319,6 +319,9 @@
     background: transparent;
     box-shadow: none;
     resize: none;
+    // autoResize grows without limit and sets overflow hidden inline: cap it, scroll past the cap.
+    max-height: 40vh;
+    overflow-y: auto !important;
   }
 }
 

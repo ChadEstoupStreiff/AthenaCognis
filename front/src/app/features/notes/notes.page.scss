@@ -35,7 +35,8 @@
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  overflow-y: auto;
+  min-height: 0;
+  overflow: hidden;
 
   .search {
     width: 100%;
@@ -152,17 +153,22 @@
   font-size: calc(13px * var(--ac-font-scale));
 }
 
+.outline-splitter {
+  flex-shrink: 0;
+  margin: -6px 0;
+}
+
 .outline {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  flex: 0 0 auto;
-  max-height: 40%;
+  flex: 0 0 calc(100% / 3);
+  min-height: 0;
   overflow-y: auto;
-  padding-top: 8px;
-  border-top: 1px solid var(--ac-panel-border);
+  overscroll-behavior: contain;
 
   h3 {
+    flex-shrink: 0;
     margin: 0 0 4px;
     font-size: calc(12px * var(--ac-font-scale));
     font-weight: 600;
@@ -173,6 +179,7 @@
 }
 
 .outline-link {
+  flex-shrink: 0;
   padding: 3px 8px;
   border-radius: 6px;
   font-size: calc(13px * var(--ac-font-scale));
@@ -194,10 +201,31 @@
 }
 
 .workspace {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-height: 0;
+
+  &.is-loading > :not(.loading-overlay) {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+}
+
+.loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.05rem;
+
+  .pi {
+    font-size: 1.6rem;
+  }
 }
 
 .toolbar {

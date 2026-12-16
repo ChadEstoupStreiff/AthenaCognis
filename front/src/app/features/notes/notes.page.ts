@@ -44,6 +44,7 @@ import { ProjectsApi } from '../../core/projects/projects.api';
 import { NotifyService } from '../../core/notify/notify.service';
 import { AutosaveController } from '../../core/state/autosave';
 import { DataSync } from '../../core/state/data-sync.service';
+import { SettingsStore } from '../../core/settings/settings.store';
 import { pageSidebar } from '../../core/layout/page-sidebar.service';
 import { ViewportService } from '../../core/layout/viewport.service';
 import { FilePickerDialogComponent } from '../../shared/files/file-picker-dialog.component';
@@ -94,6 +95,9 @@ const SYNC_SCROLL_KEY = 'ac.notes.syncScroll';
 const SIDEBAR_COLLAPSED_KEY = 'ac.notes.sidebarCollapsed';
 /** No stored width: editor and preview split the space evenly. */
 const EVEN_SPLIT = 0;
+const OUTLINE_HEIGHT_KEY = 'ac.notes.outlineHeight';
+/** No stored height: the outline takes a third of the sidebar. */
+const DEFAULT_OUTLINE_HEIGHT = 0;
 const NEW_NOTE = '# New post-it\n\n';
 const MAX_NOTE_BYTES = 5_242_880;
 const DAY_MS = 86_400_000;
@@ -109,6 +113,16 @@ const LAYOUTS = [
   { value: 'preview', icon: 'pi pi-eye', label: 'Preview' },
   { value: 'rich', icon: 'pi pi-align-left', label: 'Rich text' },
 ];
+
+/**
+ * Narrow a stored setting to a notes layout.
+ *
+ * @param value - Stored `notes_default_layout` value.
+ * @returns Matching layout, or rich text when unknown.
+ */
+function asLayout(value: string): NotesLayout {
+  return LAYOUTS.some((option) => option.value === value) ? (value as NotesLayout) : 'rich';
+}
 
 /**
  * Read a persisted on/off preference.
@@ -183,6 +197,7 @@ export class NotesPage {
   private readonly chatDock = inject(ChatDock);
   private readonly logger = inject(Logger);
   private readonly history = inject(NoteHistoryApi);
+  private readonly settings = inject(SettingsStore);
   private readonly relations = inject(NoteRelations);
   private readonly exporter = inject(NoteExport);
   private readonly activity = inject(ActivityApi);
@@ -214,9 +229,20 @@ export class NotesPage {
     this.viewport.phone() ? LAYOUTS.filter((option) => option.value !== 'split') : LAYOUTS,
   );
   protected readonly outlineIndent = OUTLINE_INDENT_PX;
-  protected readonly layout = signal<NotesLayout>('split');
+  protected readonly layout = signal<NotesLayout>('rich');
+  /** Whether the user picked a layout on this visit (stops applying the default). */
+  private layoutPicked = false;
+  /** Apply the `notes_default_layout` setting until the user picks a layout. */
+  protected readonly defaultLayout = effect(() => {
+    const stored = this.settings.get('notes_default_layout');
+    if (this.settings.snapshot.hasValue() && !this.layoutPicked) {
+      this.layout.set(asLayout(stored));
+    }
+  });
   protected readonly content = signal('');
   protected readonly loaded = signal(false);
+  protected readonly loading = signal(false);
+  private loadToken = 0;
   protected readonly renaming = signal('');
   protected readonly syncScroll = signal(storedFlag(SYNC_SCROLL_KEY, true));
   protected readonly sidebarCollapsed = signal(storedFlag(SIDEBAR_COLLAPSED_KEY, false));
@@ -324,6 +350,7 @@ export class NotesPage {
   );
 
   protected readonly previewWidth = persistedWidth(PREVIEW_WIDTH_KEY, EVEN_SPLIT);
+  protected readonly outlineHeight = persistedWidth(OUTLINE_HEIGHT_KEY, DEFAULT_OUTLINE_HEIGHT);
   protected readonly autosave = new AutosaveController<NoteDraft>(
     (draft) => this.save(draft),
     inject(DestroyRef),
@@ -389,9 +416,24 @@ export class NotesPage {
     }
   }
 
+  /**
+   * Switch layout on user request.
+   *
+   * @param layout - Picked layout.
+   */
+  protected pickLayout(layout: NotesLayout): void {
+    this.layoutPicked = true;
+    this.layout.set(layout);
+  }
+
   /** Restore the even editor / preview split. */
   protected resetPreviewWidth(): void {
     this.previewWidth.set(EVEN_SPLIT);
+  }
+
+  /** Restore the default outline height (a third of the sidebar). */
+  protected resetOutlineHeight(): void {
+    this.outlineHeight.set(DEFAULT_OUTLINE_HEIGHT);
   }
 
   /**
@@ -702,7 +744,15 @@ export class NotesPage {
       this.content.set('');
       return;
     }
-    const head = await this.files.textHead(path, MAX_NOTE_BYTES);
+    const token = ++this.loadToken;
+    this.loading.set(true);
+    let head: Awaited<ReturnType<FilesApi['textHead']>>;
+    try {
+      head = await this.files.textHead(path, MAX_NOTE_BYTES);
+    } finally {
+      if (token === this.loadToken) this.loading.set(false);
+    }
+    if (token !== this.loadToken) return;
     this.content.set(head.text);
     this.autosave.status.set('idle');
     this.loaded.set(!head.truncated);
